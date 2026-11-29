@@ -7,11 +7,9 @@ independently verifiable.**
 
 A practitioner attests to invoking AI *before* the outcome is known,
 then publishes records of what actually happened. Anyone with the records can verify nothing was
-changed and whether any assertions hold up.
+changed and whether any assertions hold up. Here is a video explaining the problem and solution in 100 seconds:
 
 [![asexec explainer video](https://img.youtube.com/vi/GikfG4nT23M/hqdefault.jpg)](https://youtu.be/GikfG4nT23M)
-
-*A short explainer video (YouTube).*
 
 **Benefits:**
 - As a practitioner, using `asexec` signals intellectual honesty, transparency, and a commitment to
