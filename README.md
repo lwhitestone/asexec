@@ -9,6 +9,10 @@ A practitioner attests to invoking AI *before* the outcome is known,
 then publishes records of what actually happened. Anyone with the records can verify nothing was
 changed and whether any assertions hold up.
 
+[![asexec explainer video](https://img.youtube.com/vi/GikfG4nT23M/hqdefault.jpg)](https://youtu.be/GikfG4nT23M)
+
+*A short explainer video (YouTube).*
+
 **Benefits:**
 - As a practitioner, using `asexec` signals intellectual honesty, transparency, and a commitment to
 responsible disclosure, as you can no longer withhold results (which might not appear favorable on
