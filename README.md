@@ -9,13 +9,14 @@ independently verifiable.**
 
 A practitioner attests to invoking AI *before* the outcome is known,
 then publishes records of what actually happened. Anyone with the records can verify nothing was
-changed and whether any assertions hold up. Here is a video explaining the problem and solution in 100 seconds:
+changed and whether any assertions hold up. Here is a video explaining the problem and solution:
 
 <p align="center">
   <a href="https://youtu.be/GikfG4nT23M"><img src="https://img.youtube.com/vi/GikfG4nT23M/hqdefault.jpg" alt="asexec explainer video"></a>
 </p>
 
-**Benefits:**
+### Benefits
+
 - As a practitioner, using `asexec` signals intellectual honesty, transparency, and a commitment to
 responsible disclosure, as you can no longer withhold results (which might not appear favorable on
 their own) without your non-disclosure becoming public. This makes any results you publish more
@@ -27,13 +28,13 @@ flag.
 because practitioners are more transparent with watchdogs, who actually have the incentive to
 notify you when issues arise.
 
-**As predicted... for AI:**
+### As predicted... for AI
 
 It is the "as executed" counterpart to pre-registration ([as predicted](https://aspredicted.org)),
 borrowing the commit-then-reveal mechanism from clinical-trial pre-registration and applying it to
 similar transparency problems in AI safety, including selective disclosure and lack of oversight.
 
-**Opinionated about verification, but everything else is up to you:**
+### Opinionated about verification, but everything else is up to you
 
 `asexec` is a primitive, not a platform. It offers a signing/verification library and a thin CLI.
 There is no hosted service, no CA, no leaderboard, etc, in the core product. Choose what you wish
