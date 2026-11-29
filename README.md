@@ -28,13 +28,13 @@ flag.
 because practitioners are more transparent with watchdogs, who actually have the incentive to
 notify you when issues arise.
 
-### As predicted... for AI
+### As predicted, but for AI
 
 It is the "as executed" counterpart to pre-registration ([as predicted](https://aspredicted.org)),
 borrowing the commit-then-reveal mechanism from clinical-trial pre-registration and applying it to
 similar transparency problems in AI safety, including selective disclosure and lack of oversight.
 
-### Opinionated about verification, but everything else is up to you
+### Opinionated and flexible
 
 `asexec` is a primitive, not a platform. It offers a signing/verification library and a thin CLI.
 There is no hosted service, no CA, no leaderboard, etc, in the core product. Choose what you wish
