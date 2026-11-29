@@ -12,7 +12,7 @@ then publishes records of what actually happened. Anyone with the records can ve
 changed and whether any assertions hold up. Here is a video explaining the problem and solution:
 
 <p align="center">
-  <a href="https://youtu.be/GikfG4nT23M"><img src="https://img.youtube.com/vi/GikfG4nT23M/hqdefault.jpg" alt="asexec explainer video"></a>
+  <a href="https://youtu.be/GikfG4nT23M"><img src="https://img.youtube.com/vi/GikfG4nT23M/maxresdefault.jpg" width="640" alt="asexec explainer video"></a>
 </p>
 
 ### Benefits
