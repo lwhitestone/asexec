@@ -3,7 +3,9 @@
 **Pre-registered attestations for AI executions: tamper-evident, non-repudiable, and
 independently verifiable.**
 
-**How it works in a nutshell:**
+## Overview
+
+### How it works in 100 seconds
 
 A practitioner attests to invoking AI *before* the outcome is known,
 then publishes records of what actually happened. Anyone with the records can verify nothing was
