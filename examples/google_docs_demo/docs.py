@@ -56,9 +56,11 @@ class Page:
     def regions(self):
         matches = list(re.finditer("(?m)^(?:" + "|".join(map(re.escape, FULL)) + ")$", self.text))
         require([m[0] for m in matches] in (DRAFT, FULL), "Review missing or duplicate headings")
-        return {
+        regions = {
             m[0]: (m.end() + 1, n.start() - 1) for m, n in zip(matches, matches[1:], strict=False)
         }
+        require(all(a <= b for a, b in regions.values()), "Review adjacent headings")
+        return regions
 
     def part(self, key):
         start, end = self.regions()[key]
@@ -79,7 +81,10 @@ class Page:
         """Offsets in changes refer to the exact read. Preserve everything outside them."""
         requests = []
         expected = self.text
+        limit = len(self.text)
         for start, end, new in sorted(changes, reverse=True):
+            require(0 <= start <= end <= limit, "Invalid or overlapping document edits")
+            limit = start
             index = 1 + units(self.text[:start])
             if end > start:
                 requests.append(
@@ -178,24 +183,28 @@ class Page:
         require(key in (PLAN, REGISTER, OBS), "Edit an author region")
         return self.replace(google, [(*self.regions()[key], new)])
 
-    def render(self, google, parts, links):
+    def render(self, google, parts, links, *, insert_register=False):
         if not self.text:
+            require(REGISTER not in parts, "Missing document. Restore and review author inputs.")
             changes = [(0, 0, "\n".join([s for k, v in parts.items() for s in (k, v)] + [NOTES]))]
         else:
             self.inputs()  # A link-only edit can arrive between verification and rendering.
             regions = self.regions()
+            # Insert the register with the generated evidence paragraph. Two separate
+            # inserts would share an offset if the author had cleared that paragraph.
+            fields = parts.copy()
+            if REGISTER not in regions and REGISTER in parts:
+                require(insert_register, "Register removed. Restore and review author inputs.")
+                fields[EVIDENCE] += "".join(
+                    "\n" + k + "\n" + parts[k] for k in (REGISTER, OBS, RECORDS)
+                )
             changes = []
-            for k, v in parts.items():
+            for k, v in fields.items():
                 if k in regions:
                     if k in (PLAN, REGISTER, OBS):
                         require(self.part(k) == v, "Author edits require sync")
                     elif self.part(k) != v:
                         changes.append((*regions[k], v))
-            if REGISTER not in regions and REGISTER in parts:
-                at = regions[EVIDENCE][1]
-                changes.append(
-                    (at, at, "".join("\n" + k + "\n" + parts[k] for k in (REGISTER, OBS, RECORDS)))
-                )
         actual = self.replace(google, changes, headings=FULL, links=links)
         actual.inputs()
         require({k: actual.part(k) for k in actual.regions()} == parts, "Unexpected regions")

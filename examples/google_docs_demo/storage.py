@@ -1,10 +1,9 @@
 """Immutable, version-separated files. Drive is checked again on every decision."""
 
-import json
 import re
 
 from .policy import digest, require
-from .records import commitments, inside, prefix, save
+from .records import commitments, inside, load_json, prefix, save
 
 
 def remote_name(rel):
@@ -13,7 +12,7 @@ def remote_name(rel):
 
 def publish(google, folder, work, s, paths):
     index = work / "manifest.json"
-    files = json.loads(index.read_bytes()) if index.exists() else {}
+    files = load_json(index) if index.exists() else {}
     current = google.inventory(folder)
     missing = {}
     for rel in paths:
@@ -53,7 +52,7 @@ def publish(google, folder, work, s, paths):
 
 
 def restore(google, folder, work, s, phase, root):
-    files = json.loads((work / "manifest.json").read_bytes())
+    files = load_json(work / "manifest.json")
     current = google.inventory(folder)
     restored = []
     for rel, info in files.items():

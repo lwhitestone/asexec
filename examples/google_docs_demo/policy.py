@@ -122,18 +122,27 @@ def initial(text):
     return text
 
 
+TEMPLATE = initial((HERE / "plan.txt").read_text())
+DRAFT_STATUS = next(line for line in TEMPLATE.splitlines() if line.startswith("Current status:"))
+
+
 def author_plan(draft):
     # Status, upload placeholders and the register are generated outside this input.
     lines = draft.splitlines()
     start = lines.index("5. Evidence references")
     refs = lines.index("References")
-    plan = "\n".join(
-        line for line in lines[:start] + lines[refs:] if not line.startswith("Current status:")
+    original = TEMPLATE.splitlines()
+    require(
+        lines[start:refs]
+        == original[original.index("5. Evidence references") : original.index("References")]
+        and [line for line in lines if line.startswith("Current status:")] == [DRAFT_STATUS],
+        "Review changed source status or evidence requirements",
     )
+    plan = "\n".join(line for line in lines[:start] + lines[refs:] if line != DRAFT_STATUS)
     return plan.replace("[configuration link]", "see Evidence references below")
 
 
-BASE = author_plan(initial((HERE / "plan.txt").read_text()))
+BASE = author_plan(TEMPLATE)
 
 
 def clone_edit(plan):

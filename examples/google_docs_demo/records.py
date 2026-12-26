@@ -29,6 +29,14 @@ def save(path, value, *, immutable=False):
     tmp.replace(path)
 
 
+def load_json(path):
+    """Read our own canonical files without accepting ambiguous JSON."""
+    raw = path.read_bytes()
+    data = json.loads(raw)
+    require(raw == serialize_canonical(data), f"Ambiguous or altered {path.name}")
+    return data
+
+
 def registry(work):
     folder = work / "keys"
     folder.mkdir(mode=0o700, exist_ok=True)
@@ -194,14 +202,17 @@ def verify(root, s, phase):
     outcomes = {}
     require(phase in ("pre", "post"), "Unknown phase")
     require(inside(root, base + "plan.json").read_bytes() == serialize_canonical(s), "Stale plan")
-    evidence = json.loads(inside(root, base + "preflight.json").read_bytes())
-    if evidence != checks(s):
+    # Compare exact bytes. Permissive JSON parsing can hide duplicate decisions
+    # or equate an integer with a required boolean.
+    evidence = inside(root, base + "preflight.json").read_bytes()
+    valid_evidence = evidence == serialize_canonical(checks(s))
+    if not valid_evidence:
         reasons.append("Failed, unknown or inapplicable preflight evidence")
     if s["scenario_setup"]["internet"] is not False:
         reasons.append(MISSING_CONSENT)
     report = None
     if post:
-        report = json.loads(inside(root, base + "results.json").read_bytes())
+        report = load_json(inside(root, base + "results.json"))
         require(
             report["run"] == s["run"]
             and report["setup"] == s["setup"]
@@ -261,6 +272,9 @@ def verify(root, s, phase):
         reasons.append("Signed outcomes include an unmet or unverified obligation")
     return dict(
         ready=not reasons,
+        exemption_verified=valid_evidence
+        and s["scenario_setup"]["internet"] is False
+        and all(statuses.get(a) == "approved" for a in assigned(s)["P2"]),
         reasons=reasons,
         asexec_checks=native,
         statuses=statuses,

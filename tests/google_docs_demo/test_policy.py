@@ -29,6 +29,14 @@ def test_u1_first_only():
             policy.initial(broken)
 
 
+@pytest.mark.parametrize("prefix", ["5. Evidence references", "Current status:"])
+def test_u1_changed_source_fields_do_not_disappear(prefix):
+    insert = "\n" if prefix.startswith("5.") else " "
+    source = SOURCE.replace(prefix, prefix + insert + "Require another audit before launch.", 1)
+    with pytest.raises(ValueError):
+        policy.author_plan(policy.initial(source))
+
+
 def test_u4_draft_verification(app, monkeypatch, capsys):
     import sys
     from contextlib import nullcontext

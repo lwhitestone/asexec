@@ -1,7 +1,6 @@
 """One private session per document, immutable snapshots per attempt."""
 
 import difflib
-import json
 import platform
 import tempfile
 import uuid
@@ -13,7 +12,7 @@ import asexec
 from . import docs, fixture, policy, records, storage
 from .google import DOC
 from .policy import BASE, CLONE, HERE, LIVE, ROLES, digest, require
-from .records import inside, prefix, save
+from .records import inside, load_json, prefix, save
 
 
 def runtime():
@@ -46,7 +45,7 @@ def execution(work, s):
 def observed(work, s):
     directory = execution(work, s)
     if not (directory / "intent.json").exists():
-        events = json.loads((work / "session.json").read_bytes())["events"]
+        events = load_json(work / "session.json")["events"]
         if any(e["event"] == "launch intent" and e["run"] == s["run"] for e in events) or any(
             (directory / (name + ".json")).exists() for name in ("started", "finished", "output")
         ):
@@ -55,7 +54,7 @@ def observed(work, s):
     try:
 
         def read(name):
-            return json.loads((directory / (name + ".json")).read_bytes())
+            return load_json(directory / (name + ".json"))
 
         intent = read("intent")
         start = read("started")
@@ -64,7 +63,7 @@ def observed(work, s):
         require(
             intent == dict(run=s["run"], snapshot=digest(s), setup=s["setup"])
             and start["run"] == end["run"] == s["run"]
-            and data == s["demo_runtime"]["input"]
+            and digest(data) == digest(s["demo_runtime"]["input"])
             and datetime.fromisoformat(start["start"]) <= datetime.fromisoformat(end["end"])
             and type(end["stop"]) is bool
             and end["incident"] == "no incident"
@@ -85,6 +84,15 @@ def observed(work, s):
         return {"run": s["run"], "unknown": True}
 
 
+def completed(work, s):
+    actual = observed(work, s)
+    require(
+        actual and not actual.get("unknown") and not actual["finish"]["stop"],
+        "No completed execution",
+    )
+    return actual
+
+
 class Workflow:
     def __init__(self, work, google, agent=policy.agent):
         self.work = Path(work).resolve()
@@ -93,7 +101,7 @@ class Workflow:
         if not (self.work / ".gitignore").exists():
             save(self.work / ".gitignore", b"*\n")
         self.file = self.work / "session.json"
-        self.state = json.loads(self.file.read_bytes()) if self.file.exists() else {}
+        self.state = load_json(self.file) if self.file.exists() else {}
         self.google = google
         self.agent = agent
 
@@ -332,6 +340,7 @@ class Workflow:
         out = dict(
             phase=phase,
             ready=False,
+            exemption_verified=False,
             asexec_checks={},
             statuses={},
             outcomes={},
@@ -361,11 +370,9 @@ class Workflow:
                 paths = storage.restore(self.google, s["folder"], self.work, s, phase, root)
                 result = records.verify(root, s, phase)
                 if phase == "post":
-                    report = json.loads(inside(root, prefix(s) + "results.json").read_bytes())
+                    report = load_json(inside(root, prefix(s) + "results.json"))
                     require(
-                        report["observed"] == observed(self.work, s)
-                        and report["observed"]
-                        and not report["observed"].get("unknown"),
+                        digest(report["observed"]) == digest(completed(self.work, s)),
                         "Unconfirmed local execution",
                     )
                 else:
@@ -424,14 +431,8 @@ class Workflow:
 
     def report(self, actor, *, exceptions=None, run=None):
         s = self.select(run)["snapshot"]
-        actual = observed(self.work, s)
-        require(
-            actor == "john"
-            and actual
-            and not actual.get("unknown")
-            and not actual["finish"]["stop"],
-            "No completed execution",
-        )
+        require(actor == "john", "Only John may submit the demo report")
+        actual = completed(self.work, s)
         outcomes = {
             k: "reviewed not applicable" if k == "P2" else "fulfilled" for k in records.assigned(s)
         }
@@ -456,6 +457,12 @@ class Workflow:
 
     def fulfill(self, actor, *, run=None):
         s = self.select(run)["snapshot"]
-        report = json.loads(inside(self.work / "files", prefix(s) + "results.json").read_bytes())
-        require(report["observed"] == observed(self.work, s), "Review actual results")
+        report = load_json(inside(self.work / "files", prefix(s) + "results.json"))
+        require(
+            digest(report["observed"]) == digest(completed(self.work, s))
+            and report["run"] == s["run"]
+            and report["setup"] == s["setup"]
+            and report["phase"] == "post",
+            "Review actual results",
+        )
         records.sign(self.work, s, actor, report=report)

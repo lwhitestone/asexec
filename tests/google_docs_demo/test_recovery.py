@@ -60,6 +60,16 @@ def test_change_before_signing_has_no_prior_artifact(app):
     assert "Pat Example · pending" in actual.part(docs.RECORDS)
 
 
+def test_u12_adjacent_headings_do_not_corrupt_doc(app):
+    replay(app, until=1)
+    app.google.text = docs.UPDATE + "\n" + app.google.text[app.google.text.index(docs.PLAN) :]
+    app.google.revision += 1
+    before = app.read()
+    with pytest.raises(ValueError):
+        replay(app, until=2)
+    assert app.read().rev == before.rev and app.read().text == before.text
+
+
 def test_u12_revision_and_uncertain_batch(app, monkeypatch):
     replay(app, until=1)
     old = app.read()
@@ -174,6 +184,16 @@ def test_incomplete_fixture_is_unknown(ready, field):
         ready.launch()
 
 
+def test_duplicate_fixture_status_remains_unknown(ready):
+    ready.launch()
+    path = execution(ready.work, ready.snapshot) / "finished.json"
+    path.write_bytes(path.read_bytes().replace(b'"stop":false', b'"stop":true,"stop":false'))
+    with pytest.raises(PermissionError, match="unknown"):
+        ready.launch()
+    with pytest.raises(ValueError):
+        ready.report("john")
+
+
 def test_sync_does_not_clear_stop(ready):
     ready.launch(stop=True)
     p = ready.read()
@@ -278,3 +298,44 @@ def test_restart_correction_bound_after_another_edit(ready, unknown):
         app.launch()
     collect(app)
     assert app.launch()["output"] == 14
+
+
+@pytest.mark.parametrize("change", ["delete register", "new observation", "change plan"])
+def test_u12_late_author_edit_during_closeout(ready, monkeypatch, change):
+    app = ready
+    publish = app.publish
+    page = app.read()
+    after = []
+
+    def publish_then_edit():
+        publish()
+        if change == "delete register":
+            start = page.text.index(docs.REGISTER)
+            end = page.text.index(docs.NOTES)
+            updated = page.replace(app.google, [(start, end, "")])
+        elif change == "new observation":
+            updated = page.edit(app.google, docs.OBS, "Please review P7 again")
+        else:
+            updated = page.edit(app.google, docs.PLAN, page.part(docs.PLAN) + "\nNew target")
+        after.append(updated.text)
+
+    with monkeypatch.context() as m:
+        m.setattr(app, "publish", publish_then_edit)
+        with pytest.raises(ValueError, match="review|sync"):
+            replay(app)
+    assert app.read().text == after[0]
+    assert not (app.work / "step-07.json").exists()
+    assert app.state["stage"] == 6
+    # The signed results still account for the original, frozen execution.
+    assert app.check("post")["records_accounted_for"]
+    assert sum(e["event"] == "launch intent" for e in app.state["events"]) == 1
+
+
+def test_u12_blank_evidence_paragraph_before_extraction(app):
+    replay(app, until=1)
+    page = app.read()
+    page.replace(app.google, [(*page.regions()[docs.EVIDENCE], "")])
+    replay(app, until=2)
+    after = app.read()
+    assert after.part(docs.EVIDENCE)
+    assert docs.parse_register(after.part(docs.REGISTER)) == app.snapshot["register"]

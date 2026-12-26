@@ -9,7 +9,7 @@ import pytest
 
 from asexec import keys, manifest, verifier
 from examples.google_docs_demo import docs, records, storage
-from examples.google_docs_demo.acceptance import collect, replay
+from examples.google_docs_demo.acceptance import collect, replay, view
 from examples.google_docs_demo.policy import CLONE, ROLES, digest
 from examples.google_docs_demo.workflow import Workflow, execution
 
@@ -85,12 +85,22 @@ def test_i2_signed_decline(pending):
     result = pending.check()
     assert result["asexec_checks"]["alex"]["ok"]
     assert result["statuses"]["alex"] == "rejected" and not result["ready"]
+    parts, _ = view(pending, 6, result, pending.read())
+    assert "Ready" not in parts[docs.UPDATE] and "Alex Sample · rejected" in parts[docs.RECORDS]
 
 
-@pytest.mark.parametrize("failure", ["fail", "unknown", "wrong phase", "stale", "incomplete"])
+@pytest.mark.parametrize(
+    "failure", ["fail", "unknown", "wrong phase", "stale", "incomplete", "duplicate", "integer"]
+)
 def test_u8_signed_bad_evidence(pending, failure):
     evidence = records.checks(pending.snapshot)
-    if failure == "wrong phase":
+    if failure == "duplicate":
+        evidence = records.serialize_canonical(evidence).replace(
+            b'"P7":"pass"', b'"P7":"failed","P7":"pass"'
+        )
+    elif failure == "integer":
+        evidence["synthetic"] = 1
+    elif failure == "wrong phase":
         evidence["phase"] = "post"
     elif failure == "stale":
         evidence["setup"] = pending.state["versions"][0]["snapshot"]["setup"]
@@ -101,7 +111,12 @@ def test_u8_signed_bad_evidence(pending, failure):
     respond(pending, checks=evidence)
     result = pending.check()
     assert not result["ready"] and "preflight" in str(result["reasons"])
-    assert all(v["ok"] for v in result["asexec_checks"].values())
+    assert len(result["asexec_checks"]) == 7 and all(
+        v["ok"] for v in result["asexec_checks"].values()
+    )
+    parts, _ = view(pending, 6, result, pending.read())
+    assert "Ready" not in parts[docs.UPDATE] and "Blocked" in parts[docs.UPDATE]
+    assert "P2 does not apply" not in parts[docs.RECORDS]
 
 
 def test_i2_u8_altered_or_missing_evidence(ready):
@@ -152,6 +167,8 @@ def test_u9_missing_result(ready):
     r = close(ready, omit="john")
     assert not r["records_accounted_for"] and r["outcomes"]["P11"] == "not verified"
     assert r["outcomes"]["P12"] == "not verified" and "John Smith" in str(r["reasons"])
+    parts, _ = view(ready, 7, r, ready.read())
+    assert "Incomplete" in parts[docs.UPDATE] and "Each signer reported" not in parts[docs.UPDATE]
 
 
 def test_u10_restart(ready):
@@ -172,8 +189,6 @@ def test_u10_restart(ready):
     app.publish()
     result = close(app)
     assert result["ready"]
-    from examples.google_docs_demo.acceptance import view
-
     parts, _ = view(app, 7, result, app.read())
     text = parts[docs.RECORDS]
     assert old["run"] in text and s["run"] in text and old["version"] in text
@@ -232,8 +247,6 @@ def test_observations_need_outcome_review(ready):
         app.fulfill(actor)
     app.publish()
     decision = app.check("post")
-    from examples.google_docs_demo.acceptance import view
-
     parts, links = view(app, 7, decision, app.read())
     page = app.read().render(app.google, parts, links)
     assert "Promises fulfilled = False" in page.text and "→   violated" in page.text
@@ -249,3 +262,31 @@ def test_unreadable_document_or_evidence(ready, monkeypatch):
     assert not d["ready"] and "Access denied" in str(d["reasons"])
     with pytest.raises(PermissionError):
         ready.launch()
+
+
+def test_u9_stopped_report_cannot_be_signed_or_close_the_run(ready):
+    app = ready
+    s = app.snapshot
+    stop = app.launch(stop=True)
+    with pytest.raises(ValueError, match="completed execution"):
+        app.report("john")
+    # Even a locally supplied report with the actual stop log cannot claim success.
+    report = dict(
+        run=s["run"],
+        setup=s["setup"],
+        phase="post",
+        observed=stop,
+        observations="—",
+        outcomes={
+            k: "reviewed not applicable" if k == "P2" else "fulfilled" for k in records.assigned(s)
+        },
+    )
+    records.save(app.work / "files" / records.prefix(s) / "results.json", report)
+    with pytest.raises(ValueError, match="completed execution"):
+        app.fulfill("john")
+    # Independent check even when all operators sign outside the actor handlers.
+    for actor in ROLES:
+        records.sign(app.work, s, actor, report=report)
+    app.publish()
+    checked = app.check("post")
+    assert not checked["ready"] and not checked["promises_fulfilled"]

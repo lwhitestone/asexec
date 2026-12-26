@@ -1,10 +1,8 @@
 """Seven acts through the same operations as an interactive session."""
 
-import json
-
 from . import docs, policy, records
 from .policy import CLONE, LIVE, NAMES, ROLES, digest, require
-from .records import MISSING_CONSENT, inside, prefix, save
+from .records import MISSING_CONSENT, inside, load_json, prefix, save
 from .workflow import execution, observed
 
 NOTICE = (
@@ -36,9 +34,26 @@ def view(app, step, decision, page):
     d = app.state
     s = app.snapshot if step > 1 else None
     version = s["version"] if s else LIVE
-    header = (
-        f"Step {step} of 7   /   {version}   /   {STATUS[step - 1]}\n{STEPS[step - 1]}\n{NOTICE}"
-    )
+    status, explanation = STATUS[step - 1], STEPS[step - 1]
+    if step >= 4:
+        require(
+            decision
+            and decision.get("run") == s["run"]
+            and decision["phase"] == ("post" if step == 7 else "pre"),
+            "Verify the current execution before rendering",
+        )
+        if (step == 4 and decision["reasons"] != [MISSING_CONSENT]) or (
+            step == 6 and not decision["ready"]
+        ):
+            status, explanation = (
+                "Blocked",
+                "Required records are missing or invalid. Do not start.",
+            )
+        if step == 7 and not decision["records_accounted_for"]:
+            status, explanation = "Incomplete", "Required results are missing or unverified."
+        elif step == 7 and not decision["promises_fulfilled"]:
+            explanation = "The signed reports include an unmet or unverified commitment."
+    header = f"Step {step} of 7   /   {version}   /   {status}\n{explanation}\n{NOTICE}"
     evidence = "Plan and configuration pending. No external consent or current test files."
     parts = {
         docs.UPDATE: header,
@@ -49,7 +64,7 @@ def view(app, step, decision, page):
         return parts, {}
     links = {}
     index = app.work / "manifest.json"
-    files = json.loads(index.read_bytes()) if index.exists() else {}
+    files = load_json(index) if index.exists() else {}
 
     def link(label, rel):
         links[label] = files[rel]["url"]
@@ -85,8 +100,10 @@ def view(app, step, decision, page):
         if decision["phase"] == "pre":
             lines.append(f"Pre-run ready = {decision['ready']}")
         else:
+            if decision["records_accounted_for"]:
+                lines.append("Pre-run checks passed for this execution.")
             lines.append(
-                f"Pre-run passed. Records accounted for = {decision['records_accounted_for']}"
+                f"Records accounted for = {decision['records_accounted_for']}"
                 f"   •   Promises fulfilled = {decision['promises_fulfilled']}"
             )
         if decision["asexec_checks"]:
@@ -113,6 +130,8 @@ def view(app, step, decision, page):
                 status = decision["statuses"][actor]
                 if status == "approved":
                     status = records.commitments(s, actor)[pid]
+                    if pid == "P2" and not decision["exemption_verified"]:
+                        status = "signed, applicability unverified"
             elif actor in app.current["requests"]:
                 status = "requested"
             elif pid in prior_votes.get(actor, ()):
@@ -126,9 +145,8 @@ def view(app, step, decision, page):
         lines.append(
             "Both reviewers confirmed the modeled absence of direct and indirect routes. "
             "P2 does not apply to this setup. No external consent was granted."
-            if decision
-            and decision["statuses"].get("jane") == decision["statuses"].get("alex") == "approved"
-            else "P2 awaits both reviewers and evidence of no live routes."
+            if decision and decision["exemption_verified"]
+            else "P2 needs both reviews and verified evidence of no live routes."
         )
     if decision and decision["asexec_checks"]:
         lines.append("Signed records by actor")
@@ -137,8 +155,12 @@ def view(app, step, decision, page):
             if decision["phase"] == "post":
                 entry += "   /   " + link(NAMES[a] + " report", base + a + "-post.json")
             lines.append(entry)
-    if step == 7:
-        report = json.loads(inside(app.work / "files", base + "results.json").read_bytes())
+    if step == 7 and decision["records_accounted_for"]:
+        report = load_json(inside(app.work / "files", base + "results.json"))
+        require(
+            parts[docs.OBS] == report["observations"],
+            "Observations changed since signing. Restore or review the report.",
+        )
         run = report["observed"]
         end = run["finish"]
         lines.extend(
@@ -228,7 +250,9 @@ def stage(app, n):
         )
     page = app.read()
     parts, links = view(app, n, decision, page)
-    actual = page.render(app.google, parts, links)
+    actual = page.render(
+        app.google, parts, links, insert_register=n == 2 and app.state.get("stage") == 1
+    )
     if n == 1:
         require(
             actual.part(docs.PLAN) == app.state["draft"]
