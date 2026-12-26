@@ -177,12 +177,17 @@ class Workflow:
             and runtime() == prior["demo_runtime"]
         ):
             return prior
+        restart = None
         if prior:
             attempt = observed(self.work, prior)
             require(
                 not attempt or (not attempt.get("unknown") and not attempt["finish"]["stop"]),
                 "Resolve the stop or unknown attempt before changing scope",
             )
+            if not attempt:
+                # A proposal cannot discharge an earlier stop. Bind the correction
+                # into P13 on each revision until the new attempt actually starts.
+                restart = prior.get("restart")
         # Never promote a pending edit to the review baseline by syncing again.
         approved = next(
             (
@@ -235,6 +240,8 @@ class Workflow:
             run=uuid.uuid4().hex,
             folder=self.state["folder"],
         )
+        if restart:
+            snap["restart"] = restart
         snap["setup"] = digest([scenario, snap["demo_runtime"]])
         snap["scenario_hash"] = digest(scenario)
         snap["runtime_hash"] = digest(snap["demo_runtime"])

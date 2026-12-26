@@ -37,6 +37,18 @@ def test_i3_i4_i5_live():
         with pytest.raises(ValueError, match="revision changed"):
             concurrent.edit(g, docs.PLAN, "This stale write must be refused")
         assert app.read().text.endswith(note)
+
+        # The target's characters are unchanged, but a link in author text needs review.
+        pos = first.text.index("Epoch", first.regions()[docs.PLAN][0])
+        start = 1 + docs.units(first.text[:pos])
+        span = dict(tabId=first.tab, startIndex=start, endIndex=start + len("Epoch"))
+        change = dict(range=span, fields="link", textStyle={"link": {"url": d["doc_url"]}})
+        g.batch(d["doc"], first.rev, [{"updateTextStyle": change}])
+        with pytest.raises(ValueError, match="linked inputs"):
+            app.sync()
+        linked_draft = app.read()
+        assert linked_draft.text == first.text and linked_draft.links
+        g.batch(d["doc"], linked_draft.rev, [{"updateTextStyle": dict(change, textStyle={})}])
         replay(app, until=3)
         s = app.snapshot
         assert s["proposal"]["contact"] == "live" and len(s["register"]) >= 13

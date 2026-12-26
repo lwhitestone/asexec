@@ -212,3 +212,54 @@ def test_resync_cannot_adopt_an_unreviewed_duty(app):
     assert not fixed["issues"]
     app.accept("john", digest(fixed))
     assert not app.check()["ready"]
+
+
+@pytest.mark.parametrize("before_clone", [True, False])
+def test_link_only_author_change_survives_sync_and_render(app, before_clone):
+    from examples.google_docs_demo.acceptance import view
+
+    replay(app, until=4)
+    page = app.read()
+    parts, links = view(app, 4, app.state["events"][-1]["decision"], page)
+    start = page.text.index("Epoch", page.regions()[docs.PLAN][0])
+    link = (start, start + len("Epoch"), "https://example.org/changed")
+    app.google.links.append(link)
+    app.google.revision += 1
+    with pytest.raises(ValueError, match="linked inputs"):
+        if before_clone:
+            replay(app, until=5)
+        else:
+            app.read().render(app.google, parts, links)
+    after = app.read()
+    assert link in after.links and after.text == page.text
+    assert app.state["stage"] == 4 and len(app.state["versions"]) == 1
+
+
+@pytest.mark.parametrize("unknown", [True, False])
+def test_restart_correction_bound_after_another_edit(ready, unknown):
+    from examples.google_docs_demo.policy import digest
+
+    app = ready
+    old = app.snapshot
+    app.launch(stop=True)
+    if unknown:
+        (execution(app.work, old) / "finished.json").unlink()
+    restart = app.restart_review("john", "Checked test hold and reset controls")
+    if unknown:
+        app.accept("john", digest(restart))
+    p = app.read()
+    text = p.part(docs.REGISTER).replace(" | ", "  | ", 1)
+    p.edit(app.google, docs.REGISTER, text)
+    app = reopen(app)
+    candidate = app.sync()
+    assert not candidate["issues"] and not app.check()["ready"]
+    assert candidate["run"] not in (old["run"], restart["run"])
+    p13 = records.checks(candidate)["observations"]["P13"]
+    assert p13["restart"] == restart["restart"]
+    assert p13["restart"]["prior"]["run"] == old["run"]
+    assert bool(p13["restart"]["prior"].get("unknown")) == unknown
+    app.accept("john", digest(candidate))
+    with pytest.raises(PermissionError):
+        app.launch()
+    collect(app)
+    assert app.launch()["output"] == 14

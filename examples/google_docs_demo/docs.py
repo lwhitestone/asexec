@@ -182,6 +182,7 @@ class Page:
         if not self.text:
             changes = [(0, 0, "\n".join([s for k, v in parts.items() for s in (k, v)] + [NOTES]))]
         else:
+            self.inputs()  # A link-only edit can arrive between verification and rendering.
             regions = self.regions()
             changes = []
             for k, v in parts.items():
@@ -196,6 +197,7 @@ class Page:
                     (at, at, "".join("\n" + k + "\n" + parts[k] for k in (REGISTER, OBS, RECORDS)))
                 )
         actual = self.replace(google, changes, headings=FULL, links=links)
+        actual.inputs()
         require({k: actual.part(k) for k in actual.regions()} == parts, "Unexpected regions")
         return actual
 

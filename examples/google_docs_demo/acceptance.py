@@ -184,7 +184,7 @@ def stage(app, n):
         )
     if n == 5:
         page = app.read()
-        plan = page.part(docs.PLAN)
+        plan, _ = page.inputs()
         if plan == app.state["draft"]:
             page.edit(app.google, docs.PLAN, policy.clone_edit(plan))
         s = app.sync()
