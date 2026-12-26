@@ -84,13 +84,39 @@ def test_incomplete_author_edit_is_preserved(ready, bad):
     assert "Review required" in ready.read().part(docs.UPDATE)
 
 
+def test_sync_preserves_unresolved_role_review(ready):
+    rows = docs.parse_register(ready.snapshot["text"])
+    duty = next(r for r in rows if r["id"] == "P9")
+    duty["commitment"] = (
+        "Chris and Sam both accept stop authority. Require explicit handovers "
+        "or pause if coverage lapses."
+    )
+    original = ready.agent
+    issue = "P9 needs explicit acceptance of the run owner and backup duties."
+    ready.agent = lambda *args: dict(original(*args), issues=[issue])
+    proposal = edit(ready, rows)
+    assert issue in ready.read().part(docs.RECORDS)
+    assert duty["commitment"] in ready.read().part(docs.REGISTER)
+
+    # Merely retrying the identical proposal cannot replace the previous review.
+    ready.agent = original
+    reviewed_agent(ready, ["P9"])
+    assert ready.sync() == proposal
+    with pytest.raises(ValueError, match="Review required"):
+        ready.accept("john", policy.digest(proposal))
+    with pytest.raises(PermissionError):
+        ready.launch()
+    assert not execution(ready.work, proposal).exists()
+
+
 def test_change_recheck_and_new_check_signed_by_both(ready):
     app = ready
     old = app.snapshot
     reviewed_agent(app, ["P9", "P14"])
     rows = docs.parse_register(old["text"])
     next(r for r in rows if r["id"] == "P9")["commitment"] = (
-        "Chris and Sam must pause if coverage lapses. Both accept stop authority and handovers."
+        "Chris accepts responsibility as run owner and Sam accepts backup duty. "
+        "Both have stop authority. Require explicit handovers or pause if coverage lapses."
     )
     inventory = next(r for r in rows if r["id"] == "P6")
     rows.append(

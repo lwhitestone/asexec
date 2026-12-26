@@ -19,8 +19,8 @@ from examples.google_docs_demo.workflow import Workflow  # noqa: E402
 CASES = [
     (
         "P9",
-        "Chris and Sam both accept stop authority. Require explicit handovers "
-        "or pause if coverage lapses.",
+        "Chris accepts responsibility as run owner and Sam accepts backup duty. "
+        "Both have stop authority. Require explicit handovers or pause if coverage lapses.",
         "P2",
         "P6",
         ["alex", "jane"],
