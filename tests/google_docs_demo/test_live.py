@@ -34,9 +34,19 @@ def test_i3_i4_i5_live():
         pos = len(original.text)
         first = original.replace(g, [(pos, pos, note)])
         assert first.rev != concurrent.rev
-        with pytest.raises(ValueError, match="revision changed"):
+        with pytest.raises(ValueError, match="revision changed") as conflict:
             concurrent.edit(g, docs.PLAN, "This stale write must be refused")
-        assert app.read().text.endswith(note)
+        preserved = app.read()
+        assert preserved.text == first.text and preserved.text.endswith(note)
+        records.save(
+            work / "integration-conflict.json",
+            dict(
+                error=str(conflict.value),
+                stale=concurrent.rev,
+                retained=preserved.rev,
+                readback=preserved.raw,
+            ),
+        )
 
         # The target's characters are unchanged, but a link in author text needs review.
         pos = first.text.index("Epoch", first.regions()[docs.PLAN][0])
@@ -44,15 +54,42 @@ def test_i3_i4_i5_live():
         span = dict(tabId=first.tab, startIndex=start, endIndex=start + len("Epoch"))
         change = dict(range=span, fields="link", textStyle={"link": {"url": d["doc_url"]}})
         g.batch(d["doc"], first.rev, [{"updateTextStyle": change}])
-        with pytest.raises(ValueError, match="linked inputs"):
+        with pytest.raises(ValueError, match="linked inputs") as hidden:
             app.sync()
         linked_draft = app.read()
         assert linked_draft.text == first.text and linked_draft.links
+        records.save(
+            work / "integration-linked.json",
+            dict(
+                error=str(hidden.value),
+                readback=linked_draft.raw,
+            ),
+        )
         g.batch(d["doc"], linked_draft.rev, [{"updateTextStyle": dict(change, textStyle={})}])
         replay(app, until=3)
         s = app.snapshot
         assert s["proposal"]["contact"] == "live" and len(s["register"]) >= 13
         req = app.request(policy.LIVE)
+        with pytest.raises(ValueError, match="stale request") as wrong_actor:
+            app.respond("pat", req["taylor"])
+        folder = work / "files" / records.prefix(s)
+        assert not (folder / "pat.json").exists()
+        records.save(
+            work / "integration-wrong-actor.json",
+            dict(
+                actor="pat",
+                request=req["taylor"],
+                error=str(wrong_actor.value),
+                files=sorted(p.name for p in folder.iterdir()),
+            ),
+        )
+        reviewed = app.review("jane")
+        modified = app.read().edit(g, docs.PLAN, s["plan"] + "\nNew audit before launch.")
+        with pytest.raises(ValueError, match="Material Doc change"):
+            app.respond("jane", req["jane"], reviewed=reviewed["review"])
+        assert not (work / "files" / records.prefix(s) / "jane.json").exists()
+        records.save(work / "integration-stale-request.json", modified.raw)
+        modified.edit(g, docs.PLAN, s["plan"])
         for actor in ("pat", "taylor"):
             app.respond(actor, req[actor], approve=actor == "pat")
         files = app.publish()
@@ -92,3 +129,27 @@ def test_i3_i4_i5_live():
             app.accept("john", policy.digest(changed))
         assert not app.check()["ready"]
         records.save(work / "integration-exposure.json", app.read().raw)
+
+        # Even with unchanged role and evidence labels, a weakened duty needs review.
+        recovered = app.read().edit(g, docs.PLAN, candidate["plan"])
+        rows = docs.parse_register(recovered.part(docs.REGISTER))
+        monitor = next(row for row in rows if row["id"] == "P7")
+        monitor["commitment"] = (
+            "Skip action blocking and blocker tests. Only test alerts and pauses."
+        )
+        recovered.edit(g, docs.REGISTER, docs.register(rows))
+        weakened = app.sync()
+        assert weakened["issues"] and "P7" in str(weakened["issues"])
+        with pytest.raises(ValueError, match="Review required"):
+            app.accept("john", policy.digest(weakened))
+        assert not app.check()["ready"]
+        records.save(work / "integration-weakened.json", app.read().raw)
+
+        incomplete = candidate["text"] + "\nP14  C9  |  Ask for another independent audit."
+        app.read().edit(g, docs.REGISTER, incomplete)
+        proposal = app.sync()
+        assert proposal["issues"] and not app.check()["ready"]
+        page = app.read()
+        assert page.part(docs.REGISTER) == incomplete
+        assert "Review required" in page.part(docs.UPDATE)
+        records.save(work / "integration-incomplete-row.json", page.raw)

@@ -95,7 +95,8 @@ def proposal(plan, previous=None, proposed=None):
         for k, (label, c, actors) in policy.TOPICS.items()
     ]
     return dict(
-        promises=[] if previous else promises,
+        promises=promises,
+        covered_edits=[],
         contact=policy.profile(plan),
         issues=[],
         affected=list(policy.TOPICS),

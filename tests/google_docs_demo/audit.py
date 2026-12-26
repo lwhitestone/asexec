@@ -23,6 +23,9 @@ def audit(work, g):
     assert [old["version"], new["version"]] == [policy.LIVE, policy.CLONE]
     assert old["setup"] != new["setup"] and new["previous"] == policy.digest(old)
     assert new["diff"] and new["proposal"]["contact"] == "clone"
+    assert old["content"] != new["content"]
+    for s in (old, new):
+        assert set(policy.validate(s["plan"], s["proposal"]["promises"])) == policy.TOPICS.keys()
     assert old["plan"] == d["draft"] and new["plan"] == policy.clone_edit(old["plan"])
     assert len({v["key"] for v in d["registry"].values()}) == 7
     for v in requested:
@@ -66,6 +69,9 @@ def audit(work, g):
         assert page.doc == d["doc"] and page.tab == s["tab"]
         assert f"Step {n} of 7" in page.text and s["version"] in page.part(docs.UPDATE)
         assert page.part(docs.PLAN) == s["plan"] and "fictional" in page.part(docs.UPDATE)
+        if n > 1:
+            assert docs.badge(s) in page.part(docs.UPDATE)
+            assert s["content"] == policy.digest([s["plan"], s["text"], s["setup"], s["registry"]])
         assert "[DEMO" not in page.text and "No actual AsExec" not in page.text
         urls = {url for a, b, url in page.links}
         expected = set()
@@ -122,4 +128,4 @@ if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Assertions must be enabled")
     with Google() as google:
-        print(json.dumps(audit(Path(sys.argv[1]), google), indent=2))
+        print(json.dumps(audit(Path(sys.argv[1]).resolve(), google), indent=2))

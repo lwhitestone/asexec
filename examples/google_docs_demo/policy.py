@@ -139,6 +139,9 @@ def author_plan(draft):
         "Review changed source status or evidence requirements",
     )
     plan = "\n".join(line for line in lines[:start] + lines[refs:] if line != DRAFT_STATUS)
+    # Version is an application field. The author never needs to edit a counter.
+    plan = re.sub(r"(?m)^Experiment version: epoch-live-v1(?:  \|  |\n)", "", plan)
+    require(not re.search(r"(?m)^Experiment version:", plan), "Review unexpected source version")
     return plan.replace("[configuration link]", "see Evidence references below")
 
 
@@ -161,7 +164,7 @@ def clone_edit(plan):
     for prefix, new in changes.items():
         plan, n = re.subn(r"(?m)^" + re.escape(prefix) + r".*$", prefix + " " + new, plan)
         require(n == 1, "Ambiguous scope")
-    return plan.replace(LIVE, CLONE)
+    return plan
 
 
 def profile(plan):
@@ -206,6 +209,23 @@ class Proposal(BaseModel):
     summary: str
     affected: list[str]
     issues: list[str]
+    covered_edits: list[str]
+
+
+def evidence_source(row):
+    """Extra checks may repeat a supported inspection under an additional signature."""
+    pid = row["id"]
+    if pid in TOPICS:
+        return pid
+    for key in ("P5", "P6", "P7", "P10"):
+        _, clauses, actors = TOPICS[key]
+        if (
+            row["evidence"] == EVIDENCE[key]
+            and set(row["clauses"]) == set(clauses.split())
+            and set(actors.split()) <= set(row["actors"]) <= ROLES.keys()
+        ):
+            return key
+    return None
 
 
 def validate(plan, rows):
@@ -237,7 +257,8 @@ def validate(plan, rows):
                 f"Review {p.id} signers or sources",
             )
         by_id[p.id] = row
-    require(TOPICS.keys() <= by_id.keys(), "Missing required promises")
+    missing = ", ".join(k for k in TOPICS if k not in by_id)
+    require(not missing, f"Restore missing required promises {missing}")
     covered = {c for p in rows for c in p["clauses"]}
     require(covered == set(re.findall(r"(?m)^(C\d+)\.", plan)), "Uncovered control")
     return by_id
@@ -295,27 +316,35 @@ def assess(plan, rows, proposal, previous=None):
     )
     if previous:
         require(
-            not response.promises
-            and response.affected
-            and set(response.affected) <= set(r["id"] for r in rows),
+            (response.affected or (previous["plan"] == plan and previous["register"] == rows))
+            and set(response.affected) <= {r["id"] for r in rows} | TOPICS.keys()
+            and set(response.covered_edits) <= {r["id"] for r in rows},
             "Incomplete change review",
         )
+        validate(plan, proposal["promises"])
     else:
         require(rows == proposal["promises"], "Extraction mismatch")
     validate(plan, rows)
     issues = list(response.issues)
     for row in rows:
         pid = row["id"]
-        if row["evidence"] != EVIDENCE.get(pid) or row["applies"] != CONDITIONS.get(
-            pid, "Before each launch"
+        source = evidence_source(row)
+        if (
+            not source
+            or row["evidence"] != EVIDENCE.get(source)
+            or row["applies"] != CONDITIONS.get(source, "Before each launch")
         ):
             issues.append(f"{pid} needs an evidence or applicability policy review")
-    if previous and rows != previous["register"]:
-        issues.append("Edited promises require review against the evidence policy")
+    if previous:
+        old = {r["id"]: r for r in previous["register"]}
+        for row in rows:
+            pid = row["id"]
+            if old.get(pid) != row and pid not in response.covered_edits:
+                issues.append(f"{pid} changed without a matching evidence review")
+        for pid in old.keys() - {r["id"] for r in rows}:
+            issues.append(f"Restore removed duty {pid} for review")
     if profile(plan) == "unknown" or response.contact != profile(plan):
         issues.append("Changed plan or uncertain scope. Review controls and external consent.")
-    if set(p["id"] for p in rows) - TOPICS.keys():
-        issues.append("New commitments need an evidence policy")
     return issues
 
 

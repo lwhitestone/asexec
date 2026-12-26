@@ -102,6 +102,8 @@ class Google:
             ),
         )
         permissions = [(p["type"], p["role"]) for p in m.get("permissions") or []]
+        if m.get("trashed"):
+            raise FileNotFoundError("The Drive item is in Trash")
         if m.get("shared") is not False or permissions != [("user", "owner")]:
             raise PermissionError("Owner-only access required")
         return m

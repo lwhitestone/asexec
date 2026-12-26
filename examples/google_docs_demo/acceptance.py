@@ -1,15 +1,10 @@
 """Seven acts through the same operations as an interactive session."""
 
 from . import docs, policy, records
-from .policy import CLONE, LIVE, NAMES, ROLES, digest, require
+from .policy import LIVE, NAMES, ROLES, digest, require
 from .records import MISSING_CONSENT, inside, load_json, prefix, save
 from .workflow import execution, observed
 
-NOTICE = (
-    "WORKFLOW DEMO. Participants and experiment assertions are fictional. "
-    "AsExec records are real. No Gemini experiment runs and nobody contacts Epoch. "
-    "Only a harmless local fixture runs."
-)
 STEPS = [
     "John drafted the plan. No signatures exist and live contact is unauthorized.",
     "John reviewed the agent’s extraction. Acceptance of this list grants no approvals.",
@@ -33,7 +28,7 @@ STATUS = [
 def view(app, step, decision, page):
     d = app.state
     s = app.snapshot if step > 1 else None
-    version = s["version"] if s else LIVE
+    badge = docs.badge(s) if s else f"Approval version {LIVE}"
     status, explanation = STATUS[step - 1], STEPS[step - 1]
     if step >= 4:
         require(
@@ -53,7 +48,12 @@ def view(app, step, decision, page):
             status, explanation = "Incomplete", "Required results are missing or unverified."
         elif step == 7 and not decision["promises_fulfilled"]:
             explanation = "The signed reports include an unmet or unverified commitment."
-    header = f"Step {step} of 7   /   {version}   /   {status}\n{explanation}\n{NOTICE}"
+    if step == 5 and s["number"] > 2:
+        explanation = "John reviewed a new proposal. Earlier records cannot authorize it."
+    if step == 5 and app.current["requests"]:
+        status = "Requested"
+        explanation = "John requested new signatures for the revised plan. Responses are pending."
+    header = f"Step {step} of 7   /   {status}\n{badge}\n{explanation}\n{docs.NOTICE}"
     evidence = "Plan and configuration pending. No external consent or current test files."
     parts = {
         docs.UPDATE: header,
@@ -181,7 +181,9 @@ def view(app, step, decision, page):
 def collect(app):
     req = app.request(app.snapshot["version"])
     for actor in ROLES:
-        app.respond(actor, req[actor])
+        packet = app.review(actor)
+        require(packet["request"] == req[actor], "Wrong reviewer")
+        app.respond(actor, req[actor], reviewed=packet["review"])
     app.publish()
 
 
@@ -217,7 +219,10 @@ def stage(app, n):
         if plan == app.state["draft"]:
             page.edit(app.google, docs.PLAN, policy.clone_edit(plan))
         s = app.sync()
-        require(s["version"] == CLONE and s["diff"] and not s["issues"], "Unexpected edit")
+        require(
+            s["scenario_setup"]["requested_contact"] == "clone" and s["diff"] and not s["issues"],
+            "Unexpected edit",
+        )
         app.accept("john", digest(s))
         decision = app.check()
         require(not decision["ready"] and not app.current["requests"], "Stale approvals reused")
@@ -235,7 +240,7 @@ def stage(app, n):
         require(run["output"] == sum(run["input"]), "Wrong fixture output")
         app.report("john")
         for a in ROLES:
-            app.fulfill(a)
+            app.fulfill(a, reviewed=app.review(a, "post")["review"])
         app.publish()
         decision = app.check("post")
         require(
@@ -248,11 +253,18 @@ def stage(app, n):
             and all(r["ok"] for r in decision["asexec_checks"].values()),
             "Native failures",
         )
+    display(app, n, decision)
+    print(f"Step {n} • {STATUS[n - 1]} • {app.state['doc_url']}", flush=True)
+
+
+def display(app, n, decision=None, *, checkpoint=True):
     page = app.read()
     parts, links = view(app, n, decision, page)
     actual = page.render(
         app.google, parts, links, insert_register=n == 2 and app.state.get("stage") == 1
     )
+    if not checkpoint:
+        return actual
     if n == 1:
         require(
             actual.part(docs.PLAN) == app.state["draft"]
@@ -283,7 +295,7 @@ def stage(app, n):
         links=links,
         hash=digest(actual.raw),
     )
-    print(f"Step {n} • {STATUS[n - 1]} • {app.state['doc_url']}", flush=True)
+    return actual
 
 
 def replay(app, *, until=7, pause=False, **options):
@@ -293,8 +305,12 @@ def replay(app, *, until=7, pause=False, **options):
         if pause and n < until:
             input("Inspect the Doc and press Enter to continue ")
     if app.state.get("stage") == 7:
-        save(
-            app.work / "final.pdf",
-            app.google.download(app.google.private(app.state["doc"]), pdf=True),
-        )
+        export_pdf(app)
         print(app.state["folder_url"], flush=True)
+
+
+def export_pdf(app):
+    save(
+        app.work / "final.pdf",
+        app.google.download(app.google.private(app.state["doc"]), pdf=True),
+    )

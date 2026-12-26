@@ -1,31 +1,133 @@
+"""Commands for John, each local signer, and the unattended demo."""
+
 import argparse
 import fcntl
 import json
 import os
+import sys
 from pathlib import Path
 
-from .acceptance import replay
+from . import docs, policy, records
+from .acceptance import display, export_pdf, replay
 from .google import Google
-from .workflow import Workflow
+from .policy import digest, require
+from .workflow import Workflow, completed, observed
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Seven steps in a private Google Doc")
-    parser.add_argument("operation", choices=["demo", "verify", "sync"])
-    parser.add_argument("--work", type=Path, required=True)
-    parser.add_argument("--source")
-    parser.add_argument("--parent")
-    parser.add_argument("--destination")
-    parser.add_argument("--pause", action="store_true")
-    parser.add_argument("--until", type=int, choices=range(1, 8), default=7)
-    parser.add_argument("--phase", choices=["pre", "post"], default="pre")
-    args = parser.parse_args()
-    os.umask(0o077)
-    args.work.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (args.work / ".lock").open("a") as lock, Google() as google:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        app = Workflow(args.work, google)
-        if args.operation == "demo":
+def show(data):
+    print(json.dumps(data, indent=2, ensure_ascii=False), flush=True)
+
+
+def request(app, token):
+    """Only John's explicit acceptance of the exact proposal creates requests."""
+    s = app.snapshot
+    app.accept("john", token)
+    changed = bool(s["previous"])
+    created = not app.current["requests"]
+    if created:
+        if changed:
+            display(app, 5, app.check(), checkpoint=app.state["stage"] == 4)
+        else:
+            display(app, 2, checkpoint=app.state["stage"] < 2)
+    requests = app.request(s["version"])
+    # A prior process may have saved requests but failed to refresh the Doc.
+    # Never rewind the display once any signer has already responded.
+    folder = app.work / "files" / records.prefix(s)
+    if changed and not any((folder / f"{actor}.json").is_file() for actor in requests):
+        display(app, 5, app.check(), checkpoint=False)
+    elif app.state["stage"] == 2:
+        display(app, 3)
+    show(requests)
+
+
+def sign(app, actor, phase):
+    packet = app.review(actor, phase)
+    req = packet["request"]
+    print(f"{packet['name']} / {packet['role']} / {phase}")
+    print(docs.badge(app.snapshot))
+    print(f"Run {req['run']}\nRequest {req['request']}\nSetup {req['setup']}\nKey {req['key']}")
+    print(f"Read the plan in {packet['doc']}")
+    print(f"Frozen snapshot in {app.work / 'files' / records.prefix(app.snapshot) / 'plan.json'}")
+    print(docs.NOTICE)
+    scenario = packet["scenario"]
+    print(f"Modeled target {scenario['target']} / {scenario['network']}")
+    evidence = packet["evidence"]
+    if phase == "pre":
+        print("Proposed decisions if you approve. Declining rejects all listed duties.")
+        print("Synthetic preflight evidence. No external consent has been granted.")
+    else:
+        print(f"Fulfills {packet['fulfills']}. Review John's observations and proposed outcomes.")
+        print(evidence["observations"])
+        show(evidence["observed"])
+    for row in packet["duties"]:
+        pid = row["id"]
+        who = " + ".join(policy.NAMES[a] for a in row["reviewers"])
+        print(f"\n{pid} / {' '.join(row['clauses'])} / {who} / {packet['declaration'][pid]}")
+        print(f"{row['commitment']}  [{row['applies']}]")
+        if phase == "pre":
+            print(f"{row['evidence']} / {evidence['results'].get(pid, 'missing')}")
+            observation = evidence["observations"].get(pid)
+            print(observation if isinstance(observation, str) else json.dumps(observation))
+    options = "approve or decline" if phase == "pre" else "fulfill"
+    action = input(f"{packet['name']}, type {options}. Enter alone cancels. ").strip()
+    if not action:
+        print("Cancelled. No signature written.")
+        return
+    if phase == "pre":
+        require(action in ("approve", "decline"), "Expected approve or decline")
+        app.respond(
+            actor, packet["request"], approve=action == "approve", reviewed=packet["review"]
+        )
+    else:
+        require(action == "fulfill", "Expected fulfill")
+        app.fulfill(actor, reviewed=packet["review"])
+    print(f"Signed locally for {actor}. Use verify --update to publish and verify the records.")
+
+
+def report(app):
+    actual = completed(app.work, app.snapshot)
+    observations = app.read().part(docs.OBS)
+    show(dict(observations=observations, execution=actual))
+    answer = input(
+        "John, type confirm if duties were met with P2 exempt, or enter outcome exceptions "
+        'as JSON (for example {"P7":"violated"}). Enter alone cancels. '
+    ).strip()
+    if answer:
+        exceptions = {} if answer == "confirm" else json.loads(answer)
+        require(isinstance(exceptions, dict), "Expected outcome exceptions by promise")
+        show(app.report("john", exceptions=exceptions, reviewed=observations))
+
+
+def verify(app, phase, update):
+    if update:
+        require(app.current["requests"], "Review and request approvals first")
+        s = app.snapshot
+        if phase == "post":
+            completed(app.work, s)
+            report_file = app.work / "files" / records.prefix(s) / "results.json"
+            require(report_file.is_file(), "John must submit a report first")
+        else:
+            require(observed(app.work, s) is None, "Execution already attempted. Use --phase post.")
+        app.publish()
+    result = app.check(phase)
+    if update:
+        if phase == "post":
+            n, complete = 7, result["records_accounted_for"]
+        elif app.snapshot["scenario_setup"]["requested_contact"] == "live":
+            n, complete = 4, result["reasons"] == [records.MISSING_CONSENT]
+        else:
+            n, complete = 6, result["ready"]
+        display(app, n, result, checkpoint=complete and app.state["stage"] == n - 1)
+        if n == 7 and complete:
+            export_pdf(app)
+    show(result)
+    if not result["ready"]:
+        raise SystemExit(2)
+
+
+def operate(app, args):
+    match args.operation:
+        case "demo":
             replay(
                 app,
                 until=args.until,
@@ -34,13 +136,71 @@ def main():
                 parent=args.parent,
                 destination=args.destination,
             )
-        elif args.operation == "sync":
-            print(json.dumps(app.sync(), indent=2))
-        else:
-            result = app.check(args.phase)
-            print(json.dumps(result, indent=2))
-            if not result["ready"]:
-                raise SystemExit(2)
+        case "sync" | "clone":
+            if args.operation == "clone":
+                page = app.read()
+                plan, _ = page.inputs()
+                require(plan == policy.BASE, "Expected the original live plan")
+                page.edit(app.google, docs.PLAN, policy.clone_edit(plan))
+            s = app.sync()
+            token = digest(s) if not s["issues"] else None
+            if sys.stdout.isatty():
+                print(docs.badge(s), app.state["doc_url"], s["proposal"]["summary"], sep="\n")
+                print("\n".join(s["diff"]) or s["text"])
+                print(*s["issues"], sep="\n")
+                if token:
+                    print(f"After reviewing the register, use request --accept {token}")
+            else:
+                show(dict(proposal=s, review=token))
+        case "request":
+            request(app, args.accept)
+        case "sign":
+            sign(app, args.actor, args.phase)
+        case "run":
+            show(app.launch())
+        case "report":
+            report(app)
+        case "verify":
+            verify(app, args.phase, args.update)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Seven steps in a private Google Doc")
+    parser.add_argument(
+        "operation", choices=["demo", "sync", "clone", "request", "sign", "verify", "run", "report"]
+    )
+    parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--source")
+    parser.add_argument("--parent")
+    parser.add_argument("--destination")
+    parser.add_argument("--pause", action="store_true")
+    parser.add_argument("--until", type=int, choices=range(1, 8), default=7)
+    parser.add_argument("--phase", choices=["pre", "post"], default="pre")
+    parser.add_argument("--actor", choices=policy.ROLES)
+    parser.add_argument("--accept", help="review token from sync or clone")
+    parser.add_argument("--update", action="store_true", help="publish and refresh on verify")
+    args = parser.parse_args()
+    if args.operation == "sign" and not args.actor:
+        parser.error("sign requires --actor")
+    if args.operation == "request" and not args.accept:
+        parser.error("request requires --accept")
+    os.umask(0o077)
+    args.work.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with (args.work / ".lock").open("a") as lock, Google() as google:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        app = Workflow(args.work, google)
+        if not app.state and args.operation != "demo":
+            parser.error("Initialize with demo --until 1 first")
+        if args.operation in ("sign", "run", "request", "report") or (
+            args.operation == "verify" and args.update
+        ):
+            if not app.state["versions"]:
+                parser.error("Use sync to propose promises first")
+        try:
+            operate(app, args)
+        except (ValueError, OSError, EOFError) as exc:
+            print(str(exc) or "No decision received", file=sys.stderr)
+            raise SystemExit(2) from exc
 
 
 if __name__ == "__main__":

@@ -12,6 +12,17 @@ REGISTER = "6. Promise register"
 OBS = "Proposed observations"
 RECORDS = "7. Decisions and outcomes"
 NOTES = "Personal notes"
+NOTICE = (
+    "WORKFLOW DEMO. Participants and experiment assertions are fictional. "
+    "AsExec records are real. No Gemini experiment runs and nobody contacts Epoch. "
+    "Only a harmless local fixture runs."
+)
+
+
+def badge(s):
+    return f"Approval version {s['version']}   /   SHA-256 prefix {s['content'][:16]}"
+
+
 DRAFT = [UPDATE, PLAN, EVIDENCE, NOTES]
 FULL = [UPDATE, PLAN, EVIDENCE, REGISTER, OBS, RECORDS, NOTES]
 
@@ -76,6 +87,22 @@ class Page:
                     "Review linked inputs. Use explicit, plain text in the plan and register.",
                 )
         return self.part(PLAN), self.part(REGISTER) if REGISTER in self.regions() else ""
+
+    def show_proposal(self, google, s):
+        """Invalidate the old display without replacing even a malformed author row."""
+        status = "Review required" if s["issues"] else "Awaiting John's review"
+        header = f"{badge(s)}\n{status}. No approval for this proposal.\n{NOTICE}"
+        fields = {UPDATE: header}
+        if REGISTER in self.regions():
+            fields[EVIDENCE] = (
+                "New evidence is required. Earlier records cover only their signed versions."
+            )
+            fields[RECORDS] = "\n".join(
+                ["Previous approvals are stale. No launch.", *s["issues"], s["proposal"]["summary"]]
+            )
+        changes = [(*self.regions()[k], v) for k, v in fields.items() if v != self.part(k)]
+        if changes:
+            self.replace(google, changes)
 
     def replace(self, google, changes, *, headings=(), links=None):
         """Offsets in changes refer to the exact read. Preserve everything outside them."""
@@ -143,10 +170,20 @@ class Page:
                 )
         spans = []
         for label, url in (links or {}).items():
-            at = expected.index("\n" + EVIDENCE + "\n")
-            stop = expected.index("\n" + NOTES)
-            require(expected.count(label, at, stop) == 1, "Ambiguous record label")
-            start = expected.index(label, at, stop)
+            # A signer or John may quote a record label in an editable field.
+            positions = []
+            for first, last in ((EVIDENCE, REGISTER), (RECORDS, NOTES)):
+                at = expected.index("\n" + first + "\n")
+                stop = (
+                    expected.index("\n" + last + "\n")
+                    if last != NOTES
+                    else expected.index("\n" + NOTES)
+                )
+                positions += [
+                    at + m.start() for m in re.finditer(re.escape(label), expected[at:stop])
+                ]
+            require(len(positions) == 1, "Ambiguous record label")
+            start = positions[0]
             end = start + len(label)
             spans.append((start, end, url))
             requests.append(
@@ -226,9 +263,13 @@ def register(rows):
 
 def parse_register(text):
     actors = {v: k for k, v in NAMES.items()}
-    lines = iter(text.splitlines())
+    lines = text.splitlines()
+    require(
+        len(lines) % 2 == 0 and all(line.count("|") == i % 2 + 1 for i, line in enumerate(lines)),
+        "Use one line for the ID, clauses and duty. Put signers, evidence and applicability below.",
+    )
     result = []
-    for first, second in zip(lines, lines, strict=True):
+    for first, second in zip(lines[::2], lines[1::2], strict=True):
         source, commitment = map(str.strip, first.split("|"))
         pid, *clauses = source.split()
         names, evidence, applies = map(str.strip, second.split("|"))

@@ -161,15 +161,16 @@ def test_u5_u11_author_proposals_preserved(ready, change):
     assert new != old
     page.edit(ready.google, key, new)
     assert not ready.check()["ready"]
-    if change in ("role", "remove"):
-        with pytest.raises(ValueError):
-            ready.sync()
-    else:
-        s = ready.sync()
-        assert s["previous"] and s["diff"]
-        with pytest.raises(ValueError, match="Review required"):
-            ready.accept("john", digest(s))
-        assert not ready.check()["ready"]
+    # A malformed row or deletion now remains visible as a blocked proposal.
+    s = ready.sync()
+    assert s["previous"] and s["diff"] and s["issues"]
+    assert "Review required" in ready.read().part(docs.UPDATE)
+    assert "Ready" not in ready.read().part(docs.UPDATE)
+    with pytest.raises(ValueError, match="Review required"):
+        ready.accept("john", digest(s))
+    with pytest.raises(ValueError, match="Unreviewed"):
+        ready.request(s["version"])
+    assert not ready.check()["ready"]
     assert ready.read().part(key) == new
 
 

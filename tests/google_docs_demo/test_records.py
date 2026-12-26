@@ -224,6 +224,8 @@ def test_u13_key_replacement(ready):
     Path(str(path) + ".pub").unlink()
     keys.save(keys.generate()[0], str(path))
     assert not ready.check()["ready"]
+    with pytest.raises(ValueError, match="signer keys"):
+        ready.sync()
 
 
 def test_u10_reread_immediately_before_launch(ready):

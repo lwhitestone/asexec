@@ -7,7 +7,7 @@ import re
 from asexec import hashing, keys, manifest, verifier
 from asexec.canonical import serialize_canonical
 
-from .policy import NAMES, ROLES, assignments, decisions, digest, require
+from .policy import NAMES, ROLES, assignments, decisions, digest, evidence_source, require
 
 PRE = ["format", "selfsig", "content"]
 POST = [*PRE, "keyconsist", "chain", "complete"]
@@ -37,7 +37,7 @@ def load_json(path):
     return data
 
 
-def registry(work):
+def registry(work, *, public_only=False):
     folder = work / "keys"
     folder.mkdir(mode=0o700, exist_ok=True)
     require(not folder.is_symlink() and not folder.stat().st_mode & 0o077, "Unsafe key directory")
@@ -48,7 +48,12 @@ def registry(work):
             require(not (work / "session.json").exists(), "Missing actor key")
             keys.save(keys.generate()[0], str(path))
         require(not path.is_symlink() and not path.stat().st_mode & 0o077, "Unsafe key")
-        _, pub = keys.load_signing_key(str(path))
+        if public_only:
+            public = path.with_suffix(".key.pub")
+            require(not public.is_symlink(), "Unsafe public key path")
+            pub = bytes.fromhex(json.loads(public.read_bytes())["public_key"])
+        else:
+            _, pub = keys.load_signing_key(str(path))
         trust[actor] = dict(role=role, key=keys.derive_keyid(pub), name=NAMES[actor])
     require(len({r["key"] for r in trust.values()}) == len(ROLES), "Duplicate actor key")
     return trust
@@ -134,6 +139,12 @@ def checks(s):
     }
     if not local:
         del observations["P2"]
+    for row in s["register"]:
+        pid = row["id"]
+        if pid not in observations and pid != "P2":
+            source = evidence_source(row)
+            require(source in observations, f"Missing evidence rule for {pid}")
+            observations[pid] = dict(source=source, check=observations[source])
     return dict(
         phase="pre",
         setup=s["setup"],
@@ -180,14 +191,32 @@ def body(root, s, actor, *, reject=False, report=None):
     )
 
 
-def sign(work, s, actor, *, reject=False, report=None):
+def sign(work, s, actor, *, reject=False, report=None, reviewed=None):
     root = work / "files"
-    expected = body(root, s, actor, reject=reject, report=report)
+    expected = body(root, s, actor, report=report)
+    require(
+        inside(root, prefix(s) + "plan.json").read_bytes() == serialize_canonical(s),
+        "Review changed plan snapshot",
+    )
+    require(reviewed is None or reviewed == digest(expected), "Review changed signing inputs")
+    if report is not None:
+        pre = str(inside(root, prefix(s) + actor + ".json"))
+        result = verifier.verify_paths([pre], PRE, str(root))
+        require(
+            result["ok"]
+            and result["manifests"][0]["keyid"] == s["registry"][actor]["key"]
+            and manifest.read_body(manifest.load(pre))[1] == body(root, s, actor),
+            "Review the original signed commitment",
+        )
+    if reject:
+        expected = body(root, s, actor, reject=True)
     path = inside(root, prefix(s) + actor + ("-post" if report else "") + ".json")
     if path.exists():
         require(manifest.read_body(manifest.load(str(path)))[1] == expected, "Conflicting response")
         return
-    key = keys.load_signing_key(str(work / "keys" / f"{actor}.key"))
+    secret = work / "keys" / f"{actor}.key"
+    require(secret.resolve() == secret and not secret.stat().st_mode & 0o077, "Unsafe key")
+    key = keys.load_signing_key(str(secret))
     require(keys.derive_keyid(key[1]) == s["registry"][actor]["key"], "Wrong signing key")
     save(path, manifest.sign(expected, *key), immutable=True)
 
@@ -235,7 +264,7 @@ def verify(root, s, phase):
         missing = [p.name for p in paths if not p.is_file()]
         if missing:
             reasons.append(f"{identity['name']} missing {', '.join(missing)}")
-            statuses[actor] = "pending"
+            statuses[actor] = "fulfillment pending" if post and paths[0].is_file() else "pending"
             continue
         result = verifier.verify_paths([str(p) for p in paths], POST if post else PRE, str(root))
         native[actor] = dict(

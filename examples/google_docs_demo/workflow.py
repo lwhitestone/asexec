@@ -11,13 +11,15 @@ import asexec
 
 from . import docs, fixture, policy, records, storage
 from .google import DOC
-from .policy import BASE, CLONE, HERE, LIVE, ROLES, digest, require
+from .policy import BASE, HERE, ROLES, digest, require
 from .records import inside, load_json, prefix, save
 
 
 def runtime():
     code = {
-        p.name: digest(p.read_bytes()) for p in HERE.iterdir() if p.suffix in (".py", ".md", ".txt")
+        p.name: digest(p.read_bytes())
+        for p in HERE.iterdir()
+        if p.suffix == ".py" or p.name in ("agent.md", "plan.txt")
     }
     return dict(
         fixture="integer sum v1",
@@ -126,7 +128,9 @@ class Workflow:
         return matches[0]
 
     def read(self):
-        return docs.Page(self.google.read(self.state["doc"]))
+        page = docs.Page(self.google.read(self.state["doc"]))
+        require(page.doc == self.state["doc"], "Wrong destination document")
+        return page
 
     def initialize(self, source=None, parent=None, destination=None):
         if not self.state:
@@ -168,6 +172,7 @@ class Workflow:
         """Propose from a live read. Return a review token, never a decision."""
         page = self.read()
         plan, text = page.inputs()
+        require(records.registry(self.work) == self.state["registry"], "Review changed signer keys")
         prior = self.snapshot if self.state["versions"] else None
         draft = docs.REGISTER not in page.regions()
         if draft:
@@ -176,14 +181,21 @@ class Workflow:
                 and not any(v["requests"] for v in self.state["versions"]),
                 "Review missing register",
             )
-        else:
-            require(text, "Review missing register")
         if (
             prior
+            and page.tab == prior["tab"]
             and plan == prior["plan"]
             and (text == prior["text"] or draft)
             and runtime() == prior["demo_runtime"]
         ):
+            if not self.current.get("review"):
+                page.show_proposal(self.google, prior)
+            elif docs.badge(prior) not in page.part(docs.UPDATE).splitlines():
+                # Repair a removed display field without changing the signer snapshot.
+                lines = page.part(docs.UPDATE).splitlines()
+                rest = [line for line in lines if not line.startswith("Approval version ")]
+                header = "\n".join([docs.badge(prior), *rest])
+                page.replace(self.google, [(*page.regions()[docs.UPDATE], header)])
             return prior
         restart = None
         if prior:
@@ -211,26 +223,37 @@ class Workflow:
         else:
             require(approved, "Unexpected initial register")
         previous = dict(plan=approved["plan"], register=approved["register"]) if approved else None
-        rows = docs.parse_register(text) if text else None
-        response = self.agent(plan, previous, rows)
-        if draft:
-            rows = response["promises"]
-            text = docs.register(rows)
-        issues = policy.assess(plan, rows, response, previous)
+        rows = None
+        issues = []
+        if not draft:
+            try:
+                rows = docs.parse_register(text)
+                policy.validate(plan, rows)
+            except ValueError as exc:
+                issues.append(f"Review the two-line promise entries. {exc}")
+        if issues:
+            rows = rows or []
+            response = {"summary": "Fix the register and sync again.", "affected": []}
+        else:
+            response = self.agent(plan, previous, rows)
+            if draft:
+                rows = response["promises"]
+                text = docs.register(rows)
+            issues = policy.assess(plan, rows, response, previous)
         scenario = policy.scenario(plan)
         scope = scenario["requested_contact"]
-        if draft and scope == "live":
-            version = LIVE
-        elif scope == "clone" and (not approved or approved["version"] == LIVE):
-            version = CLONE
-        else:
-            version = f"epoch-review-v{len(self.state['versions']) + 1}"
+        # Draft corrections precede the first register. A restart changes the run,
+        # while each subsequent change of signed inputs advances the version.
+        number = prior["number"] + 1 if previous else (2 if scope == "clone" else 1)
+        label = scope if scope in ("live", "clone") else "review"
+        version = f"epoch-{label}-v{number}"
         old = approved["plan"] + "\n" + approved["text"] if approved else ""
         diff = list(difflib.unified_diff(old.splitlines(), (plan + "\n" + text).splitlines(), n=0))
         snap = dict(
             experiment=self.state["experiment"],
             source=self.state["source"],
             version=version,
+            number=number,
             doc=page.doc,
             tab=page.tab,
             revision=page.rev,
@@ -251,10 +274,13 @@ class Workflow:
         if restart:
             snap["restart"] = restart
         snap["setup"] = digest([scenario, snap["demo_runtime"]])
+        snap["content"] = digest([plan, text, snap["setup"], snap["registry"]])
         snap["scenario_hash"] = digest(scenario)
         snap["runtime_hash"] = digest(snap["demo_runtime"])
         if approved:
-            changed = set(response["affected"])
+            changed = set(response["affected"]) | {
+                p["id"] for p in rows if p not in approved["register"]
+            }
             snap["reassessment"] = {
                 p["id"]: (
                     "Changed dependency, replace evidence"
@@ -266,9 +292,11 @@ class Workflow:
             }
         self.state["versions"].append(dict(snapshot=snap, requests={}))
         self.log("proposed", run=snap["run"], issues=issues)
+        if not draft or issues or version not in page.part(docs.UPDATE):
+            page.show_proposal(self.google, snap)
         return snap
 
-    def _matches(self, s, *, draft=False):
+    def _matches(self, s, *, draft=False, public_only=False):
         page = self.read()
         require(
             page.doc == s["doc"]
@@ -280,9 +308,10 @@ class Workflow:
         )
         require(
             runtime() == s["demo_runtime"]
-            and records.registry(self.work) == s["registry"]
+            and records.registry(self.work, public_only=public_only) == s["registry"]
             and policy.scenario(s["plan"]) == s["scenario_setup"]
-            and digest([s["scenario_setup"], runtime()]) == s["setup"],
+            and digest([s["scenario_setup"], runtime()]) == s["setup"]
+            and digest([s["plan"], s["text"], s["setup"], s["registry"]]) == s["content"],
             "Runtime, setup or keys changed",
         )
         return page
@@ -312,14 +341,53 @@ class Workflow:
             self.log("requested", run=s["run"])
         return self.current["requests"]
 
-    def respond(self, actor, request, *, approve=True):
+    def review(self, actor, phase="pre", *, run=None):
+        """Show one actor what their own key would sign, including the actual evidence."""
+        version = self.select(run)
+        s = version["snapshot"]
+        require(phase in ("pre", "post"), "Unknown phase")
+        request = records.request(s, actor)
+        require(version["requests"].get(actor) == request, "No request for this actor")
+        root = self.work / "files"
+        base = prefix(s)
+        require(load_json(inside(root, base + "plan.json")) == s, "Stale signed inputs")
+        report = None
+        if phase == "post":
+            report = self._report_for_signing(s)
+        else:
+            require(version is self.current, "Stale request")
+            self._matches(s, public_only=True)
+        body = records.body(root, s, actor, report=report)
+        evidence = report or load_json(inside(root, base + "preflight.json"))
+        return dict(
+            name=s["registry"][actor]["name"],
+            role=ROLES[actor],
+            phase=phase,
+            request=request,
+            doc=self.state["doc_url"],
+            plan=s["plan"],
+            scenario=s["scenario_setup"],
+            runtime=s["demo_runtime"],
+            duties=[
+                dict(r, reviewers=records.assigned(s)[r["id"]])
+                for r in s["register"]
+                if r["id"] in request["promises"]
+            ],
+            evidence=evidence,
+            declaration=body["declaration"],
+            fulfills=body.get("fulfills"),
+            review=digest(body),
+        )
+
+    def respond(self, actor, request, *, approve=True, reviewed=None):
         s = self.snapshot
         require(
             request == self.current["requests"].get(actor) == records.request(s, actor),
             "Missing or stale request",
         )
         require(type(approve) is bool, "Expected explicit approval or refusal")
-        records.sign(self.work, s, actor, reject=not approve)
+        self._matches(s, public_only=True)
+        records.sign(self.work, s, actor, reject=not approve, reviewed=reviewed)
 
     def publish(self, *, run=None):
         s = self.select(run)["snapshot"]
@@ -365,9 +433,17 @@ class Workflow:
                 version["requests"] == {a: records.request(s, a) for a in ROLES},
                 "Awaiting current approvals and evidence",
             )
+            require(
+                (self.work / "manifest.json").exists(), "Awaiting publication of signed records"
+            )
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 paths = storage.restore(self.google, s["folder"], self.work, s, phase, root)
+                required = ["plan", "preflight"] + (["results"] if phase == "post" else [])
+                for item in required:
+                    require(
+                        prefix(s) + item + ".json" in paths, f"Awaiting published {item} evidence"
+                    )
                 result = records.verify(root, s, phase)
                 if phase == "post":
                     report = load_json(inside(root, prefix(s) + "results.json"))
@@ -429,7 +505,7 @@ class Workflow:
         self.log("restart proposed", run=s["run"])
         return s
 
-    def report(self, actor, *, exceptions=None, run=None):
+    def report(self, actor, *, exceptions=None, run=None, reviewed=None):
         s = self.select(run)["snapshot"]
         require(actor == "john", "Only John may submit the demo report")
         actual = completed(self.work, s)
@@ -440,6 +516,7 @@ class Workflow:
             require(k in outcomes and v in ("blocked", "violated", "not verified"), "Bad outcome")
             outcomes[k] = v
         observations = self.read().part(docs.OBS)
+        require(reviewed is None or reviewed == observations, "Review changed observations")
         require(
             observations == "—" or exceptions is not None,
             "Review proposed observations and explicitly supply outcome exceptions",
@@ -455,8 +532,7 @@ class Workflow:
         save(inside(self.work / "files", prefix(s) + "results.json"), report, immutable=True)
         return report
 
-    def fulfill(self, actor, *, run=None):
-        s = self.select(run)["snapshot"]
+    def _report_for_signing(self, s):
         report = load_json(inside(self.work / "files", prefix(s) + "results.json"))
         require(
             digest(report["observed"]) == digest(completed(self.work, s))
@@ -465,4 +541,10 @@ class Workflow:
             and report["phase"] == "post",
             "Review actual results",
         )
-        records.sign(self.work, s, actor, report=report)
+        require(self.read().part(docs.OBS) == report["observations"], "Review changed observations")
+        return report
+
+    def fulfill(self, actor, *, run=None, reviewed=None):
+        s = self.select(run)["snapshot"]
+        report = self._report_for_signing(s)
+        records.sign(self.work, s, actor, report=report, reviewed=reviewed)
