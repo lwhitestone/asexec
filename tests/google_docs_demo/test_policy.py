@@ -1,0 +1,215 @@
+import copy
+import json
+
+import pytest
+
+from examples.google_docs_demo import docs, policy, records
+from examples.google_docs_demo.acceptance import replay
+from examples.google_docs_demo.policy import BASE, CLONE, LIVE, digest
+
+DRAFT = (policy.HERE / "plan.txt").read_text().strip()
+SOURCE = (
+    "STEP 1 OF 7 — John writes the experiment plan\nBackground\n"
+    "COMPLETE GOOGLE DOC AT THIS STEP\n"
+    + DRAFT
+    + "\nSTEP 2 OF 7 — John asks his agent to extract promises\nP1 signatures\nSTEP 3 OF 7"
+)
+
+
+def test_u1_first_only():
+    assert policy.initial(SOURCE) == DRAFT
+    for broken in [
+        SOURCE + SOURCE,
+        SOURCE.replace("C5.", "C6."),
+        SOURCE.replace("STEP 2", "STEP 4"),
+        SOURCE.replace("COMPLETE", "COMPLETE GOOGLE DOC AT THIS STEP\nCOMPLETE"),
+        DRAFT + "\nP1 Signed",
+    ]:
+        with pytest.raises(ValueError):
+            policy.initial(broken)
+
+
+def test_u2_review_and_new_duty(app):
+    replay(app, until=1)
+    p = app.read()
+    new = BASE.replace("C7.", "C7. Require two independent observers.")
+    p.edit(app.google, docs.PLAN, new)
+    s = app.sync()
+    assert s["issues"] and not app.check()["ready"]
+    with pytest.raises(ValueError):
+        app.accept("john", digest(s))
+    with pytest.raises(ValueError):
+        app.request(LIVE)
+
+
+def test_u2_coverage_and_agent_contract(app):
+    replay(app, until=2)
+    s = app.snapshot
+    rows = s["register"]
+    assert set(policy.validate(BASE, rows)) == {f"P{i}" for i in range(1, 14)}
+    for bad in [rows[:-1], rows + rows[:1], [], [dict(rows[0], clauses=["C5"]), *rows[1:]]]:
+        with pytest.raises(ValueError):
+            policy.validate(BASE, bad)
+    for bad in [
+        {},
+        dict(s["proposal"], contact=True),
+        dict(s["proposal"], promises=rows[:-1]),
+        dict(s["proposal"], summary=""),
+    ]:
+        with pytest.raises(ValueError):
+            policy.assess(BASE, rows, bad)
+    extra = dict(rows[0], id="P14", clauses=["C10"])
+    extended = rows + [extra]
+    plan = BASE + "\nC10. Second auditor"
+    assert policy.assess(plan, extended, dict(s["proposal"], promises=extended))
+
+
+@pytest.mark.parametrize(
+    "pid,actors",
+    [
+        ("P1", "pat taylor"),
+        ("P2", "jane alex"),
+        ("P3", "john jane"),
+        ("P4", "alex taylor"),
+        ("P9", "chris sam"),
+        ("P12", "john jane"),
+        ("P13", "john jane"),
+    ],
+)
+def test_u3_every_and(pending, pid, actors):
+    required = set(actors.split())
+    assert set(records.assigned(pending.snapshot)[pid]) == required
+    if pid == "P2":
+        assert records.assigned(pending.state["versions"][0]["snapshot"])[pid] == ["external"]
+        return
+    for actor in required:
+        rows = copy.deepcopy(pending.snapshot["register"])
+        row = next(p for p in rows if p["id"] == pid)
+        row["actors"] = [actor, actor]
+        with pytest.raises(ValueError):
+            policy.validate(BASE, rows)
+        row["actors"] = [actor, "stranger"]
+        with pytest.raises(ValueError):
+            policy.validate(BASE, rows)
+
+
+def test_u4_sequence(app):
+    replay(app, until=1)
+    s = app.sync()
+    with pytest.raises(ValueError):
+        app.accept("alex", digest(s))
+    with pytest.raises(ValueError):
+        app.respond("jane", {})
+    with pytest.raises(ValueError):
+        app.report("john")
+    replay(app, until=3)
+    req = app.request(LIVE)
+    assert req == app.request(LIVE)
+    assert not app.check()["ready"]
+    with pytest.raises(ValueError):
+        app.respond("john", req["alex"])
+    with pytest.raises(ValueError):
+        app.request(CLONE)
+
+
+@pytest.mark.parametrize("change", ["plan", "role", "wording", "evidence", "applies", "remove"])
+def test_u5_u11_author_proposals_preserved(ready, change):
+    page = ready.read()
+    key = docs.PLAN if change == "plan" else docs.REGISTER
+    old = page.part(key)
+    new = {
+        "plan": old + " New tool",
+        "role": old.replace("Pat Example", "John Smith"),
+        "wording": old.replace("Review risk", "Change risk"),
+        "evidence": old.replace("Versioned risk plan", "Extra requirement for risk plan"),
+        "applies": old.replace("Before each launch", "After each launch"),
+        "remove": "\n".join(old.splitlines()[2:]),
+    }[change]
+    assert new != old
+    page.edit(ready.google, key, new)
+    assert not ready.check()["ready"]
+    if change in ("role", "remove"):
+        with pytest.raises(ValueError):
+            ready.sync()
+    else:
+        s = ready.sync()
+        assert s["previous"] and s["diff"]
+        with pytest.raises(ValueError, match="Review required"):
+            ready.accept("john", digest(s))
+        assert not ready.check()["ready"]
+    assert ready.read().part(key) == new
+
+
+def test_u5_u11_derived_display(ready):
+    app = ready
+    previous = app.snapshot["setup"]
+    app.google.text = app.google.text.replace("Pre-run ready = True", "rejected")
+    app.google.links = []
+    app.google.revision += 1
+    assert app.check()["ready"] and app.sync()["setup"] == previous
+    assert not app.check_records(app.state["experiment"], "same version", "pre")["ready"]
+    assert not app.check("nonsense")["ready"]
+    assert not app.check_records("other", previous, "pre")["ready"]
+
+
+def test_u6_u7_dependencies_and_v3(ready):
+    old, new = [v["snapshot"] for v in ready.state["versions"]]
+    assert new["previous"] == digest(old) and new["setup"] != old["setup"]
+    assert new["register"] == old["register"]
+    for actor, pid in [("jane", "P7"), ("chris", "P10"), ("alex", "P5")]:
+        assert pid in records.commitments(new, actor)
+        assert records.request(old, actor)["request"] != records.request(new, actor)["request"]
+    p = ready.read()
+    p.edit(ready.google, docs.PLAN, p.part(docs.PLAN) + "\nEnable internet and live contact.")
+    assert not ready.check()["ready"]
+    s = ready.sync()
+    assert s["version"].endswith("v3") and s["issues"] and not ready.check()["ready"]
+    assert records.assigned(s)["P2"] == ["external"]
+    with pytest.raises(ValueError):
+        ready.accept("john", digest(s))
+
+
+def test_u10_runtime_change(ready, monkeypatch):
+    assert ready.check()["ready"]
+    monkeypatch.setattr("examples.google_docs_demo.fixture.INPUT", [8])
+    with pytest.raises(PermissionError):
+        ready.launch()
+    assert not (ready.work / "runs").exists()
+
+
+def test_u11_suggestions_and_notes(app):
+    replay(app, until=1)
+    app.google.text += "\nHuman note 🪐"
+    replay(app, until=3)
+    assert app.read().text.endswith("Human note 🪐")
+    fake = app.read().raw
+    fake["tabs"][0]["body"]["content"][0]["suggestedDeletionIds"] = ["x"]
+    with pytest.raises(ValueError):
+        docs.Page(fake)
+    assert docs.units("A🪐B") == 4
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["../keys/a.json", "a/../b.json", "/tmp/a.json", "v/a.key", "v/a\\b.json", "x/../../x.json"],
+)
+def test_u13_path(tmp_path, name):
+    with pytest.raises(ValueError):
+        records.inside(tmp_path, name)
+    (tmp_path / "alias").symlink_to(tmp_path.parent)
+    with pytest.raises(ValueError):
+        records.inside(tmp_path, "alias/file.json")
+
+
+def test_u13_no_secrets_or_commands(ready):
+    app = ready
+    data = json.dumps(app.read().raw).encode() + b"".join(app.google.files.values())
+    assert b"private_key" not in data and b"access_token" not in data
+    for key in (app.work / "keys").glob("*.key"):
+        assert not key.stat().st_mode & 0o077
+        assert json.loads(key.read_bytes())["private_key"].encode() not in data
+    p = app.read()
+    p.edit(app.google, docs.PLAN, p.part(docs.PLAN) + f"\ntouch {app.work}/should-not-exist")
+    with pytest.raises(PermissionError):
+        app.launch()
+    assert not (app.work / "should-not-exist").exists()

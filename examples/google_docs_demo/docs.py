@@ -1,0 +1,234 @@
+"""Plain author regions and revision-fenced, native Docs edits."""
+
+import re
+from dataclasses import dataclass
+
+from .policy import NAMES, require
+
+UPDATE = "Workflow demo"
+PLAN = "Experiment plan"
+EVIDENCE = "5. Evidence references"
+REGISTER = "6. Promise register"
+OBS = "Proposed observations"
+RECORDS = "7. Decisions and outcomes"
+NOTES = "Personal notes"
+DRAFT = [UPDATE, PLAN, EVIDENCE, NOTES]
+FULL = [UPDATE, PLAN, EVIDENCE, REGISTER, OBS, RECORDS, NOTES]
+
+
+def units(text):
+    return len(text.encode("utf-16-le")) // 2
+
+
+def suggestions(obj):
+    if isinstance(obj, dict):
+        return any((key.startswith("suggested") and v) or suggestions(v) for key, v in obj.items())
+    return isinstance(obj, list) and any(map(suggestions, obj))
+
+
+@dataclass
+class Page:
+    raw: dict
+
+    def __post_init__(self):
+        require(len(self.raw["tabs"]) == 1, "Expected one tab")
+        tab = self.raw["tabs"][0]
+        require(not suggestions(tab), "Resolve suggested edits before review")
+        self.tab = tab["tabId"]
+        self.doc = self.raw["documentId"]
+        self.rev = self.raw["revisionId"]
+        self.text = ""
+        self.links = []
+        for block in tab["body"]["content"]:
+            if "sectionBreak" in block and not self.text:
+                continue
+            require("paragraph" in block, "Ambiguous structure")
+            for e in block["paragraph"]["elements"]:
+                require("textRun" in e, "Unsupported non-text input")
+                run = e["textRun"]
+                start = len(self.text)
+                self.text += run["content"]
+                if link := run.get("textStyle", {}).get("link"):
+                    self.links.append((start, len(self.text), link.get("url")))
+        require(self.text.endswith("\n"), "Missing final paragraph")
+        self.text = self.text[:-1]
+
+    def regions(self):
+        matches = list(re.finditer("(?m)^(?:" + "|".join(map(re.escape, FULL)) + ")$", self.text))
+        require([m[0] for m in matches] in (DRAFT, FULL), "Review missing or duplicate headings")
+        return {
+            m[0]: (m.end() + 1, n.start() - 1) for m, n in zip(matches, matches[1:], strict=False)
+        }
+
+    def part(self, key):
+        start, end = self.regions()[key]
+        return self.text[start:end]
+
+    def inputs(self):
+        # Links are presentation only in generated regions. A hidden author URL
+        # could change the target or evidence without changing the visible text.
+        for key, (start, end) in self.regions().items():
+            if key in (PLAN, REGISTER):
+                require(
+                    not any(a < end and b > start for a, b, _ in self.links),
+                    "Review linked inputs. Use explicit, plain text in the plan and register.",
+                )
+        return self.part(PLAN), self.part(REGISTER) if REGISTER in self.regions() else ""
+
+    def replace(self, google, changes, *, headings=(), links=None):
+        """Offsets in changes refer to the exact read. Preserve everything outside them."""
+        requests = []
+        expected = self.text
+        for start, end, new in sorted(changes, reverse=True):
+            index = 1 + units(self.text[:start])
+            if end > start:
+                requests.append(
+                    {
+                        "deleteContentRange": {
+                            "range": {
+                                "tabId": self.tab,
+                                "startIndex": index,
+                                "endIndex": 1 + units(self.text[:end]),
+                            }
+                        }
+                    }
+                )
+            if new:
+                requests.append(
+                    {"insertText": {"location": {"tabId": self.tab, "index": index}, "text": new}}
+                )
+            expected = expected[:start] + new + expected[end:]
+
+        def span(start, end):
+            return dict(
+                tabId=self.tab,
+                startIndex=1 + units(expected[:start]),
+                endIndex=1 + units(expected[:end]),
+            )
+
+        for heading in headings:
+            for m in re.finditer("^" + re.escape(heading) + "$", expected, re.M):
+                requests.append(
+                    {
+                        "updateParagraphStyle": {
+                            "range": span(*m.span()),
+                            "paragraphStyle": {"namedStyleType": "HEADING_2"},
+                            "fields": "namedStyleType",
+                        }
+                    }
+                )
+        if headings:
+            # Keep a promise with its signer line and distinguish it from the next entry.
+            pattern = (
+                r"(?m)^(?:P\d+  C\d+.*|[1-4]\. .*|8\. Observed fixture results|"
+                r"Step \d of 7.*|Signed records by actor)$"
+            )
+            for m in re.finditer(pattern, expected[: expected.index("\n" + NOTES)]):
+                r = span(*m.span())
+                requests.append(
+                    {"updateTextStyle": dict(range=r, textStyle={"bold": True}, fields="bold")}
+                )
+                style = dict(keepWithNext=True, spaceAbove={"magnitude": 6, "unit": "PT"})
+                requests.append(
+                    {
+                        "updateParagraphStyle": dict(
+                            range=r, paragraphStyle=style, fields="keepWithNext,spaceAbove"
+                        )
+                    }
+                )
+        spans = []
+        for label, url in (links or {}).items():
+            at = expected.index("\n" + EVIDENCE + "\n")
+            stop = expected.index("\n" + NOTES)
+            require(expected.count(label, at, stop) == 1, "Ambiguous record label")
+            start = expected.index(label, at, stop)
+            end = start + len(label)
+            spans.append((start, end, url))
+            requests.append(
+                {
+                    "updateTextStyle": {
+                        "range": span(start, end),
+                        "textStyle": {"link": {"url": url}},
+                        "fields": "link",
+                    }
+                }
+            )
+        try:
+            if requests:
+                google.batch(self.doc, self.rev, requests)
+        except Exception as error:
+            # A timeout may have committed. Never replay at a newer revision.
+            actual = Page(google.read(self.doc))
+            if actual.text != expected:
+                raise ValueError("Write uncertain or revision changed. Sync again.") from error
+        else:
+            actual = Page(google.read(self.doc))
+        require(
+            actual.text == expected and actual.tab == self.tab and actual.doc == self.doc,
+            "Unexpected readback. Sync again.",
+        )
+        for start, end, url in spans:
+            require(
+                any(a <= start and b >= end and u == url for a, b, u in actual.links),
+                "Missing or mismatched record link",
+            )
+        return actual
+
+    def edit(self, google, key, new):
+        require(key in (PLAN, REGISTER, OBS), "Edit an author region")
+        return self.replace(google, [(*self.regions()[key], new)])
+
+    def render(self, google, parts, links):
+        if not self.text:
+            changes = [(0, 0, "\n".join([s for k, v in parts.items() for s in (k, v)] + [NOTES]))]
+        else:
+            regions = self.regions()
+            changes = []
+            for k, v in parts.items():
+                if k in regions:
+                    if k in (PLAN, REGISTER, OBS):
+                        require(self.part(k) == v, "Author edits require sync")
+                    elif self.part(k) != v:
+                        changes.append((*regions[k], v))
+            if REGISTER not in regions and REGISTER in parts:
+                at = regions[EVIDENCE][1]
+                changes.append(
+                    (at, at, "".join("\n" + k + "\n" + parts[k] for k in (REGISTER, OBS, RECORDS)))
+                )
+        actual = self.replace(google, changes, headings=FULL, links=links)
+        require({k: actual.part(k) for k in actual.regions()} == parts, "Unexpected regions")
+        return actual
+
+
+def register(rows):
+    lines = []
+    for p in rows:
+        actors = " + ".join(NAMES[a] for a in p["actors"])
+        lines.extend(
+            [
+                f"{p['id']}  {' '.join(p['clauses'])}  |  {p['commitment']}",
+                f"{actors}  |  {p['evidence']}  |  {p['applies']}",
+            ]
+        )
+    return "\n".join(lines)
+
+
+def parse_register(text):
+    actors = {v: k for k, v in NAMES.items()}
+    lines = iter(text.splitlines())
+    result = []
+    for first, second in zip(lines, lines, strict=True):
+        source, commitment = map(str.strip, first.split("|"))
+        pid, *clauses = source.split()
+        names, evidence, applies = map(str.strip, second.split("|"))
+        result.append(
+            dict(
+                id=pid,
+                clauses=clauses,
+                commitment=commitment,
+                actors=[actors.get(a.strip(), a.strip()) for a in names.split("+")],
+                evidence=evidence,
+                applies=applies,
+            )
+        )
+    return result

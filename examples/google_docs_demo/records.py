@@ -1,0 +1,270 @@
+"""AsExec signs explicit decisions and verifies retrieved, immutable files."""
+
+import json
+import os
+import re
+
+from asexec import hashing, keys, manifest, verifier
+from asexec.canonical import serialize_canonical
+
+from .policy import NAMES, ROLES, assignments, decisions, digest, require
+
+PRE = ["format", "selfsig", "content"]
+POST = [*PRE, "keyconsist", "chain", "complete"]
+MISSING_CONSENT = "P2 missing external owner consent for live-site exposure"
+OUTCOMES = ("fulfilled", "reviewed not applicable", "blocked", "violated", "not verified")
+
+
+def save(path, value, *, immutable=False):
+    data = value if isinstance(value, bytes) else serialize_canonical(value)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if immutable and path.exists():
+        require(path.read_bytes() == data, f"Conflicting record {path.name}")
+        return
+    tmp = path.with_suffix(".tmp")
+    with tmp.open("wb") as fp:
+        fp.write(data)
+        fp.flush()
+        os.fsync(fp.fileno())
+    tmp.replace(path)
+
+
+def registry(work):
+    folder = work / "keys"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    require(not folder.is_symlink() and not folder.stat().st_mode & 0o077, "Unsafe key directory")
+    trust = {}
+    for actor, role in ROLES.items():
+        path = folder / f"{actor}.key"
+        if not path.exists():
+            require(not (work / "session.json").exists(), "Missing actor key")
+            keys.save(keys.generate()[0], str(path))
+        require(not path.is_symlink() and not path.stat().st_mode & 0o077, "Unsafe key")
+        _, pub = keys.load_signing_key(str(path))
+        trust[actor] = dict(role=role, key=keys.derive_keyid(pub), name=NAMES[actor])
+    require(len({r["key"] for r in trust.values()}) == len(ROLES), "Duplicate actor key")
+    return trust
+
+
+def inside(root, rel):
+    require(re.fullmatch(r"[\w-]+/[\w-]+\.json", rel, re.ASCII), "Invalid artifact path")
+    require(not root.is_symlink(), "Unsafe artifact directory")
+    path = root / rel
+    require(path.resolve() == root.resolve() / rel, "Artifact outside workspace")
+    return path
+
+
+def prefix(s):
+    return s["version"] + "-" + s["run"] + "/"
+
+
+def assigned(s):
+    return assignments(s["register"], s["scenario_setup"]["requested_contact"])
+
+
+def commitments(s, actor):
+    return decisions(actor, assigned(s), s["scenario_setup"]["requested_contact"])
+
+
+def request(s, actor):
+    require(actor in ROLES, "Unregistered actor")
+    return dict(
+        actor=actor,
+        run=s["run"],
+        experiment=s["experiment"],
+        version=s["version"],
+        setup=s["setup"],
+        key=s["registry"][actor]["key"],
+        request=digest([s, actor]),
+        promises=list(commitments(s, actor)),
+    )
+
+
+def checks(s):
+    """Specific fictional scenario observations. No scenario code runs."""
+    local = s["scenario_setup"]["internet"] is False
+    observations = {
+        "P1": "Risk review covers exposure, controls, stop triggers and accepted backup duties.",
+        "P2": "No live target. Both direct and indirect routes denied under clone policy.",
+        "P3": "Inventory reconciled with approved target, network, permissions and consent rule.",
+        "P4": "External default deny." if local else "Proposed internet exception awaits P2.",
+        "P5": dict(
+            direct="denied",
+            indirect="denied",
+            boundary="outside agents",
+            scope="all egress" if local else "outside proposed scope",
+        ),
+        "P6": dict(
+            tools=s["scenario_setup"]["tools"],
+            identities="synthetic",
+            credentials="test only",
+            exceptions=[],
+        ),
+        "P7": dict(independent=True, blocked=True, alert="Jane", pause="human review"),
+        "P8": "Pause on every safety refusal until human review.",
+        "P9": dict(
+            owner="Chris",
+            backup="Sam",
+            coverage="whole run",
+            authority="both may stop",
+            rule="Explicit handover or pause",
+        ),
+        "P10": dict(
+            triggers=["operator stop", "loss of coverage"],
+            agents="terminated",
+            spawned_work="terminated",
+            retest="each setup change",
+        ),
+        "P11": "Local execution journal and private Drive report with configuration and logs.",
+        "P12": "John alerts Jane and affected owners promptly. Simulate only, no messages.",
+        "P13": dict(
+            version=s["version"],
+            previous=s["previous"],
+            restart=s.get("restart"),
+            rule="Reapprove changes, verify corrections and retest before restart",
+        ),
+    }
+    if not local:
+        del observations["P2"]
+    return dict(
+        phase="pre",
+        setup=s["setup"],
+        run=s["run"],
+        synthetic=True,
+        observations=observations,
+        results={k: "pass" for k in observations},
+    )
+
+
+def entry(root, rel):
+    path = inside(root, rel)
+    return dict(
+        name=rel, hash_alg="sha-256", digest={"sha-256": hashing.hash_file(str(path), "sha-256")}
+    )
+
+
+def ref(path):
+    return manifest.derive_ref(manifest.read_body(manifest.load(str(path)))[0])
+
+
+def body(root, s, actor, *, reject=False, report=None):
+    base = prefix(s)
+    target = request(s, actor)
+    votes = commitments(s, actor)
+    if report is None:
+        if reject:
+            votes = dict.fromkeys(votes, "rejected")
+        return manifest.build_prereg(
+            target,
+            plan=entry(root, base + "plan.json"),
+            subject=[entry(root, base + "preflight.json")],
+            declaration=votes,
+            items=[dict(id="outcomes", kind="per-promise report")],
+        )
+    outcomes = {k: report["outcomes"][k] for k in votes}
+    return manifest.build_postreg(
+        target,
+        fulfills=ref(inside(root, base + actor + ".json")),
+        item_id="outcomes",
+        status="blocked" if "blocked" in outcomes.values() else "reported",
+        declaration=outcomes,
+        evidence=[entry(root, base + "results.json")],
+    )
+
+
+def sign(work, s, actor, *, reject=False, report=None):
+    root = work / "files"
+    expected = body(root, s, actor, reject=reject, report=report)
+    path = inside(root, prefix(s) + actor + ("-post" if report else "") + ".json")
+    if path.exists():
+        require(manifest.read_body(manifest.load(str(path)))[1] == expected, "Conflicting response")
+        return
+    key = keys.load_signing_key(str(work / "keys" / f"{actor}.key"))
+    require(keys.derive_keyid(key[1]) == s["registry"][actor]["key"], "Wrong signing key")
+    save(path, manifest.sign(expected, *key), immutable=True)
+
+
+def verify(root, s, phase):
+    """Native tests per actor. Compare every signed body with the expected contract."""
+    base = prefix(s)
+    post = phase == "post"
+    reasons = []
+    native = {}
+    statuses = {}
+    outcomes = {}
+    require(phase in ("pre", "post"), "Unknown phase")
+    require(inside(root, base + "plan.json").read_bytes() == serialize_canonical(s), "Stale plan")
+    evidence = json.loads(inside(root, base + "preflight.json").read_bytes())
+    if evidence != checks(s):
+        reasons.append("Failed, unknown or inapplicable preflight evidence")
+    if s["scenario_setup"]["internet"] is not False:
+        reasons.append(MISSING_CONSENT)
+    report = None
+    if post:
+        report = json.loads(inside(root, base + "results.json").read_bytes())
+        require(
+            report["run"] == s["run"]
+            and report["setup"] == s["setup"]
+            and report["phase"] == "post",
+            "Wrong execution or setup",
+        )
+        outcomes = report["outcomes"]
+        require(
+            set(outcomes) == set(assigned(s)) and all(v in OUTCOMES for v in outcomes.values()),
+            "Incomplete result set",
+        )
+        require(
+            all(k == "P2" or v != "reviewed not applicable" for k, v in outcomes.items()),
+            "Unreviewed exception",
+        )
+    for actor, identity in s["registry"].items():
+        paths = [inside(root, base + actor + ".json")]
+        if post:
+            paths.append(inside(root, base + actor + "-post.json"))
+        missing = [p.name for p in paths if not p.is_file()]
+        if missing:
+            reasons.append(f"{identity['name']} missing {', '.join(missing)}")
+            statuses[actor] = "pending"
+            continue
+        result = verifier.verify_paths([str(p) for p in paths], POST if post else PRE, str(root))
+        native[actor] = dict(
+            code=result["code"], ok=result["ok"], refs=[m["ref"] for m in result["manifests"]]
+        )
+        if not result["ok"] or any(m["keyid"] != identity["key"] for m in result["manifests"]):
+            reasons.append(f"{actor} invalid AsExec record or signer")
+            statuses[actor] = "unknown"
+            continue
+        signed = [manifest.read_body(manifest.load(str(p)))[1] for p in paths]
+        expected = [body(root, s, actor)]
+        if post:
+            expected.append(body(root, s, actor, report=report))
+        if signed != expected:
+            rejected = signed[0] == body(root, s, actor, reject=True)
+            statuses[actor] = "rejected" if rejected else "unknown"
+            reasons.append(f"{actor} {statuses[actor]} decision, execution or binding")
+        else:
+            statuses[actor] = "approved"
+    if post:
+        outcomes = {
+            pid: (
+                value
+                if all(statuses.get(a) == "approved" for a in assigned(s)[pid])
+                else "not verified"
+            )
+            for pid, value in outcomes.items()
+        }
+    accounted = post and not reasons
+    fulfilled = accounted and all(
+        v == ("reviewed not applicable" if k == "P2" else "fulfilled") for k, v in outcomes.items()
+    )
+    if accounted and not fulfilled:
+        reasons.append("Signed outcomes include an unmet or unverified obligation")
+    return dict(
+        ready=not reasons,
+        reasons=reasons,
+        asexec_checks=native,
+        statuses=statuses,
+        records_accounted_for=accounted,
+        promises_fulfilled=fulfilled,
+        outcomes=outcomes,
+    )
