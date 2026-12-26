@@ -11,6 +11,40 @@ def reopen(app):
     return Workflow(app.work, app.google, app.agent)
 
 
+def test_u12_corrected_draft_before_display(app):
+    replay(app, until=1)
+    proposal = app.sync()
+    app.accept("john", records.digest(proposal))
+    app.read().edit(app.google, docs.PLAN, proposal["plan"] + "\nNew obligation")
+    assert reopen(app).sync()["issues"]
+    app.read().edit(app.google, docs.PLAN, proposal["plan"])
+    resumed = reopen(app)
+    replay(resumed, until=2)
+    assert resumed.snapshot["previous"] is None
+    assert resumed.snapshot["run"] != proposal["run"]
+    # Removing all the new headings cannot turn a reviewed register back into a draft.
+    before = app.google.text.split(docs.REGISTER)[0]
+    app.google.text = before + docs.NOTES
+    with pytest.raises(ValueError, match="missing register"):
+        resumed.sync()
+
+
+def test_u12_rejected_edit_before_clone_review(app):
+    replay(app, until=4)
+    original = app.snapshot
+    draft = original["plan"] + "\nChange the network again"
+    app.read().edit(app.google, docs.PLAN, draft)
+    assert app.sync()["issues"]
+    app.read().edit(app.google, docs.PLAN, original["plan"])
+    resumed = reopen(app)
+    replay(resumed, until=5)
+    assert resumed.snapshot["previous"] == records.digest(original)
+    evidence = resumed.state["events"][-1]["links"]
+    index = json.loads((app.work / "manifest.json").read_bytes())
+    assert evidence["Earlier signed scope"] == index[records.prefix(original) + "plan.json"]["url"]
+    assert not resumed.check()["ready"]
+
+
 def test_u12_revision_and_uncertain_batch(app, monkeypatch):
     replay(app, until=1)
     old = app.read()

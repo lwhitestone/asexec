@@ -62,7 +62,8 @@ def view(app, step, decision, page):
         tests = link("Synthetic checks", base + "preflight.json")
         parts[docs.EVIDENCE] = f"{plan}   •   {tests}   •   No Epoch consent granted."
     if s["previous"]:
-        old = prefix(d["versions"][-2]["snapshot"])
+        prior = next(v["snapshot"] for v in d["versions"] if digest(v["snapshot"]) == s["previous"])
+        old = prefix(prior)
         parts[docs.EVIDENCE] += "\n" + link("Earlier signed scope", old + "plan.json")
         lines.extend(
             [

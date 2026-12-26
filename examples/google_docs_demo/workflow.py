@@ -110,6 +110,7 @@ class Workflow:
         return self.current["snapshot"]
 
     def select(self, run):
+        require(self.state.get("versions"), "Draft. Register not proposed yet.")
         if run is None:
             return self.current
         matches = [v for v in self.state["versions"] if v["snapshot"]["run"] == run]
@@ -160,13 +161,19 @@ class Workflow:
         page = self.read()
         plan, text = page.inputs()
         prior = self.snapshot if self.state["versions"] else None
+        draft = docs.REGISTER not in page.regions()
+        if draft:
+            require(
+                self.state.get("stage", 0) < 2
+                and not any(v["requests"] for v in self.state["versions"]),
+                "Review missing register",
+            )
+        else:
+            require(text, "Review missing register")
         if (
             prior
             and plan == prior["plan"]
-            and (
-                text == prior["text"]
-                or (not text and not prior["previous"] and not self.current["requests"])
-            )
+            and (text == prior["text"] or draft)
             and runtime() == prior["demo_runtime"]
         ):
             return prior
@@ -176,7 +183,6 @@ class Workflow:
                 not attempt or (not attempt.get("unknown") and not attempt["finish"]["stop"]),
                 "Resolve the stop or unknown attempt before changing scope",
             )
-            require(text, "Review missing register")
         # Never promote a pending edit to the review baseline by syncing again.
         approved = next(
             (
@@ -186,19 +192,21 @@ class Workflow:
             ),
             None,
         )
-        if prior:
-            require(approved, "Resolve initial review before changing the register")
+        if draft:
+            # A corrected first draft needs fresh extraction until the register is visible.
+            approved = None
+        else:
+            require(approved, "Unexpected initial register")
         previous = dict(plan=approved["plan"], register=approved["register"]) if approved else None
         rows = docs.parse_register(text) if text else None
         response = self.agent(plan, previous, rows)
-        if not prior:
-            require(not text, "Unexpected initial register")
+        if draft:
             rows = response["promises"]
             text = docs.register(rows)
         issues = policy.assess(plan, rows, response, previous)
         scenario = policy.scenario(plan)
         scope = scenario["requested_contact"]
-        if not prior and scope == "live":
+        if draft and scope == "live":
             version = LIVE
         elif scope == "clone" and (not approved or approved["version"] == LIVE):
             version = CLONE
@@ -223,14 +231,14 @@ class Workflow:
             scenario_setup=scenario,
             demo_runtime=runtime(),
             previous=digest(approved) if approved else None,
-            diff=diff if prior else [],
+            diff=diff if approved else [],
             run=uuid.uuid4().hex,
             folder=self.state["folder"],
         )
         snap["setup"] = digest([scenario, snap["demo_runtime"]])
         snap["scenario_hash"] = digest(scenario)
         snap["runtime_hash"] = digest(snap["demo_runtime"])
-        if prior:
+        if approved:
             changed = set(response["affected"])
             snap["reassessment"] = {
                 p["id"]: (
@@ -311,6 +319,9 @@ class Workflow:
         )
 
     def check_records(self, experiment_id, expected_setup, phase, run=None):
+        return self.check(phase, run=run, expected=(experiment_id, expected_setup))
+
+    def check(self, phase="pre", *, run=None, expected=None):
         out = dict(
             phase=phase,
             ready=False,
@@ -327,8 +338,8 @@ class Workflow:
             out.update(version=s["version"], run=s["run"], setup=s["setup"])
             require(
                 phase in ("pre", "post")
-                and s["experiment"] == experiment_id
-                and s["setup"] == expected_setup
+                and s["experiment"] == self.state["experiment"]
+                and (expected is None or expected == (s["experiment"], s["setup"]))
                 and (run is None or s["run"] == run),
                 "Wrong experiment, setup, phase or execution",
             )
@@ -360,12 +371,10 @@ class Workflow:
             out.update(reasons=[str(exc) or type(exc).__name__])
         return out
 
-    def check(self, phase="pre", *, run=None):
-        s = self.select(run)["snapshot"]
-        return self.check_records(s["experiment"], s["setup"], phase, s["run"])
-
     def launch(self, *, stop=False):
         require(type(stop) is bool, "Expected a controlled stop flag")
+        if not self.state.get("versions"):
+            raise PermissionError("Draft. Register not proposed yet.")
         s = self.snapshot
         previous = observed(self.work, s)
         if previous:

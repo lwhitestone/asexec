@@ -16,14 +16,19 @@ def audit(work, g):
     d = json.loads((work / "session.json").read_bytes())
     index = json.loads((work / "manifest.json").read_bytes())
     events = {e["step"]: e for e in d["events"] if e["event"] == "readback"}
-    old, new = [v["snapshot"] for v in d["versions"]]
+    # Interrupted edits can leave additional unsigned proposals in the journal.
+    requested = [v for v in d["versions"] if v["requests"]]
+    old, new = [v["snapshot"] for v in requested]
     assert len(events) == d["stage"] == 7
     assert [old["version"], new["version"]] == [policy.LIVE, policy.CLONE]
     assert old["setup"] != new["setup"] and new["previous"] == policy.digest(old)
     assert new["diff"] and new["proposal"]["contact"] == "clone"
     assert old["plan"] == d["draft"] and new["plan"] == policy.clone_edit(old["plan"])
     assert len({v["key"] for v in d["registry"].values()}) == 7
-    assert all(v["review"] == policy.digest(v["snapshot"]) for v in d["versions"])
+    for v in requested:
+        s = v["snapshot"]
+        assert v["review"] == policy.digest(s) and not s["issues"]
+        assert v["requests"] == {a: records.request(s, a) for a in policy.ROLES}
     assert [e["run"] for e in d["events"] if e["event"] == "launch intent"] == [new["run"]]
     assert not (work / "runs" / old["run"]).exists()
     assert any(

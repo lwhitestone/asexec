@@ -29,6 +29,26 @@ def test_u1_first_only():
             policy.initial(broken)
 
 
+def test_u4_draft_verification(app, monkeypatch, capsys):
+    import sys
+    from contextlib import nullcontext
+
+    from examples.google_docs_demo import __main__
+
+    replay(app, until=1)
+    capsys.readouterr()
+    monkeypatch.setattr(__main__, "Google", lambda: nullcontext(app.google))
+    monkeypatch.setattr(sys, "argv", ["demo", "verify", "--work", str(app.work)])
+    with pytest.raises(SystemExit) as exit_info:
+        __main__.main()
+    assert exit_info.value.code == 2
+    decision = json.loads(capsys.readouterr().out)
+    assert not decision["ready"] and "Draft" in decision["reasons"][0]
+    with pytest.raises(PermissionError):
+        app.launch()
+    assert not (app.work / "runs").exists()
+
+
 def test_u2_review_and_new_duty(app):
     replay(app, until=1)
     p = app.read()
@@ -40,6 +60,11 @@ def test_u2_review_and_new_duty(app):
         app.accept("john", digest(s))
     with pytest.raises(ValueError):
         app.request(LIVE)
+    app.read().edit(app.google, docs.PLAN, BASE)
+    replay(app, until=3)
+    assert app.snapshot["version"] == LIVE and app.snapshot["run"] != s["run"]
+    assert app.snapshot["previous"] is None and app.current["requests"]
+    assert not app.check()["ready"] and not app.check(run="unknown")["ready"]
 
 
 def test_u2_coverage_and_agent_contract(app):

@@ -72,7 +72,9 @@ keys, edit the journal or relaunch an uncertain attempt.
   new signatures. P2 requires Jane and Alex to review synthetic isolation checks.
   Nobody signs for, contacts or tests Epoch.
 - [Workflow](workflow.py) exposes the same local operations to an interactive
-  caller. With `with Google() as g:` from [google.py](google.py), construct
+  caller. Start with `demo --work "$work" --until 2` to review and display
+  the first register before requesting signatures. Inside
+  `with Google() as g:` from [google.py](google.py), construct
   `app = Workflow(work, g)` and use one writer. `sync()` returns a proposal
   `s`. John uses `accept("john", digest(s))` with `digest` from policy.
   `request(s["version"])` returns requests by actor. Each actor calls
