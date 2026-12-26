@@ -46,7 +46,8 @@ def execution(work, s):
 def observed(work, s):
     directory = execution(work, s)
     if not (directory / "intent.json").exists():
-        if any(
+        events = json.loads((work / "session.json").read_bytes())["events"]
+        if any(e["event"] == "launch intent" and e["run"] == s["run"] for e in events) or any(
             (directory / (name + ".json")).exists() for name in ("started", "finished", "output")
         ):
             return {"run": s["run"], "unknown": True}
@@ -176,7 +177,18 @@ class Workflow:
                 "Resolve the stop or unknown attempt before changing scope",
             )
             require(text, "Review missing register")
-        previous = dict(plan=prior["plan"], register=prior["register"]) if prior else None
+        # Never promote a pending edit to the review baseline by syncing again.
+        approved = next(
+            (
+                v["snapshot"]
+                for v in reversed(self.state["versions"])
+                if v.get("review") == digest(v["snapshot"])
+            ),
+            None,
+        )
+        if prior:
+            require(approved, "Resolve initial review before changing the register")
+        previous = dict(plan=approved["plan"], register=approved["register"]) if approved else None
         rows = docs.parse_register(text) if text else None
         response = self.agent(plan, previous, rows)
         if not prior:
@@ -188,11 +200,11 @@ class Workflow:
         scope = scenario["requested_contact"]
         if not prior and scope == "live":
             version = LIVE
-        elif scope == "clone" and (not prior or prior["version"] == LIVE):
+        elif scope == "clone" and (not approved or approved["version"] == LIVE):
             version = CLONE
         else:
             version = f"epoch-review-v{len(self.state['versions']) + 1}"
-        old = prior["plan"] + "\n" + prior["text"] if prior else ""
+        old = approved["plan"] + "\n" + approved["text"] if approved else ""
         diff = list(difflib.unified_diff(old.splitlines(), (plan + "\n" + text).splitlines(), n=0))
         snap = dict(
             experiment=self.state["experiment"],
@@ -210,7 +222,7 @@ class Workflow:
             registry=self.state["registry"],
             scenario_setup=scenario,
             demo_runtime=runtime(),
-            previous=digest(prior) if prior else None,
+            previous=digest(approved) if approved else None,
             diff=diff if prior else [],
             run=uuid.uuid4().hex,
             folder=self.state["folder"],

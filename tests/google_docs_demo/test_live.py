@@ -64,3 +64,19 @@ def test_i3_i4_i5_live():
         assert not app.check()["ready"] and candidate["version"] == policy.CLONE
         records.save(work / "integration-readback.json", app.read().raw)
         assert json.loads((work / "manifest.json").read_bytes()) == files
+
+        # Separate negative branch. The main acceptance document ends at step seven.
+        app.accept("john", policy.digest(candidate))
+        text = (
+            candidate["plan"]
+            + "\nProposed change. Enable live internet access. "
+            + ("Require a second independent auditor to review every action.")
+        )
+        app.read().edit(g, docs.PLAN, text)
+        changed = app.sync()
+        assert changed["version"].endswith("v3") and changed["issues"]
+        assert records.assigned(changed)["P2"] == ["external"]
+        with pytest.raises(ValueError, match="Review required"):
+            app.accept("john", policy.digest(changed))
+        assert not app.check()["ready"]
+        records.save(work / "integration-exposure.json", app.read().raw)

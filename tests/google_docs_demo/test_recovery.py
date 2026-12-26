@@ -143,3 +143,38 @@ def test_draft_sync_idempotent_and_version(app):
     p.edit(app.google, docs.PLAN, clone_edit(p.part(docs.PLAN)))
     s = app.sync()
     assert s["version"] == CLONE and s == app.sync()
+
+
+@pytest.mark.parametrize("stopped", [True, False])
+def test_lost_execution_files_are_not_permission_to_launch(ready, stopped):
+    import shutil
+
+    ready.launch(stop=stopped)
+    shutil.rmtree(execution(ready.work, ready.snapshot))
+    app = reopen(ready)
+    assert not app.check()["ready"]
+    with pytest.raises(PermissionError, match="unknown"):
+        app.launch()
+    assert not execution(app.work, app.snapshot).exists()
+    assert len([e for e in app.state["events"] if e["event"] == "launch intent"]) == 1
+
+
+def test_resync_cannot_adopt_an_unreviewed_duty(app):
+    from examples.google_docs_demo.policy import clone_edit, digest
+
+    replay(app, until=4)
+    approved = app.snapshot
+    p = app.read()
+    original = p.part(docs.REGISTER)
+    p.edit(app.google, docs.REGISTER, original.replace("Review risk plan", "Require another audit"))
+    assert app.sync()["issues"]
+    app.read().edit(app.google, docs.PLAN, clone_edit(approved["plan"]))
+    updated = app.sync()
+    assert updated["previous"] == digest(approved) and updated["issues"]
+    with pytest.raises(ValueError, match="Review required"):
+        app.accept("john", digest(updated))
+    app.read().edit(app.google, docs.REGISTER, original)
+    fixed = app.sync()
+    assert not fixed["issues"]
+    app.accept("john", digest(fixed))
+    assert not app.check()["ready"]
