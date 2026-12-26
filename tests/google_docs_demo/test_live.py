@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from examples.google_docs_demo import docs, policy, records
+from examples.google_docs_demo import docs, policy, records, storage
 from examples.google_docs_demo.acceptance import replay
 from examples.google_docs_demo.google import Google
 from examples.google_docs_demo.workflow import Workflow
@@ -16,7 +16,7 @@ pytestmark = pytest.mark.skipif(
 )
 
 
-def test_i3_i4_i5_live():
+def test_i3_i4_i5_live(monkeypatch):
     work = Path(os.environ["ASEXEC_LIVE_DIR"]).resolve()
     assert not (work / "session.json").exists(), "Choose a fresh integration directory"
     with Google() as g:
@@ -92,8 +92,37 @@ def test_i3_i4_i5_live():
         modified.edit(g, docs.PLAN, s["plan"])
         for actor in ("pat", "taylor"):
             app.respond(actor, req[actor], approve=actor == "pat")
-        files = app.publish()
+        # Withhold two files on the first delivery. Both batches go to real Drive.
+        upload = g.upload
+        batches = []
+
+        def partial(folder_id, batch):
+            sent = (
+                batch
+                if batches
+                else {
+                    name: data
+                    for name, data in batch.items()
+                    if not name.endswith(("--pat.json", "--preflight.json"))
+                }
+            )
+            upload(folder_id, sent)
+            saved = {k: v["id"] for k, v in g.inventory(folder_id).items() if k in sent}
+            batches.append(dict(requested=sorted(batch), saved=saved))
+
+        with monkeypatch.context() as m:
+            m.setattr(g, "upload", partial)
+            files = app.publish()
+        first, retry = batches
+        assert (
+            first["saved"]
+            and set(retry["requested"]) == set(first["requested"]) - first["saved"].keys()
+        )
+        assert first["saved"] | retry["saved"] == {
+            storage.remote_name(k): v["id"] for k, v in files.items()
+        }
         assert files == app.publish() and len(files) == 4
+        records.save(work / "integration-retry.json", batches)
         result = app.check()
         records.save(work / "check.json", result)
         assert not result["ready"] and result["statuses"]["taylor"] == "rejected"

@@ -81,6 +81,21 @@ class Google:
                 return response["result"]
 
     def call(self, method, **args):
+        try:
+            return self._invoke(method, args)
+        except OSError:
+            # Only reads are safe to repeat without reconciling the destination.
+            if method not in {
+                "get_document",
+                "get_file_metadata",
+                "fetch",
+                "list_folder_page",
+                "search",
+            }:
+                raise
+        return self._invoke(method, args)
+
+    def _invoke(self, method, args):
         result = self._rpc(
             "mcpServer/tool/call",
             threadId=self.thread,
@@ -189,7 +204,8 @@ class Google:
                 "Use only google_drive.upload_file to upload each listed synthetic AsExec "
                 "record exactly once to the dedicated private Google Drive folder ID "
                 f"{folder}. Keep each basename exactly, MIME application/json. "
-                "Use parallel calls if available. Do not read contents, share, rename, "
+                "Batch the calls in parallel in one tool turn if available. "
+                "Do not read contents, share, rename, "
                 "delete or retry. The caller will check the inventory and bytes. "
                 "Return only failed names or OK. Absolute paths:\n"
                 + "\n".join(str(Path(tmp) / n) for n in files)
@@ -211,6 +227,6 @@ class Google:
                 text=True,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                timeout=480,
+                timeout=360,
                 check=True,
             )

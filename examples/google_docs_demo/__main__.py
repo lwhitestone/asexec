@@ -6,6 +6,7 @@ import json
 import os
 import sys
 from pathlib import Path
+from subprocess import SubprocessError
 
 from . import docs, policy, records
 from .acceptance import display, export_pdf, replay
@@ -108,7 +109,22 @@ def verify(app, phase, update):
             require(report_file.is_file(), "John must submit a report first")
         else:
             require(observed(app.work, s) is None, "Execution already attempted. Use --phase post.")
-        app.publish()
+        try:
+            app.publish()
+        except (ValueError, OSError, SubprocessError) as exc:
+            # No verification ran. A publication failure differs from a policy refusal.
+            show(
+                dict(
+                    ready=False,
+                    phase=phase,
+                    version=s["version"],
+                    run=s["run"],
+                    error="publication",
+                    asexec_checks={},
+                    reasons=[str(exc) or type(exc).__name__],
+                )
+            )
+            raise SystemExit(1) from exc
     result = app.check(phase)
     if update:
         if phase == "post":
@@ -198,7 +214,7 @@ def main():
                 parser.error("Use sync to propose promises first")
         try:
             operate(app, args)
-        except (ValueError, OSError, EOFError) as exc:
+        except (ValueError, OSError, EOFError, SubprocessError) as exc:
             print(str(exc) or "No decision received", file=sys.stderr)
             raise SystemExit(2) from exc
 

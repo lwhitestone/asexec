@@ -2,8 +2,10 @@ import json
 
 import pytest
 
+from examples.google_docs_demo import __main__ as cli
 from examples.google_docs_demo import docs, fixture, records
 from examples.google_docs_demo.acceptance import collect, replay
+from examples.google_docs_demo.google import Google
 from examples.google_docs_demo.workflow import Workflow, execution
 
 
@@ -89,6 +91,92 @@ def test_u12_revision_and_uncertain_batch(app, monkeypatch):
     replay(app, until=2)
     assert len(calls) == 1 and app.read().text.endswith("Notes to retain")
     assert app.state["stage"] == 2 and app.read().text.count(docs.REGISTER) == 1
+
+
+@pytest.mark.parametrize("timeout", [False, True])
+def test_u12_partial_batch_retries_only_unconfirmed_files(pending, monkeypatch, timeout):
+    upload = pending.google.upload
+    batches = []
+
+    def deliver(folder, files):
+        batches.append(set(files))
+        if len(batches) == 1:
+            # Reproduce a live delivery that omitted a signer and the evidence.
+            saved = {
+                k: v for k, v in files.items() if not k.endswith(("--pat.json", "--preflight.json"))
+            }
+            upload(folder, saved)
+            if timeout:
+                raise TimeoutError
+        else:
+            upload(folder, files)
+
+    monkeypatch.setattr(pending.google, "upload", deliver)
+    collect(pending)
+    assert len(batches) == 2
+    assert {name.split("--")[-1] for name in batches[1]} == {"pat.json", "preflight.json"}
+    assert batches[1] < batches[0]
+    assert pending.check()["ready"]
+    pending.publish()
+    assert len(batches) == 2
+
+
+def test_u12_exhausted_upload_is_not_a_policy_decision(pending, monkeypatch, capsys):
+    s = pending.snapshot
+    requests = pending.request(s["version"])
+    for actor, request in requests.items():
+        pending.respond(actor, request)
+    attempts = []
+    capsys.readouterr()
+    with monkeypatch.context() as m:
+        m.setattr(pending.google, "upload", lambda folder, files: attempts.append(set(files)))
+        with pytest.raises(SystemExit) as error:
+            cli.verify(pending, "pre", True)
+    failure = json.loads(capsys.readouterr().out)
+    assert error.value.code == 1 and failure["error"] == "publication"
+    assert not failure["ready"] and not failure["asexec_checks"]
+    assert "Upload incomplete" in failure["reasons"][0]
+    assert len(attempts) == 2 and attempts[0] == attempts[1]
+    assert not pending.check()["ready"] and pending.state["stage"] == 5
+    assert not execution(pending.work, s).exists()
+    cli.verify(reopen(pending), "pre", True)
+    assert json.loads(capsys.readouterr().out)["ready"]
+
+
+@pytest.mark.parametrize(
+    "method", ["get_document", "fetch", "get_file_metadata", "list_folder_page", "search"]
+)
+def test_u12_transient_read_retried_once(method, monkeypatch):
+    google = Google()
+    calls = []
+
+    def rpc(*args, **kwargs):
+        calls.append(kwargs)
+        if len(calls) == 1:
+            return {"isError": True, "content": [{"text": "Internal error encountered."}]}
+        return {"structuredContent": {"id": "observed"}}
+
+    google.thread = "demo"
+    monkeypatch.setattr(google, "_rpc", rpc)
+    assert google.call(method, fileId="test") == {"id": "observed"}
+    assert len(calls) == 2 and calls[0] == calls[1]
+
+
+@pytest.mark.parametrize(
+    "method,limit", [("get_document", 2), ("batch_update_document", 1), ("create_file", 1)]
+)
+def test_u12_persistent_read_error_or_uncertain_write(method, limit, monkeypatch):
+    google = Google()
+    calls = []
+
+    def fail(*args):
+        calls.append(args)
+        raise TimeoutError
+
+    monkeypatch.setattr(google, "_invoke", fail)
+    with pytest.raises(TimeoutError):
+        google.call(method)
+    assert len(calls) == limit
 
 
 @pytest.mark.parametrize("fault", ["sign", "upload"])

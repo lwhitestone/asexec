@@ -76,7 +76,10 @@ def exercise(out, variant, google):
         events.append(dict(command=args, exit=proc.returncode, log=log))
         records.save(out / "commands.json", events)
         assert proc.returncode == code, (args, proc.returncode, result[-500:])
-        return result if raw else json.loads(result)
+        if raw:
+            return result
+        assert proc.stdout.lstrip().startswith("{"), (args, result[-500:])
+        return json.loads(proc.stdout)
 
     def page(label):
         actual = docs.Page(google.read(doc))

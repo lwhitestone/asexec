@@ -1,6 +1,7 @@
 """Immutable, version-separated files. Drive is checked again on every decision."""
 
 import re
+from subprocess import SubprocessError
 
 from .policy import digest, require
 from .records import commitments, inside, load_json, prefix, save
@@ -25,16 +26,20 @@ def publish(google, folder, work, s, paths):
             )
         elif name not in current:
             missing[name] = path.read_bytes()
-    if missing:
+    # The uploader can return normally after delivering only part of a batch.
+    # Reconcile even a timeout. Never send an observed file a second time.
+    for attempt in range(2):
+        if not missing:
+            break
         try:
             google.upload(folder, missing)
-        except Exception:
-            # A timeout may have completed. Never replay an uncertain batch.
+        except (OSError, SubprocessError):
             current = google.inventory(folder)
-            if not missing.keys() <= current.keys():
+            if attempt and not missing.keys() <= current.keys():
                 raise
         else:
             current = google.inventory(folder)
+        missing = {name: data for name, data in missing.items() if name not in current}
     for rel in paths:
         path = inside(work / "files", rel)
         meta = current.get(remote_name(rel))

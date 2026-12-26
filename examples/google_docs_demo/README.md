@@ -44,16 +44,21 @@ uv run python -m examples.google_docs_demo verify --work "$work" --phase post
 uv run python tests/google_docs_demo/audit.py "$work"
 ```
 
-Verification prints JSON and exits 2 for a negative decision. After launch use
+Verification prints JSON and exits 2 for a negative decision. A failed
+publication during `verify --update` returns `error="publication"` and exit 1.
+The Doc shows the last successful refresh. Address the error and retry the
+same command before relying on any status. After launch use
 `post`. Another launch needs a new approved attempt. The audit reopens all seven
 snapshots, downloads both versions, rechecks native signatures and content, and
 compares the final live Doc. Inspect `final.pdf` as well.
 
 **Safe reset** — set `work="$(mktemp -d)"` and start another demo. Retain the
 old directory, private folder and Doc. For interrupted work, rerun the original
-command. Inspect errors before retrying. Duplicate Drive names, conflicting
-edits, missing records and uncertain executions stop progress. Do not delete
-keys, edit the journal or relaunch an uncertain attempt.
+command. Inspect errors before retrying. A failed Google read is retried
+once. After an upload the caller checks the folder and retries only missing
+files once. Duplicate Drive names, conflicting edits, missing records and
+uncertain executions stop progress. Do not delete keys, edit the journal
+or relaunch an uncertain attempt.
 
 ## Play John and the signers
 
