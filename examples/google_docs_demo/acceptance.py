@@ -61,17 +61,24 @@ def view(app, step, decision, page):
         plan = link("Plan and exact setup", base + "plan.json")
         tests = link("Synthetic checks", base + "preflight.json")
         parts[docs.EVIDENCE] = f"{plan}   •   {tests}   •   No Epoch consent granted."
+    prior_votes = {}
     if s["previous"]:
         prior = next(v["snapshot"] for v in d["versions"] if digest(v["snapshot"]) == s["previous"])
         old = prefix(prior)
-        parts[docs.EVIDENCE] += "\n" + link("Earlier signed scope", old + "plan.json")
+        prior_votes = {
+            a: records.commitments(prior, a) for a in ROLES if old + a + ".json" in files
+        }
+        if prior_votes:
+            parts[docs.EVIDENCE] += "\n" + link("Earlier signed scope", old + "plan.json")
         lines.extend(
             [
                 s["proposal"]["summary"],
-                "All prior records stay with v1. Unchanged duties need fresh acceptance. "
+                f"Previous scope was {prior['version']}. Unchanged duties need fresh acceptance. "
                 "Monitor, blocker, containment and termination checks require retesting.",
             ]
         )
+    if restart := s.get("restart"):
+        lines.append(f"Restart review for {restart['prior']['run']}. {restart['correction']}")
     parts[docs.REGISTER] = s["text"]
     parts[docs.OBS] = page.part(docs.OBS) if docs.OBS in page.regions() else "—"
     if decision:
@@ -108,14 +115,14 @@ def view(app, step, decision, page):
                     status = records.commitments(s, actor)[pid]
             elif actor in app.current["requests"]:
                 status = "requested"
-            elif s["previous"] and pid != "P2":
+            elif pid in prior_votes.get(actor, ()):
                 status = "stale"
             states.append(f"{NAMES[actor]} · {status}")
         outcome = decision["outcomes"].get(pid) if decision else None
         lines.append(
             f"{pid}   " + "   /   ".join(states) + (f"   →   {outcome}" if outcome else "")
         )
-    if version == CLONE:
+    if s["scenario_setup"]["requested_contact"] == "clone":
         lines.append(
             "Both reviewers confirmed the modeled absence of direct and indirect routes. "
             "P2 does not apply to this setup. No external consent was granted."

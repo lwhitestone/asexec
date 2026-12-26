@@ -170,7 +170,14 @@ def test_u10_restart(ready):
     assert not app.check()["ready"]
     app.respond("jane", app.current["requests"]["jane"])
     app.publish()
-    assert close(app)["ready"]
+    result = close(app)
+    assert result["ready"]
+    from examples.google_docs_demo.acceptance import view
+
+    parts, _ = view(app, 7, result, app.read())
+    text = parts[docs.RECORDS]
+    assert old["run"] in text and s["run"] in text and old["version"] in text
+    assert s["restart"]["correction"] in text
 
 
 def test_i2_other_execution(ready, tmp_path):

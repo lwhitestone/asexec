@@ -45,6 +45,21 @@ def test_u12_rejected_edit_before_clone_review(app):
     assert not resumed.check()["ready"]
 
 
+def test_change_before_signing_has_no_prior_artifact(app):
+    from examples.google_docs_demo.acceptance import view
+    from examples.google_docs_demo.policy import clone_edit, digest
+
+    replay(app, until=2)
+    app.read().edit(app.google, docs.PLAN, clone_edit(app.snapshot["plan"]))
+    proposal = app.sync()
+    app.accept("john", digest(proposal))
+    current = app.read()
+    parts, links = view(app, 5, app.check(), current)
+    actual = current.render(app.google, parts, links)
+    assert not actual.links and "stale" not in actual.part(docs.RECORDS)
+    assert "Pat Example · pending" in actual.part(docs.RECORDS)
+
+
 def test_u12_revision_and_uncertain_batch(app, monkeypatch):
     replay(app, until=1)
     old = app.read()
