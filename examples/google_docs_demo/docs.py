@@ -363,9 +363,9 @@ class Page:
             for first, last in ((EVIDENCE, REGISTER), (RECORDS, NOTES)):
                 at = positions[first][1] + 1
                 stop = positions[last][0] - 1
-                hits.extend(
-                    at + m.start() for m in re.finditer(re.escape(label), expected[at:stop])
-                )
+                # A person's full name can end with another signer's name.
+                pattern = r"(?:^|[•/] +)(" + re.escape(label) + r")(?= +[•/]|$)"
+                hits.extend(at + m.start(1) for m in re.finditer(pattern, expected[at:stop], re.M))
             require(len(hits) == 1, "Ambiguous record label")
             start = hits[0]
             end = start + len(label)

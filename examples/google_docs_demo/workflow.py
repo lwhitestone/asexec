@@ -128,6 +128,8 @@ class Workflow:
         return matches[0]
 
     def read(self):
+        # The destination can be outside the private record folder. Recheck on resume.
+        self.google.private(self.state["doc"])
         page = docs.Page(self.google.read(self.state["doc"]))
         require(page.doc == self.state["doc"], "Wrong destination document")
         return page

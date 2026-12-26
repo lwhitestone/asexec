@@ -227,3 +227,60 @@ def test_practice_fails_on_unknown_and_missing_evidence(custom):
     custom.publish()
     decision = custom.check()
     assert not decision["ready"] and all(v["ok"] for v in decision["asexec_checks"].values())
+
+
+def test_overlapping_signer_names_have_distinct_links(app, monkeypatch):
+    def extract(plan, previous, proposed, *, people):
+        result = propose(plan, previous, proposed, people=PEOPLE)
+        result["promises"][0]["actors"] = people
+        result["promises"][1]["actors"] = people[1:]
+        return result
+
+    app.agent = extract
+    args = Namespace(
+        people="Ann, Mary Ann",
+        draft=PLAN.replace("Ari", "Ann").replace("Jo", "Mary Ann"),
+        destination=None,
+        parent=None,
+    )
+    answers = iter(
+        [
+            "accept",
+            "Pump checked",
+            "Log ready",
+            "pass",
+            "approve",
+            "approve",
+            "run",
+            "fulfilled",
+            "Pump checked",
+            "fulfilled",
+            "Count signed",
+            "fulfill",
+            "fulfill",
+        ]
+    )
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    practice.guide(app, args, sign, verify)
+    page = app.read()
+    assert len({url for _, _, url in page.links}) == 7
+    assert {"Ann decision", "Mary Ann decision", "Ann report", "Mary Ann report"} <= {
+        page.text[a:b] for a, b, _ in page.links
+    }
+
+
+def test_newly_shared_doc_blocks_resume_and_launch(custom, monkeypatch):
+    approve(custom)
+    original = custom.google.private
+
+    def check_access(key):
+        if key == custom.state["doc"]:
+            raise PermissionError("Owner-only access required")
+        return original(key)
+
+    monkeypatch.setattr(custom.google, "private", check_access)
+    with pytest.raises(PermissionError, match="Owner-only"):
+        custom.sync()
+    with pytest.raises(PermissionError, match="Owner-only"):
+        custom.launch()
+    assert not (custom.work / "runs").exists()
