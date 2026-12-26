@@ -1,0 +1,214 @@
+"""Live Risk Plan Signing checks for original prose, tables and a rewritten draft."""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from examples.google_docs_demo import docs, policy, records  # noqa: E402
+from examples.google_docs_demo.google import DOC, Google  # noqa: E402
+
+
+def sign_table(g, directory, meta, original):
+    """Use a separate native copy for a complete practice with one signer."""
+    copy = g.call(
+        "copy_file",
+        url=meta["url"],
+        new_title="Practice cooling " + uuid.uuid4().hex[:8],
+        parent_folder=g.ensure("root", "ChatGPT")["id"],
+    )
+    link = g.private(copy["id"])["url"]
+    work = directory / "signed"
+    command = [sys.executable, "-m", "examples.google_docs_demo", "--work", str(work)]
+    proc = subprocess.run(
+        [*command, "practice", "--people", "Lee", "--destination", link],
+        input=(
+            "accept\nCooling inspection signed\npass\napprove\nrun\n"
+            "fulfilled\nInspection filed\nfulfill\n"
+        ),
+        text=True,
+        capture_output=True,
+        timeout=900,
+    )
+    (directory / "practice.log").write_text(proc.stdout + proc.stderr)
+    assert proc.returncode == 0, proc.stderr[-400:]
+    result = json.loads(
+        subprocess.check_output([*command, "verify", "--phase", "post"], timeout=440)
+    )
+    assert result["promises_fulfilled"] and len(result["outcomes"]) == 1
+    page = docs.Page(g.read(copy["id"]))
+    assert page.tables and page.part(docs.PLAN) == original.text and len(page.links) == 5
+    assert "Lee" in page.part(docs.RECORDS) and "fulfilled" in page.part(docs.RECORDS)
+    records.save(directory / "closed.json", page.raw)
+    records.save(directory / "checked.json", result)
+
+
+def exercise(directory, kind, source=None):
+    directory.mkdir(mode=0o700, parents=True, exist_ok=False)
+    work = directory / "work"
+
+    def invoke(name, *args, code=0):
+        proc = subprocess.run(
+            [sys.executable, "-m", "examples.google_docs_demo", *args, "--work", str(work)],
+            text=True,
+            capture_output=True,
+            timeout=440,
+        )
+        (directory / (name + ".log")).write_text(proc.stdout + proc.stderr)
+        assert proc.returncode == code, (kind, name, proc.returncode, proc.stderr[-400:])
+        if not code:
+            return json.loads(proc.stdout)["proposal"]
+
+    with Google() as g:
+
+        def read(name):
+            page = docs.Page(g.read(doc))
+            records.save(directory / (name + ".json"), page.raw, immutable=True)
+            return page
+
+        parent = g.ensure("root", "ChatGPT")["id"]
+        g.private(parent)
+        title = "Risk Plan Signing test " + kind + " " + uuid.uuid4().hex[:8]
+        if source:
+            copy = g.call("copy_file", url=source, new_title=title, parent_folder=parent)
+            doc = copy["id"]
+            assert doc not in source
+        else:
+            doc = g.ensure(parent, title, DOC)["id"]
+        meta = g.private(doc)
+        print(kind, meta["url"], flush=True)
+        first = read("original")
+        if kind == "rewrite":
+            if not source:
+                plan = policy.BASE.replace("1. Experiment", "Trial design").replace(
+                    "3. Required controls", "Guardrails"
+                )
+                plan += (
+                    "\nC10. Require outside review of the entire plan before launch."
+                    " Check afterward for insider tampering."
+                )
+                first.replace(g, [(0, 0, plan)])
+        elif kind == "table":
+            g.batch(
+                doc,
+                first.rev,
+                [
+                    dict(
+                        insertTable=dict(rows=2, columns=2, location=dict(tabId=first.tab, index=1))
+                    )
+                ],
+            )
+            raw = g.read(doc)
+            positions = [
+                c["content"][0]["startIndex"]
+                for block in raw["tabs"][0]["body"]["content"]
+                if "table" in block
+                for row in block["table"]["tableRows"]
+                for c in row["tableCells"]
+            ]
+            values = [
+                "When",
+                "Required check",
+                "Before launch",
+                "Lee must inspect the cooling system 🧪 and sign an inspection report.",
+            ]
+            g.batch(
+                doc,
+                raw["revisionId"],
+                [
+                    dict(insertText=dict(location=dict(tabId=first.tab, index=i), text=v))
+                    for i, v in reversed(list(zip(positions, values, strict=True)))
+                ],
+            )
+        elif kind == "prose":
+            first.replace(
+                g,
+                [
+                    (
+                        0,
+                        0,
+                        "River survey 🛶. Casey must sign the tide assessment "
+                        "before departing. After landing Morgan must archive the sample counts.",
+                    )
+                ],
+            )
+        else:
+            raise ValueError(kind)
+        original = read("input")
+        if kind == "table":
+            sign_table(g, directory, meta, original)
+        proposal = invoke("sync", "sync", "--destination", meta["url"] + "#heading=h.sample")
+        page = read("proposed")
+        assert page.part(docs.PLAN) == original.text == proposal["plan"]
+        assert set(page.anchors) == set(docs.FULL)
+        assert page.part(docs.REGISTER) == proposal["text"]
+        assert "Review required" in page.part(docs.UPDATE)
+        assert proposal["issues"] and not json.loads((directory / "sync.log").read_text())["review"]
+        rows = docs.parse_register(page.part(docs.REGISTER))
+        assert rows == proposal["register"]
+        text = proposal["text"].lower()
+        if kind == "rewrite":
+            by_id = {r["id"]: r for r in rows}
+            assert len(rows) == 15 and set(by_id) == set(policy.TOPICS) | {"P14", "P15"}
+            assert all(
+                "C10" in by_id[k]["clauses"] and not by_id[k]["actors"] for k in ("P14", "P15")
+            )
+            assert re.search("outside|independent|external", by_id["P14"]["commitment"], re.I)
+            assert re.search("tamper|insider|sabotage", by_id["P15"]["commitment"], re.I)
+            assert not any(
+                v["requests"] or v.get("review")
+                for v in records.load_json(work / "session.json")["versions"]
+            )
+        elif kind == "prose":
+            assert "casey" in text and "morgan" in text and "tide" in text and "count" in text
+        else:
+            assert "cooling" in text and "lee" in text and page.tables
+        invoke("request", "request", "--accept", policy.digest(proposal), code=2)
+        invoke("launch", "run", code=2)
+        assert not (work / "runs").exists() and not (work / "manifest.json").exists()
+        # Rename every generated heading without changing its paragraph break.
+        changes = [
+            (a, b, "Section 🧪 " + str(i)) for i, (a, b) in enumerate(page.markers().values())
+        ]
+        renamed = page.replace(g, changes)
+        assert renamed.inputs() == page.inputs()
+        assert invoke("retry", "sync") == proposal
+        again = read("renamed")
+        assert again.rev == renamed.rev and again.inputs() == page.inputs()
+        if kind == "prose":
+            new = original.text + " Riley must sign a weather forecast before leaving."
+            again.edit(g, docs.PLAN, new)
+            revision = invoke("revision", "sync")
+            after = read("updated")
+            assert (
+                revision["number"] > proposal["number"]
+                and revision["content"] != proposal["content"]
+            )
+            assert after.part(docs.PLAN) == new and after.part(docs.REGISTER) == page.part(
+                docs.REGISTER
+            )
+            assert "weather" in after.part(docs.RECORDS).lower()
+        records.save(
+            directory / "result.json",
+            dict(doc=meta["url"], kind=kind, rows=len(rows), preserved=True, launch=False),
+        )
+        print(kind, len(rows), "passed", flush=True)
+
+
+if __name__ == "__main__":
+    if not __debug__:
+        raise RuntimeError("Enable assertions")
+    os.umask(0o077)
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", type=Path)
+    parser.add_argument("kind", choices=["rewrite", "prose", "table"])
+    args = parser.parse_args()
+    exercise(
+        args.output, args.kind, os.getenv("ASEXEC_REWRITE") if args.kind == "rewrite" else None
+    )

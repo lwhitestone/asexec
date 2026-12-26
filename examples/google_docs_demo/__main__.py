@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import json
 import os
+import re
 import sys
 from pathlib import Path
 from subprocess import SubprocessError
@@ -49,7 +50,8 @@ def sign(app, actor, phase):
     print(f"Run {req['run']}\nRequest {req['request']}\nSetup {req['setup']}\nKey {req['key']}")
     print(f"Read the plan in {packet['doc']}")
     print(f"Frozen snapshot in {app.work / 'files' / records.prefix(app.snapshot) / 'plan.json'}")
-    print(docs.NOTICE)
+    practice = app.snapshot.get("practice")
+    print(docs.PRACTICE if practice else docs.NOTICE)
     scenario = packet["scenario"]
     print(f"Modeled target {scenario['target']} / {scenario['network']}")
     evidence = packet["evidence"]
@@ -57,14 +59,16 @@ def sign(app, actor, phase):
         print("Proposed decisions if you approve. Declining rejects all listed duties.")
         print("Synthetic preflight evidence. No external consent has been granted.")
     else:
-        print(f"Fulfills {packet['fulfills']}. Review John's observations and proposed outcomes.")
+        print(f"Fulfills {packet['fulfills']}. Review the observations and proposed outcomes.")
         print(evidence["observations"])
         show(evidence["observed"])
     for row in packet["duties"]:
         pid = row["id"]
-        who = " + ".join(policy.NAMES[a] for a in row["reviewers"])
+        who = " + ".join(app.snapshot["registry"][a]["name"] for a in row["reviewers"])
         print(f"\n{pid} / {' '.join(row['clauses'])} / {who} / {packet['declaration'][pid]}")
         print(f"{row['commitment']}  [{row['applies']}]")
+        if practice and phase == "post":
+            print(row["evidence"], evidence["evidence"][pid])
         if phase == "pre":
             print(f"{row['evidence']} / {evidence['results'].get(pid, 'missing')}")
             observation = evidence["observations"].get(pid)
@@ -136,14 +140,31 @@ def verify(app, phase, update):
         display(app, n, result, checkpoint=complete and app.state["stage"] == n - 1)
         if n == 7 and complete:
             export_pdf(app)
-    show(result)
+    if app.state.get("people") and update:
+        if phase == "pre":
+            print("Local fixture ready:", result["ready"])
+        else:
+            print("Records accounted for:", result["records_accounted_for"])
+            print("Promises fulfilled:", result["promises_fulfilled"])
+        for reason in result["reasons"]:
+            print(reason)
+    else:
+        show(result)
     if not result["ready"]:
         raise SystemExit(2)
 
 
 def operate(app, args):
     match args.operation:
+        case "practice":
+            from .practice import guide
+
+            guide(app, args, sign, verify)
         case "demo":
+            require(
+                not app.state.get("existing"),
+                "Use sync for an existing plan. Replay needs a fresh work directory.",
+            )
             replay(
                 app,
                 until=args.until,
@@ -156,7 +177,7 @@ def operate(app, args):
             if args.operation == "clone":
                 page = app.read()
                 plan, _ = page.inputs()
-                require(plan == policy.BASE, "Expected the original live plan")
+                require(policy.profile(plan) == "live", "Expected the reviewed live setup")
                 page.edit(app.google, docs.PLAN, policy.clone_edit(plan))
             s = app.sync()
             token = digest(s) if not s["issues"] else None
@@ -180,19 +201,34 @@ def operate(app, args):
             verify(app, args.phase, args.update)
 
 
+def doc_id(value):
+    """Accept the link copied from the browser, including a tab or heading."""
+    match = re.fullmatch(
+        r"(?:https://docs\.google\.com/document/(?:u/\d+/)?d/)?([a-zA-Z0-9_-]+)(?:[/?#].*)?", value
+    )
+    if not match or ("/" in value and not value.startswith("https://docs.google.com/document/")):
+        raise argparse.ArgumentTypeError("Paste a Google Docs URL or document ID")
+    return match[1]
+
+
 def main():
-    parser = argparse.ArgumentParser(description="Seven steps in a private Google Doc")
+    parser = argparse.ArgumentParser(description="Risk Plan Signing")
     parser.add_argument(
-        "operation", choices=["demo", "sync", "clone", "request", "sign", "verify", "run", "report"]
+        "operation",
+        choices=["practice", "demo", "sync", "clone", "request", "sign", "verify", "run", "report"],
     )
     parser.add_argument("--work", type=Path, required=True)
+    parser.add_argument("--people", help="Comma-separated fictional signers")
+    parser.add_argument("--draft", help="Create a new private Doc from plain text")
     parser.add_argument("--source")
     parser.add_argument("--parent")
-    parser.add_argument("--destination")
+    parser.add_argument(
+        "--destination", type=doc_id, help="Google Doc URL or ID. Sync edits the document in place."
+    )
     parser.add_argument("--pause", action="store_true")
     parser.add_argument("--until", type=int, choices=range(1, 8), default=7)
     parser.add_argument("--phase", choices=["pre", "post"], default="pre")
-    parser.add_argument("--actor", choices=policy.ROLES)
+    parser.add_argument("--actor")
     parser.add_argument("--accept", help="review token from sync or clone")
     parser.add_argument("--update", action="store_true", help="publish and refresh on verify")
     args = parser.parse_args()
@@ -205,14 +241,26 @@ def main():
     with (args.work / ".lock").open("a") as lock, Google() as google:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         app = Workflow(args.work, google)
-        if not app.state and args.operation != "demo":
-            parser.error("Initialize with demo --until 1 first")
-        if args.operation in ("sign", "run", "request", "report") or (
-            args.operation == "verify" and args.update
-        ):
-            if not app.state["versions"]:
-                parser.error("Use sync to propose promises first")
         try:
+            if args.operation == "sync" and args.destination:
+                if app.state and app.state["doc"] != args.destination:
+                    parser.error("Use a fresh directory for this document")
+                app.initialize(destination=args.destination, parent=args.parent, existing=True)
+            if not app.state and args.operation not in ("demo", "practice"):
+                parser.error("Initialize with demo --until 1 first")
+            if app.state.get("people") and args.operation not in (
+                "practice",
+                "sync",
+                "sign",
+                "verify",
+                "run",
+            ):
+                parser.error("Resume with practice")
+            if args.operation in ("sign", "run", "request", "report") or (
+                args.operation == "verify" and args.update
+            ):
+                if not app.state["versions"]:
+                    parser.error("Use sync to propose promises first")
             operate(app, args)
         except (ValueError, OSError, EOFError, SubprocessError) as exc:
             print(str(exc) or "No decision received", file=sys.stderr)

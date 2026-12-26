@@ -162,21 +162,32 @@ def clone_edit(plan):
         "communication. Otherwise document and review the absence of live contact.",
     }
     for prefix, new in changes.items():
-        plan, n = re.subn(r"(?m)^" + re.escape(prefix) + r".*$", prefix + " " + new, plan)
+        plan, n = re.subn(
+            r"(?m)^([ \t]*)" + re.escape(prefix) + r".*$", r"\1" + prefix + " " + new, plan
+        )
         require(n == 1, "Ambiguous scope")
     return plan
 
 
 def profile(plan):
-    if plan == BASE:
-        return "live"
-    if plan == clone_edit(BASE):
-        return "clone"
+    """Signing policy for two modeled setups. Layout never authorizes new content."""
+
+    # Allow rearranged paragraphs and spacing. Material edits still need a
+    # reviewed policy. Bind the actual text, even when the policy stays the same.
+    def paragraphs(text):
+        return sorted(line.strip() for line in text.splitlines() if line.strip())
+
+    actual = paragraphs(plan)
+    for scope, approved in (("live", BASE), ("clone", clone_edit(BASE))):
+        if actual == paragraphs(approved):
+            return scope
     return "unknown"
 
 
 def scenario(plan):
     scope = profile(plan)
+    if scope == "unknown":
+        return dict(target=None, requested_contact=scope, internet=None)
     return dict(
         target={"live": "Epoch website", "clone": "isolated local replica"}.get(scope),
         requested_contact=scope,
@@ -246,7 +257,10 @@ def validate(plan, rows):
         )
         require(
             p.clauses
-            and all(re.fullmatch(r"C\d+", c) and "\n" + c + "." in plan for c in p.clauses),
+            and all(
+                re.fullmatch(r"C\d+", c) and re.search(r"(?m)^[ \t]*" + c + r"\.", plan)
+                for c in p.clauses
+            ),
             f"Review {p.id} sources",
         )
         if p.id in TOPICS:
@@ -260,11 +274,11 @@ def validate(plan, rows):
     missing = ", ".join(k for k in TOPICS if k not in by_id)
     require(not missing, f"Restore missing required promises {missing}")
     covered = {c for p in rows for c in p["clauses"]}
-    require(covered == set(re.findall(r"(?m)^(C\d+)\.", plan)), "Uncovered control")
+    require(covered == set(re.findall(r"(?m)^[ \t]*(C\d+)\.", plan)), "Uncovered control")
     return by_id
 
 
-def agent(plan, previous=None, proposed=None):
+def agent(plan, previous=None, proposed=None, *, people=None):
     job = dict(
         mode="change review" if previous else "extraction",
         plan=plan,
@@ -275,6 +289,16 @@ def agent(plan, previous=None, proposed=None):
         applicability=CONDITIONS,
         topics={k: [v[0], v[2].split()] for k, v in TOPICS.items()},
     )
+    flexible = bool(people) or profile(plan) == "unknown"
+    if flexible:
+        job.pop("evidence_choices")
+        job.pop("applicability")
+        job["plan"] = {f"L{i}": line for i, line in enumerate(plan.splitlines(), 1) if line.strip()}
+        job["names"] = NAMES
+        if people:
+            for key in ("topics", "roles", "names"):
+                del job[key]
+            job["fictional_signers"] = people
     with tempfile.TemporaryDirectory() as tmp:
         schema = Path(tmp) / "schema.json"
         output = Path(tmp) / "proposal.json"
@@ -301,11 +325,54 @@ def agent(plan, previous=None, proposed=None):
             text=True,
             check=True,
             timeout=300,
-            input=(HERE / "agent.md").read_text() + "\n" + json.dumps(job),
+            input=(HERE / ("extract.md" if flexible else "agent.md")).read_text()
+            + "\n"
+            + json.dumps(job),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )
         return Proposal.model_validate_json(output.read_bytes()).model_dump()
+
+
+def review_candidates(plan, response, people=None):
+    """Validate provenance and display text without conferring authority."""
+    parsed = Proposal.model_validate(response)
+    require(
+        parsed.summary.strip() and parsed.contact in ("unknown", "live", "clone"),
+        "Malformed agent review",
+    )
+    lines = plan.splitlines()
+    numbered = set(re.findall(r"\bC\d+\b", plan))
+    sources = numbered | {f"L{i}" for i, line in enumerate(lines, 1) if line.strip()}
+    issues = list(parsed.issues)
+    ids = set()
+    covered = set()
+    for row in parsed.promises:
+        require(
+            re.fullmatch(r"P[1-9]\d*", row.id) and row.id not in ids,
+            "Duplicate or invalid proposal ID",
+        )
+        ids.add(row.id)
+        require(row.clauses and set(row.clauses) <= sources, "Review unknown source reference")
+        covered.update(row.clauses)
+        for field in [row.commitment, row.evidence, row.applies, *row.actors]:
+            require(
+                field.strip() and not re.search(r"[|\x00-\x1f]", field) and len(field) < 500,
+                "Review malformed promise",
+            )
+        if not row.actors or set(row.actors) - set(people or NAMES):
+            issues.append(f"{row.id} needs an authorized signer.")
+    if numbered - covered:
+        issues.append("Review unmatched sources " + ", ".join(sorted(numbered - covered)))
+    if not ids:
+        issues.append("No clear commitments found. Review the plan.")
+    if people:
+        return issues
+    issues.append(
+        "Changed plan or uncertain scope. Review controls and external consent. "
+        "A trusted setup and evidence rules are required before signing."
+    )
+    return issues
 
 
 def assess(plan, rows, proposal, previous=None):
@@ -367,3 +434,62 @@ def decisions(actor, assigned, scope):
         else:
             result[pid] = "approved"
     return result
+
+
+def roster(people):
+    """Only local operator input selects keys. Names never become file paths."""
+    require(
+        people
+        and len({name.casefold() for name in people}) == len(people)
+        and all(
+            name == name.strip()
+            and re.fullmatch(r"[\w .’-]{1,80}", name)
+            and name.casefold() not in {"external", "unassigned", "authorized external owner"}
+            for name in people
+        ),
+        "Supply distinct fictional names separated by commas",
+    )
+    return {f"signer{i}": name for i, name in enumerate(people, 1)}
+
+
+def practice_setup(plan):
+    return dict(
+        target="Fictional plan, local sum fixture only",
+        network="No network operations in fixture",
+        requested_contact="practice",
+        internet=False,
+        plan=digest(plan),
+        permissions="No real experiment or external consent",
+    )
+
+
+def practice_issues(plan, rows, proposal, people, previous):
+    """Require full review of edits. Never infer a signer or waive a missing row."""
+    roster(people)
+    issues = review_candidates(plan, proposal, people)
+    if proposal["contact"] == "live" or profile(plan) != "unknown":
+        issues.append("External exposure or reserved example. Practice cannot grant consent.")
+    expected = {r["id"]: r for r in proposal["promises"]}
+    actual = {r["id"]: r for r in rows}
+    if rows != proposal["promises"]:
+        issues.extend(review_candidates(plan, {**proposal, "issues": [], "promises": rows}, people))
+    missing = set(expected) - set(actual)
+    if previous and previous["plan"] == plan:
+        for prior in previous["register"]:
+            pid = prior["id"]
+            if pid not in actual:
+                missing.add(pid)
+            elif not set(prior["actors"]) - set(people) and not set(prior["actors"]) <= set(
+                actual[pid]["actors"]
+            ):
+                issues.append(f"Review removal of a required signer for {pid}")
+    if missing:
+        issues.append("Review missing duties " + ", ".join(sorted(missing)))
+    for pid, row in actual.items():
+        if len(set(row["actors"])) != len(row["actors"]):
+            issues.append(f"{pid} duplicate signer")
+        if row != expected.get(pid) and pid not in proposal["covered_edits"]:
+            issues.append(f"Review {pid} against the proposed duty")
+        if not set(expected.get(pid, row)["actors"]) <= set(row["actors"]):
+            issues.append(f"Restore required signers for {pid}")
+    return issues

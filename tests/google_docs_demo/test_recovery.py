@@ -88,8 +88,14 @@ def test_u12_revision_and_uncertain_batch(app, monkeypatch):
         raise TimeoutError
 
     monkeypatch.setattr(app.google, "batch", timed_out)
-    replay(app, until=2)
+    proposal = app.sync()
     assert len(calls) == 1 and app.read().text.endswith("Notes to retain")
+    assert not app.current.get("review") and not app.current["requests"]
+    assert app.read().part(docs.REGISTER) == proposal["text"]
+    assert app.sync() == proposal and len(calls) == 1
+    replay(app, until=2)
+    # The second independent write publishes John's acceptance.
+    assert len(calls) == 2 and app.read().text.endswith("Notes to retain")
     assert app.state["stage"] == 2 and app.read().text.count(docs.REGISTER) == 1
 
 

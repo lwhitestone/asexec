@@ -7,6 +7,7 @@ import re
 from asexec import hashing, keys, manifest, verifier
 from asexec.canonical import serialize_canonical
 
+from . import policy
 from .policy import NAMES, ROLES, assignments, decisions, digest, evidence_source, require
 
 PRE = ["format", "selfsig", "content"]
@@ -37,12 +38,14 @@ def load_json(path):
     return data
 
 
-def registry(work, *, public_only=False):
+def registry(work, *, public_only=False, people=None):
     folder = work / "keys"
     folder.mkdir(mode=0o700, exist_ok=True)
     require(not folder.is_symlink() and not folder.stat().st_mode & 0o077, "Unsafe key directory")
     trust = {}
-    for actor, role in ROLES.items():
+    names = policy.roster(people) if people else {a: NAMES[a] for a in ROLES}
+    for actor, name in names.items():
+        role = "Fictional signer" if people else ROLES[actor]
         path = folder / f"{actor}.key"
         if not path.exists():
             require(not (work / "session.json").exists(), "Missing actor key")
@@ -54,8 +57,8 @@ def registry(work, *, public_only=False):
             pub = bytes.fromhex(json.loads(public.read_bytes())["public_key"])
         else:
             _, pub = keys.load_signing_key(str(path))
-        trust[actor] = dict(role=role, key=keys.derive_keyid(pub), name=NAMES[actor])
-    require(len({r["key"] for r in trust.values()}) == len(ROLES), "Duplicate actor key")
+        trust[actor] = dict(role=role, key=keys.derive_keyid(pub), name=name)
+    require(len({r["key"] for r in trust.values()}) == len(names), "Duplicate actor key")
     return trust
 
 
@@ -72,15 +75,20 @@ def prefix(s):
 
 
 def assigned(s):
+    if s.get("practice"):
+        ids = {name: actor for actor, name in policy.roster(s["practice"]).items()}
+        return {r["id"]: [ids[name] for name in r["actors"]] for r in s["register"]}
     return assignments(s["register"], s["scenario_setup"]["requested_contact"])
 
 
 def commitments(s, actor):
+    if s.get("practice"):
+        return {pid: "approved" for pid, actors in assigned(s).items() if actor in actors}
     return decisions(actor, assigned(s), s["scenario_setup"]["requested_contact"])
 
 
 def request(s, actor):
-    require(actor in ROLES, "Unregistered actor")
+    require(actor in s["registry"], "Unregistered actor")
     return dict(
         actor=actor,
         run=s["run"],
@@ -93,7 +101,26 @@ def request(s, actor):
     )
 
 
-def checks(s):
+def practice_notes(s, notes):
+    require(
+        isinstance(notes, dict)
+        and notes.keys() == assigned(s).keys()
+        and all(isinstance(v, str) and v.strip() for v in notes.values()),
+        "Supply a fictional evidence note for each duty",
+    )
+    return notes
+
+
+def checks(s, notes=None):
+    if s.get("practice"):
+        return dict(
+            phase="pre",
+            setup=s["setup"],
+            run=s["run"],
+            synthetic=True,
+            observations=practice_notes(s, notes),
+            results=dict.fromkeys(assigned(s), "pass"),
+        )
     """Specific fictional scenario observations. No scenario code runs."""
     local = s["scenario_setup"]["internet"] is False
     observations = {
@@ -234,7 +261,12 @@ def verify(root, s, phase):
     # Compare exact bytes. Permissive JSON parsing can hide duplicate decisions
     # or equate an integer with a required boolean.
     evidence = inside(root, base + "preflight.json").read_bytes()
-    valid_evidence = evidence == serialize_canonical(checks(s))
+    notes = (
+        load_json(inside(root, base + "preflight.json"))["observations"]
+        if s.get("practice")
+        else None
+    )
+    valid_evidence = evidence == serialize_canonical(checks(s, notes))
     if not valid_evidence:
         reasons.append("Failed, unknown or inapplicable preflight evidence")
     if s["scenario_setup"]["internet"] is not False:
@@ -248,13 +280,18 @@ def verify(root, s, phase):
             and report["phase"] == "post",
             "Wrong execution or setup",
         )
+        if s.get("practice"):
+            practice_notes(s, report["evidence"])
         outcomes = report["outcomes"]
         require(
             set(outcomes) == set(assigned(s)) and all(v in OUTCOMES for v in outcomes.values()),
             "Incomplete result set",
         )
         require(
-            all(k == "P2" or v != "reviewed not applicable" for k, v in outcomes.items()),
+            all(
+                (not s.get("practice") and k == "P2") or v != "reviewed not applicable"
+                for k, v in outcomes.items()
+            ),
             "Unreviewed exception",
         )
     for actor, identity in s["registry"].items():
@@ -295,13 +332,15 @@ def verify(root, s, phase):
         }
     accounted = post and not reasons
     fulfilled = accounted and all(
-        v == ("reviewed not applicable" if k == "P2" else "fulfilled") for k, v in outcomes.items()
+        v == ("reviewed not applicable" if not s.get("practice") and k == "P2" else "fulfilled")
+        for k, v in outcomes.items()
     )
     if accounted and not fulfilled:
         reasons.append("Signed outcomes include an unmet or unverified obligation")
     return dict(
         ready=not reasons,
-        exemption_verified=valid_evidence
+        exemption_verified=not s.get("practice")
+        and valid_evidence
         and s["scenario_setup"]["internet"] is False
         and all(statuses.get(a) == "approved" for a in assigned(s)["P2"]),
         reasons=reasons,

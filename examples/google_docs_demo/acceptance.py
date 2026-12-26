@@ -54,6 +54,13 @@ def view(app, step, decision, page):
         status = "Requested"
         explanation = "John requested new signatures for the revised plan. Responses are pending."
     header = f"Step {step} of 7   /   {status}\n{badge}\n{explanation}\n{docs.NOTICE}"
+    practice = s and s.get("practice")
+    if practice:
+        if decision and decision["ready"]:
+            explanation = "Local fixture ready." if step == 6 else "Signed outcomes verified."
+        elif not decision:
+            explanation = "Requested. Waiting for signature decisions."
+        header = f"{badge}\n{explanation}\n{docs.PRACTICE}"
     evidence = "Plan and configuration pending. No external consent or current test files."
     parts = {
         docs.UPDATE: header,
@@ -75,13 +82,17 @@ def view(app, step, decision, page):
     if base + "plan.json" in files:
         plan = link("Plan and exact setup", base + "plan.json")
         tests = link("Synthetic checks", base + "preflight.json")
-        parts[docs.EVIDENCE] = f"{plan}   •   {tests}   •   No Epoch consent granted."
+        parts[docs.EVIDENCE] = f"{plan}   •   {tests}" + (
+            "" if practice else "   •   No Epoch consent granted."
+        )
     prior_votes = {}
     if s["previous"]:
         prior = next(v["snapshot"] for v in d["versions"] if digest(v["snapshot"]) == s["previous"])
         old = prefix(prior)
         prior_votes = {
-            a: records.commitments(prior, a) for a in ROLES if old + a + ".json" in files
+            a: records.commitments(prior, a)
+            for a in prior["registry"]
+            if old + a + ".json" in files
         }
         if prior_votes:
             parts[docs.EVIDENCE] += "\n" + link("Earlier signed scope", old + "plan.json")
@@ -89,7 +100,11 @@ def view(app, step, decision, page):
             [
                 s["proposal"]["summary"],
                 f"Previous scope was {prior['version']}. Unchanged duties need fresh acceptance. "
-                "Monitor, blocker, containment and termination checks require retesting.",
+                + (
+                    ""
+                    if practice
+                    else "Monitor, blocker, containment and termination checks require retesting."
+                ),
             ]
         )
     if restart := s.get("restart"):
@@ -130,13 +145,14 @@ def view(app, step, decision, page):
                 status = decision["statuses"][actor]
                 if status == "approved":
                     status = records.commitments(s, actor)[pid]
-                    if pid == "P2" and not decision["exemption_verified"]:
+                    if not practice and pid == "P2" and not decision["exemption_verified"]:
                         status = "signed, applicability unverified"
             elif actor in app.current["requests"]:
                 status = "requested"
             elif pid in prior_votes.get(actor, ()):
                 status = "stale"
-            states.append(f"{NAMES[actor]} · {status}")
+            name = s["registry"][actor]["name"] if practice else NAMES[actor]
+            states.append(f"{name} · {status}")
         outcome = decision["outcomes"].get(pid) if decision else None
         lines.append(
             f"{pid}   " + "   /   ".join(states) + (f"   →   {outcome}" if outcome else "")
@@ -151,9 +167,10 @@ def view(app, step, decision, page):
     if decision and decision["asexec_checks"]:
         lines.append("Signed records by actor")
         for a in decision["asexec_checks"]:
-            entry = link(NAMES[a] + " decision", base + a + ".json")
+            name = s["registry"][a]["name"]
+            entry = link(name + " decision", base + a + ".json")
             if decision["phase"] == "post":
-                entry += "   /   " + link(NAMES[a] + " report", base + a + "-post.json")
+                entry += "   /   " + link(name + " report", base + a + "-post.json")
             lines.append(entry)
     if step == 7 and decision["records_accounted_for"]:
         report = load_json(inside(app.work / "files", base + "results.json"))
@@ -165,7 +182,7 @@ def view(app, step, decision, page):
         end = run["finish"]
         lines.extend(
             [
-                "8. Observed fixture results",
+                "Observed fixture results",
                 f"Execution {s['run']}",
                 f"{run['start']} to {end['end']}",
                 f"{s['demo_runtime']['fixture']}   •   {run['input']} → {run['output']}",
