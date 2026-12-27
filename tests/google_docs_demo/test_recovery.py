@@ -359,7 +359,9 @@ def test_link_only_author_change_survives_sync_and_render(app, before_clone):
     link = (start, start + len("Epoch"), "https://example.org/changed")
     app.google.links.append(link)
     app.google.revision += 1
-    with pytest.raises(ValueError, match="linked inputs"):
+    assert app.read().inputs() == page.inputs()
+    assert not app.read().matches(app.snapshot)
+    with pytest.raises(ValueError, match="author links|Author links"):
         if before_clone:
             replay(app, until=5)
         else:

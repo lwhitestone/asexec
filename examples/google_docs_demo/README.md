@@ -1,9 +1,17 @@
 # Risk Plan Signing
 
-[Three-message quickstart](QUICKSTART.md) · [Workflow specification](SPECIFICATION.md)
-
 Turn an editable Google Doc into proposed responsibilities, collect local AsExec
 signatures and check the exact setup before and after a harmless fixture run.
+
+## Quickstart
+
+[Try it in three messages](QUICKSTART.md) with an agent and a private Google Doc.
+
+## Documentation
+
+- [How it works](HOW_IT_WORKS.md) explains each step and what to do after edits.
+- [Commands](#run-with-an-agent) cover setup, signing, verification and recovery.
+- [Specification](SPECIFICATION.md) defines the rules and limits.
 
 Run from the checkout root on Linux with Python 3.12+, uv and Codex CLI. This
 example uses the existing Google Drive app in Codex. It adds no Python dependencies
@@ -95,15 +103,17 @@ is still negative. Check who is missing before retrying.
 uv run python -m examples.google_docs_demo sign --work "$work" --actor "Casey" --phase pre --accept "$token" --update
 ```
 
-**After edits**, run `sync`, review all changes and get a fresh token.
-Use `verify` to check signed records. Add `--update` to republish and repair
-generated links. Use `post` after a run. A previous run’s closeout concerns
-only that frozen execution. An interrupted or stopped practice run needs
-investigation. Never automatically rerun it.
+**Check an existing signature** with `verify`. Add `--update` to mark outdated
+signatures or restore verified links. After edits, run `sync` to review changes
+and get a fresh token. Use `post` only for a completed execution. Investigate
+an interrupted run before taking further action.
 
 ```sh
+# Check and refresh the current requests before launch
+uv run python -m examples.google_docs_demo verify --work "$work" --phase pre --update
+# Review an edited draft
 uv run python -m examples.google_docs_demo sync --work "$work"
-uv run python -m examples.google_docs_demo verify --work "$work" --phase pre
+# Verify the results of a completed run
 uv run python -m examples.google_docs_demo verify --work "$work" --phase post
 ```
 
@@ -128,8 +138,9 @@ After verification, a linked name opens that person’s signed promise. The
 result link in Fulfillment opens their signed outcome. If you supplied an
 evidence note, open the evidence link below it and find the promise ID
 in the shared report for that stage. A name or count typed
-in the Doc never creates a signature. Use the verification command for a
-fresh check. Practice groups duties into one record per person and phase.
+in the Doc never creates a signature. Ask the agent to verify signatures
+and refresh the register for a current check. Practice groups duties into
+one record per person and phase.
 
 For a new duty, update the plan and insert a row with a new ID. Give the source after the ID,
 using L1 for the first plan line, L2 for the second, or a clause such as C4.
@@ -227,8 +238,10 @@ need review and reconciliation with the register.
 
 Outside practice, signing uses the demo's vetted scope and evidence rules. Extracting a different
 plan does not enroll new people or establish a new policy. An unsupported
-setup stays in review. Resolve suggestions and use plain text for linked
-inputs. The reader stops on multiple tabs, non-text objects or ambiguous
+setup stays in review. Resolve suggestions first. Keep the obligations in the Doc.
+The reader preserves author links without opening them. Signatures cover
+the linked text and destinations. Remote pages remain unverified.
+The reader stops on multiple tabs, non-text objects or ambiguous
 section markers. Keep the generated section breaks when changing headings.
 
 ## Play John and the signers
@@ -310,9 +323,9 @@ refuse changed inputs even before sync.
 | P14 C4 Before each launch<br>Review the inventory together for synthetic identities and test credentials. | Alex Sample<br>Jane Doe | Inventory of tools, identities and credentials |
 
 - Other duties need a matching [policy](policy.py) and evidence before approval.
-  Formatting, generated statuses, record links and **Personal notes** do not
-  change the approval fingerprint. Resolve suggestions and avoid extra tabs
-  or links in author inputs. Observations are signed separately for the run.
+  Fonts, generated fields and **Personal notes** leave the approval fingerprint
+  unchanged. Link destinations in author inputs count as edits. Resolve
+  suggestions and avoid extra tabs. Observations are signed separately.
 
 ## Record handling
 

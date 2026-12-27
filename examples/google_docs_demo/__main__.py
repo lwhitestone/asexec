@@ -60,6 +60,8 @@ def sign(app, actor, phase):
         scenario = packet["scenario"]
         print(f"Modeled target {scenario['target']} / {scenario['network']}")
     print(f"Read the plan in {packet['doc']}")
+    if packet.get("author_links"):
+        show(packet["author_links"])
     print(docs.PRACTICE if practice else docs.NOTICE)
     evidence = packet["evidence"]
     if phase == "pre":
@@ -156,10 +158,15 @@ def verify(app, phase, update, *, run=None):
             n, complete = 4, result["reasons"] == [records.MISSING_CONSENT]
         else:
             n, complete = 6, result["ready"]
+        if phase == "post":
+            # The archived execution can be complete even when the live plan moved on.
+            result.update(app.read().compare(app.snapshot))
         display(app, n, result, checkpoint=complete and app.state["stage"] == n - 1)
-        if n == 7 and complete:
+        if n == 7 and complete and result["document_matches"]:
             export_pdf(app)
     if app.state.get("people") and update:
+        if phase == "post" and not result["document_matches"]:
+            print("Document changed. Results cover only the recorded run.")
         if phase == "pre":
             print("Local fixture ready:", result["ready"])
         else:

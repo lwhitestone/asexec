@@ -32,12 +32,13 @@ def test_i3_i4_i5_live(monkeypatch):
         note = check_doc_edits(app)
         check_actor_requests(app)
         files = check_private_upload(app, monkeypatch)
+        check_link_change(app)
         candidate = check_scope_change(app, files, note)
         check_blocked_edits(app, candidate)
 
 
 def check_doc_edits(app):
-    g, d, work = app.google, app.state, app.work
+    g, work = app.google, app.work
     original = app.read()
     concurrent = app.read()
     note = "\n🧪 Nørth • unrelated notes"
@@ -58,25 +59,33 @@ def check_doc_edits(app):
         ),
     )
 
-    # The target's characters are unchanged, but a link in author text needs review.
+    return note
+
+
+def check_link_change(app):
+    g, d, work = app.google, app.state, app.work
+    first = app.read()
+    # The target's characters are unchanged. Reading succeeds but Pat signed the old version.
     pos = first.text.index("Epoch", first.regions()[docs.PLAN][0])
     start = 1 + docs.units(first.text[:pos])
     span = dict(tabId=first.tab, startIndex=start, endIndex=start + len("Epoch"))
     change = dict(range=span, fields="link", textStyle={"link": {"url": d["doc_url"]}})
     g.batch(d["doc"], first.rev, [{"updateTextStyle": change}])
-    with pytest.raises(ValueError, match="linked inputs") as hidden:
-        app.sync()
     linked_draft = app.read()
-    assert linked_draft.text == first.text and linked_draft.links
+    assert linked_draft.inputs() == first.inputs() and not linked_draft.matches(app.snapshot)
+    result = app.check()
+    assert result["links_changed"] and not result["ready"]
+    assert result["asexec_checks"]["pat"]["ok"] and result["statuses"]["pat"] == "stale"
     records.save(
         work / "integration-linked.json",
         dict(
-            error=str(hidden.value),
+            decision=result,
+            original=first.raw,
             readback=linked_draft.raw,
         ),
     )
     g.batch(d["doc"], linked_draft.rev, [{"updateTextStyle": dict(change, textStyle={})}])
-    return note
+    assert app.read().matches(app.snapshot)
 
 
 def check_actor_requests(app):

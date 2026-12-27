@@ -1,8 +1,19 @@
 # Risk Plan Signing
 
+[How it works](HOW_IT_WORKS.md) · [Commands](README.md#run-with-an-agent)
+
 [Connect once](README.md#connect-once). Open this checkout in your agent.
 One operator plays everyone. Google Docs, Drive files and AsExec signatures
 are real. The claims are fictional. Nothing is sent to coworkers.
+
+## Start with your own Doc
+
+**“Extract the promises from this private Doc. Use only names in the plan.
+Leave missing signers unassigned. Show me the register and stop.”**
+
+This adds a register for review only. For a signing test, say **“Use practice”**
+and supply fictional names before starting. Use one tab. Links are fine.
+The agent reads the text in the Doc and never follows those links.
 
 ## Try it in three messages
 
@@ -34,12 +45,17 @@ Allow several minutes for Google and model calls.
 ## Change the test
 
 - **Your draft** — Supply a private, single-tab Doc without a register and
-  list the fictional signers. Headings are optional. Use the body only.
+  list the fictional signers for practice. Headings are optional. Use the body only.
   Remove page headers, footers, footnotes and embedded objects.
 - **One coworker** — Ask “Show my duties as Casey.” Then approve or decline
   explicitly. Typing a name in the Doc never signs.
+- **Check signatures** — Ask “Verify signatures against this Doc and refresh
+  the register.” Changed wording or link destinations make earlier signatures
+  stale. A linked name opens a verified record after a successful refresh.
 - **Edit, add or delete** — Update the plan and table together. Ask “Sync
-  and show what changed.” Review the new version and repeat from message 2.
+  and show what changed.” Keep the register. A deleted duty still required
+  by the plan blocks signing. Restore it or retire it in the plan. Sync,
+  review the new version and repeat from message 2.
 - **One result** — Ask “Save a draft for P2 with this evidence.” Correct
   or clear it before submitting the report. Each signer signs their results.
 - **Missing result** — Ask “Verify and refresh the Doc.” A deleted link can

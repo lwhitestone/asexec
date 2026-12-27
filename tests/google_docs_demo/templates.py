@@ -167,6 +167,7 @@ def exercise(directory, kind, source=None):
         assert page.part(docs.REGISTER) == proposal["text"]
         assert "Review required" in page.part(docs.UPDATE)
         assert proposal["issues"]
+        assert proposal["registry"] == {} and not (work / "keys").exists()
         rows = docs.parse_register(page.part(docs.REGISTER))
         assert rows == proposal["register"]
         text = proposal["text"].lower()

@@ -37,6 +37,13 @@ def runtime():
     )
 
 
+def content_fingerprint(s):
+    inputs = [s["plan"], s["text"], s["setup"], s["registry"]]
+    if s.get("author_links"):
+        inputs.append(s["author_links"])
+    return digest(inputs)
+
+
 def execution(work, s):
     require(uuid.UUID(hex=s["run"]).hex == s["run"], "Invalid execution ID")
     path = work / "runs" / s["run"]
@@ -219,7 +226,9 @@ class Workflow:
                 doc=destination,
                 existing=existing,
                 people=people,
-                registry=records.registry(self.work, people=people),
+                registry={}
+                if existing and not people
+                else records.registry(self.work, people=people),
             )
             self.log("initialized")
         d = self.state
@@ -277,14 +286,18 @@ class Workflow:
             plan, text = page.unmarked_plan(rebuild=partial), ""
         else:
             plan, text = page.inputs()
+        author_links = page.author_links(unmarked=unmarked)
         if clone:
+            require(not author_links, "Review author links before replacing the live setup")
             require(policy.profile(plan) == "live" and text, "Expected the reviewed live setup")
             plan = policy.clone_edit(plan)
         people = self.state.get("people")
-        require(
-            records.registry(self.work, people=people) == self.state["registry"],
-            "Review changed signer keys",
-        )
+        review_only = self.state.get("existing") and not people
+        if not review_only:
+            require(
+                records.registry(self.work, people=people) == self.state["registry"],
+                "Review changed signer keys",
+            )
         draft = unmarked or reextract or docs.REGISTER not in page.regions()
         require(
             draft or prior, "A register already exists. Resume with the original work directory."
@@ -301,6 +314,7 @@ class Workflow:
             and not reextract
             and page.tab == prior["tab"]
             and plan == prior["plan"]
+            and author_links == prior.get("author_links", [])
             and (text == prior["text"] or draft)
             and runtime() == prior["demo_runtime"]
         ):
@@ -371,7 +385,31 @@ class Workflow:
             and not issues
             and text != approved["text"]
         )
-        if edited_review:
+        removed = []
+        if (
+            people
+            and previous
+            and rows is not None
+            and plan == previous["plan"]
+            and author_links == baseline.get("author_links", [])
+        ):
+            kept = {r["id"] for r in rows}
+            original = previous["register"]
+            if rows == [r for r in original if r["id"] in kept]:
+                removed = [r["id"] for r in original if r["id"] not in kept]
+        if removed:
+            # The author removed rows but left their duties in the plan. This
+            # can only block. A revised plan still needs fresh language review.
+            response = reviews.checked(
+                self.work,
+                "deleted promises",
+                lambda: dict(
+                    baseline["proposal"],
+                    affected=removed,
+                    summary="Deleted " + ", ".join(removed) + ". The plan is unchanged.",
+                ),
+            )
+        elif edited_review:
             changed_ids = docs.changed_promises(approved["text"], text)
             source = policy.change_task(plan, approved["text"], text, changed_ids)
             proposed = policy.ask(*source, policy.Proposal).model_dump()
@@ -431,6 +469,8 @@ class Workflow:
                 text = docs.register(rows) or "No clear duties found. Review required."
             if not flexible:
                 issues = policy.assess(plan, rows, response, previous)
+        if review_only and not issues:
+            issues.append("Review only. No signing authority is configured for this document.")
         scenario = policy.practice_setup(plan) if people else policy.scenario(plan)
         scope = scenario["requested_contact"]
         # Draft corrections precede the first register. A restart changes the run,
@@ -485,7 +525,9 @@ class Workflow:
         if restart:
             snap["restart"] = restart
         snap["setup"] = digest([scenario, snap["demo_runtime"]])
-        snap["content"] = digest([plan, text, snap["setup"], snap["registry"]])
+        if author_links:
+            snap["author_links"] = author_links
+        snap["content"] = content_fingerprint(snap)
         snap["scenario_hash"] = digest(scenario)
         snap["runtime_hash"] = digest(snap["demo_runtime"])
         if approved:
@@ -519,9 +561,7 @@ class Workflow:
     def _matches(self, s, *, public_only=False, page=None):
         page = page or self.read()
         require(
-            page.doc == s["doc"]
-            and page.tab == s["tab"]
-            and page.inputs() == (s["plan"], s["text"]),
+            page.matches(s),
             "Material Doc change. Sync for review.",
         )
         trust = self.trust(s, public_only)
@@ -533,7 +573,7 @@ class Workflow:
             and trust == s["registry"]
             and scenario == s["scenario_setup"]
             and digest([s["scenario_setup"], runtime()]) == s["setup"]
-            and digest([s["plan"], s["text"], s["setup"], s["registry"]]) == s["content"],
+            and content_fingerprint(s) == s["content"],
             "Runtime, setup or keys changed",
         )
         return page
@@ -650,6 +690,7 @@ class Workflow:
             request=request,
             doc=self.state["doc_url"],
             plan=s["plan"],
+            author_links=s.get("author_links", []),
             scenario=s["scenario_setup"],
             runtime=s["demo_runtime"],
             duties=[
@@ -772,13 +813,11 @@ class Workflow:
                     )
                 else:
                     page = self.read()
-                    require(page.doc == s["doc"] and page.tab == s["tab"], "Wrong document or tab")
-                    plan, text = page.inputs()
-                    changed = docs.changed_promises(s["text"], text)
-                    out["changed_promises"] = changed
-                    stale = (plan, text) != (s["plan"], s["text"]) or version is not self.current
-                    if stale:
-                        details = ", ".join(changed) or "plan or version"
+                    out.update(page.compare(s))
+                    if not out["document_matches"] or version is not self.current:
+                        details = ", ".join(out["changed_promises"]) or (
+                            "author links" if out["links_changed"] else "plan or version"
+                        )
                         result["prior_reasons"] = result["reasons"]
                         result["reasons"] = [
                             f"Material Doc change ({details}). Earlier signatures are stale."

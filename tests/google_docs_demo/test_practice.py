@@ -453,6 +453,13 @@ def test_signed_promise_edit_after_reopening_session(custom):
     assert result["statuses"]["signer1"] == "stale"
     assert not result["commitment_current"]["signer1"]
     assert check("never-recorded")["reasons"] == ["Unknown execution"]
+    with pytest.raises(SystemExit) as blocked:
+        verify(custom, "pre", True)
+    assert blocked.value.code == 2
+    current = custom.read()
+    assert "out of date" in current.part(docs.UPDATE)
+    assert "Skip pump inspection" in current.part(docs.REGISTER)
+    assert not current.proofs and not (custom.work / "runs").exists()
 
 
 def test_approval_survives_pending_inspection_and_no_invented_restart_roles(app):
@@ -580,3 +587,78 @@ def test_fictional_coworkers_can_resume_and_correct_unsigned_notes(custom, monke
     args.promise = "P1"
     with pytest.raises(ValueError, match="frozen"):
         respond("clear")
+
+
+def test_link_changes_bind_destinations_not_font_runs(app, monkeypatch):
+    # The simple text double resets styles. Preserve this one unchanged author region.
+    app.agent = propose
+    practice.start(app, Namespace(people="Ari,Jo", draft=PLAN, destination=None, parent=None))
+    link = "https://example.org/source"
+    app.google.links = [(0, 3, link)]
+    batch = app.google.batch
+
+    def keep_link(*args):
+        before = app.google.links.copy()
+        batch(*args)
+        app.google.links.extend(i for i in before if i[0] < 3)
+
+    monkeypatch.setattr(app.google, "batch", keep_link)
+    signed = app.sync()
+    assert signed["author_links"][0]["target"] == link
+    approve(app)
+    app.google.links = [(0, 1, link), (1, 3, link)]
+    assert app.check()["ready"]
+    app.google.links = [(0, 3, link + "-changed")]
+    result = app.check()
+    assert not result["ready"] and result["links_changed"]
+    assert not any(result["commitment_current"].values())
+    assert all(v["ok"] for v in result["asexec_checks"].values())
+    with pytest.raises(PermissionError):
+        app.launch()
+    updated = app.sync()
+    assert updated["number"] == signed["number"] + 1
+    assert updated["content"] != signed["content"] and not app.current["requests"]
+    assert updated["author_links"][0]["target"] == link + "-changed"
+
+
+def test_deletion_blocks_without_reinterpreting_other_rows_then_plan_retires_it(custom):
+    app = custom
+    original = app.snapshot
+    app.read().edit(app.google, docs.REGISTER, docs.register(original["register"][:1], custom=True))
+    calls = []
+
+    def review_retirement(plan, previous, rows, *, people):
+        calls.append(plan)
+        assert "count" not in plan
+        response = propose(plan, previous, rows, people=people)
+        response.update(promises=rows, affected=["P2"])
+        return response
+
+    app.agent = review_retirement
+    deleted = app.sync()
+    assert not calls and "P2" in app.read().part(docs.UPDATE)
+    assert deleted["register"] == original["register"][:1]
+    assert not app.check()["ready"] and not app.current["requests"]
+    with pytest.raises(ValueError, match="Review required"):
+        app.accept("john", policy.digest(deleted))
+
+    revised = PLAN.split(". ")[0] + "."
+    app.read().edit(app.google, docs.PLAN, revised)
+    retired = app.sync()
+    assert calls == [revised] and not retired["issues"]
+    assert retired["register"] == deleted["register"] and retired["number"] > deleted["number"]
+    assert not app.current["requests"] and not app.current.get("review")
+
+
+def test_changed_survivor_also_needs_agent_review(custom):
+    called = []
+
+    def changed(plan, previous, rows, *, people):
+        called.append(rows)
+        return propose(plan, previous, rows, people=people)
+
+    custom.agent = changed
+    row = dict(custom.snapshot["register"][0], commitment="Skip inspection")
+    custom.read().edit(custom.google, docs.REGISTER, docs.register([row], custom=True))
+    assert custom.sync()["issues"] and called == [[row]]
+    assert not custom.check()["ready"]

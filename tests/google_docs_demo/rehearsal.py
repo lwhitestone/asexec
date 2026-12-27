@@ -27,7 +27,7 @@ def assert_record_links(page, index, snapshot):
     }
 
 
-def check_pasted_link(g, page, verify):
+def check_pasted_link(g, page, verify, call):
     # A valid receipt URL placed on an action is still a link in an author field.
     cell = page.native_grid["tableRows"][1]["tableCells"][0]
     action = cell["content"][1]
@@ -38,13 +38,22 @@ def check_pasted_link(g, page, verify):
         g.batch(page.doc, revision, [dict(updateTextStyle=change)])
 
     apply(page.rev, {"link": {"url": page.proofs["P1"][0]["Casey"]}})
-    linked = g.read(page.doc)
-    try:
-        refusal = verify("reused-link", "pre", 2)
-        assert not refusal["ready"] and "linked inputs" in str(refusal["reasons"])
-    finally:
-        apply(linked["revisionId"], {})
+    linked = docs.Page(g.read(page.doc))
+    assert linked.inputs() == page.inputs() and linked.author_links() != page.author_links()
+    refusal = verify("reused-link", "pre", 2)
+    assert not refusal["ready"] and refusal["links_changed"]
+    assert refusal["changed_promises"] == ["P1"] and not refusal["document_matches"]
+    assert all(v["ok"] for v in refusal["asexec_checks"].values())
+    call("show-stale", "verify", "--phase", "pre", "--update", code=2)
+    stale = docs.Page(g.read(page.doc))
+    assert "out of date" in stale.part(docs.UPDATE) and not stale.proofs
+    assert stale.inputs() == linked.inputs() and stale.author_links() == linked.author_links()
+    block = stale.native_grid["tableRows"][1]["tableCells"][0]["content"][1]
+    span.update(startIndex=block["startIndex"], endIndex=block["endIndex"] - 1)
+    apply(stale.rev, {})
     assert verify("recovered-link", "pre")["ready"]
+    call("restore", "verify", "--phase", "pre", "--update")
+    assert docs.Page(g.read(page.doc)).proofs == page.proofs
 
 
 def exercise(out):
@@ -110,7 +119,7 @@ def exercise(out):
         assert not decision("false-approval", "pre", 2)["ready"]
         call("resume", "practice", "--pause", *guard, answers=["approve", *pre])
         assert decision("ready", "pre")["ready"] and not (work / "runs").exists()
-        check_pasted_link(g, read("before-run"), decision)
+        check_pasted_link(g, read("before-run"), decision, call)
         call("finish", "practice", "--pause", *guard, answers=post)
         result = decision("first")
         assert result["promises_fulfilled"] and result["outcomes"] == {

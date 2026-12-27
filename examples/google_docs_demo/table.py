@@ -163,6 +163,46 @@ def populated(table):
     ]
 
 
+def add_link(result, field, offset, label, target):
+    """Docs can split one hyperlink into many text runs after a font change."""
+    if result:
+        last = result[-1]
+        if (
+            last["field"] == field
+            and last["offset"] + len(last["label"]) == offset
+            and last["target"] == target
+        ):
+            last["label"] += label
+            return
+    result.append(dict(field=field, offset=offset, label=label, target=target))
+
+
+def author_links(grid):
+    """Author cells include the promise and timing. Name links and result lines are generated."""
+    result = []
+    for row in populated(grid)[1:]:
+        cells = row["tableCells"]
+        pid = value(cells[0]).split()[0]
+        for field, blocks in (
+            ("promise", cells[0]["content"]),
+            ("timing", cells[-1]["content"][:1]),
+        ):
+            offset = 0
+            for block in blocks:
+                for element in block["paragraph"]["elements"]:
+                    run = element["textRun"]
+                    if target := run.get("textStyle", {}).get("link"):
+                        add_link(
+                            result,
+                            f"{pid} {field}",
+                            offset,
+                            run["content"],
+                            target.get("url") or target,
+                        )
+                    offset += len(run["content"])
+    return result
+
+
 def decode(table, ranges, proofs=None):
     """Named ranges keep clause IDs out of the visible cells. Never grant authority here."""
 
@@ -174,21 +214,6 @@ def decode(table, ranges, proofs=None):
         and all(len(row) == len(grid[0]) for row in grid),
         "Restore the promise columns and header row",
     )
-    # Trust the location, never a URL match. One receipt link can be pasted
-    # into both a generated result and an author-controlled action.
-    for i, native_row in enumerate(physical):
-        cells_in_row = native_row["tableCells"]
-        for column, cell in enumerate(cells_in_row):
-            for line, block in enumerate(cell["content"]):
-                if i and (column == 1 or (column == len(cells_in_row) - 1 and line)):
-                    continue
-                require(
-                    not any(
-                        e["textRun"].get("textStyle", {}).get("link")
-                        for e in block["paragraph"]["elements"]
-                    ),
-                    "Review linked inputs in promise table",
-                )
     sources = {}
     for name, group in ranges.items():
         if not name.startswith("risk.sources."):
@@ -229,7 +254,7 @@ def decode(table, ranges, proofs=None):
             cells_in_row = physical[i]["tableCells"]
             signed = {}
             for j, block in enumerate(cells_in_row[1]["content"]):
-                if url := link(block):
+                if (url := link(block)) is not None:
                     signed[actors[j]] = url
             results = {}
             evidence, *lines = evidence.split("\n")
@@ -288,12 +313,12 @@ def decode(table, ranges, proofs=None):
 
 def link(block):
     links = {
-        e["textRun"].get("textStyle", {}).get("link", {}).get("url")
+        (style.get("url", "") if (style := e["textRun"].get("textStyle", {}).get("link")) else None)
         for e in block["paragraph"]["elements"]
         if e["textRun"]["content"].strip("\n")
     }
-    require(len(links) <= 1, "Review partial signature link")
-    return next(iter(links), None)
+    # Treat mixed or non-URL receipt links as damaged display for verify --update.
+    return next(iter(links), None) if len(links) <= 1 else ""
 
 
 def format_requests(tab, start, end, rows, style):

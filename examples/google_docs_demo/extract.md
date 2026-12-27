@@ -36,6 +36,11 @@ own accountable signer or time of delivery. Do not add new requirements for
 background, objectives, implementation details or a hypothetical fallback.
 Limit issues to concise actionable conflicts, unassigned duties and review gaps.
 
+When source_names_only is supplied, copy full names exactly from the plan.
+Never invent names or use a demo roster. Keep a role without a named person
+in the action, leave its signer list empty and flag the missing name.
+A placeholder or a suggested name is not an assigned signer.
+
 When fictional_signers is supplied this is a standalone practice plan. Ignore
 example mappings. Use exact names from that roster. Apply the same owner
 default and explicit signer rule above. A sole designated signer signs both
@@ -95,3 +100,10 @@ explicit evidence requirements. Use "Signed result" when a signed statement
 suffices. Do not expand the literal "Signed result" into a description. Flag uncertain timing and contradictions with the plan for review.
 Never move an obligation later or convert a check to an approval on a table
 edit alone. Keep proposed edits that meet this contract.
+
+On a change review, honor a removed row when the revised plan no longer
+requires that duty. Do not recreate retired requirements from the earlier
+plan or turn optional background into work. Keep surviving IDs stable.
+A deletion in the table alone does not retire a duty in the plan. If the
+intent is ambiguous, flag it for the author. Distinguish producing a
+separate document from doing the underlying work.

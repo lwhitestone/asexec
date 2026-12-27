@@ -177,3 +177,25 @@ def test_nested_tab_cannot_hide_duties(app):
     doc["tabs"][0]["childTabs"] = [{"tabId": "hidden"}]
     with pytest.raises(ValueError, match="tab"):
         docs.Page(doc)
+
+
+def test_review_does_not_invent_a_demo_owner():
+    draft = "Before opening, the CEO must approve the plan. Name to follow."
+    _, job = policy.task(draft)
+    assert job["source_names_only"] and not {"names", "roles", "fictional_signers"} & job.keys()
+    response = survey(draft)
+    response["promises"][0]["actors"] = ["pat"]
+    with pytest.raises(ValueError, match="absent"):
+        policy.review_candidates(draft, response)
+
+
+def test_long_notice_prioritizes_deletions_and_groups_missing_signers():
+    ids = ["P1", "P3", "P4"]
+    missing = [f"{pid} needs an authorized signer." for pid in ids]
+    snapshot = dict(
+        issues=missing + ["Which check applies? " * 30, "Review missing duties P2"],
+        register=[dict(id=pid, actors=[]) for pid in ids],
+    )
+    summary = docs.review_notice(snapshot)
+    assert all(summary.count(pid) == 1 for pid in [*ids, "P2"])
+    assert len(summary) < 190 and len(snapshot["issues"]) == 5

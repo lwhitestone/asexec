@@ -243,6 +243,7 @@ def stage(app, n):
     if n == 5:
         page = app.read()
         plan, _ = page.inputs()
+        require(not page.author_links(), "Review author links before replacing the live setup")
         if plan == app.state["draft"]:
             revised = reviews.checked(
                 app.work, "author scope edit", lambda: policy.clone_edit(plan)
@@ -371,9 +372,36 @@ def register_status(work, s, decision, links):
     )
 
 
+def show_stale(app, page):
+    """Withdraw the displayed receipts without replacing the user's new proposal."""
+    header = reviews.checked(
+        app.work,
+        "stale signatures",
+        lambda: (
+            f"Version {app.snapshot['number']} · Signatures out of date\n"
+            "The document changed. Sync, review the changes and request fresh signatures. "
+            "Launch blocked."
+        ),
+    )
+    fields = {docs.UPDATE: header}
+    if docs.RECORDS in page.regions():
+        fields[docs.RECORDS] = "Earlier decisions and results apply only to the signed version."
+        fields[docs.EVIDENCE] = "Review the updated plan and evidence before signing."
+    edits = [(*page.regions()[k], v) for k, v in fields.items() if page.part(k) != v]
+    updated = page.replace(app.google, edits, proofs={})
+    require(
+        page.inputs() == updated.inputs() and page.author_links() == updated.author_links(),
+        "Author inputs changed. Sync for review.",
+    )
+    return updated
+
+
 @history.operation
 def display(app, n, decision=None, *, checkpoint=True):
     page = app.read()
+    if decision and decision.get("document_matches") is False:
+        require(not page.matches(app.snapshot), "Document changed again. Verify again.")
+        return show_stale(app, page)
     parts, links = reviews.checked(app.work, f"display {n}", lambda: view(app, n, decision, page))
     proofs = (
         reviews.checked(
@@ -384,7 +412,7 @@ def display(app, n, decision=None, *, checkpoint=True):
     )
     if page.standalone:
         s = app.snapshot
-        require(page.inputs() == (s["plan"], s["text"]), "Author edits require sync")
+        require(page.matches(s), "Author edits require sync")
         if page.grid:
             # Names, results and supporting notes already link to their files in the table.
             linked = {url for pair in proofs.values() for group in pair for url in group.values()}
@@ -403,6 +431,7 @@ def display(app, n, decision=None, *, checkpoint=True):
         links,
         insert_register=n == 2 and app.state.get("stage") == 1,
         proofs=proofs,
+        author_links=app.snapshot.get("author_links", []) if n > 1 else [],
     )
     if not checkpoint:
         return actual

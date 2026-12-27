@@ -326,11 +326,15 @@ def task(plan, previous=None, proposed=None, *, people=None):
         job.pop("evidence_choices")
         job.pop("applicability")
         job["plan"] = {f"L{i}": line for i, line in enumerate(plan.splitlines(), 1) if line.strip()}
-        job["names"] = NAMES
-        if people:
-            for key in ("topics", "roles", "names"):
-                del job[key]
-            job["fictional_signers"] = people
+        if not people and all(NAMES[a] in plan for a in ROLES):
+            # A rewritten example may retain the entire original cast and IDs.
+            job["names"] = NAMES
+        else:
+            del job["topics"], job["roles"]
+            if people:
+                job["fictional_signers"] = people
+            else:
+                job["source_names_only"] = True
     else:
         job["stop_coverage"] = STOP_COVERAGE
     return (HERE / ("extract.md" if flexible else "agent.md")).read_text(), job
@@ -408,7 +412,14 @@ def review_candidates(plan, response, people=None):
                 field.strip() and not re.search(r"[|\x00-\x1f]", field) and len(field) < 500,
                 "Review malformed promise",
             )
-        if not row.actors or set(row.actors) - set(people or NAMES):
+        if not people:
+            for actor in row.actors:
+                name = NAMES.get(actor, actor)
+                require(
+                    actor == "external" or name_key(name) in name_key(plan),
+                    f"Review {row.id}. Proposed signer is absent from the source.",
+                )
+        if not row.actors or (people and set(row.actors) - set(people)):
             issues.append(f"{row.id} needs an authorized signer.")
     # Only explicit clause labels imply a coverage checklist. "Room C1" is data.
     labels = set(re.findall(r"(?m)^[ \t•*-]*(C\d+)\b", plan))
@@ -419,8 +430,7 @@ def review_candidates(plan, response, people=None):
     if people:
         return issues
     issues.append(
-        "Changed plan or uncertain scope. Review controls and external consent. "
-        "A trusted setup and evidence rules are required before signing."
+        "Review only. No signing authority or evidence rules are configured for this plan."
     )
     return issues
 
@@ -581,7 +591,7 @@ def practice_issues(plan, rows, proposal, people, previous):
             issues.append(f"Review {pid} against the proposed duty")
         if not set(expected.get(pid, row)["actors"]) <= set(row["actors"]):
             issues.append(f"Restore required signers for {pid}")
-    return issues
+    return list(dict.fromkeys(issues))
 
 
 def change_task(plan, approved, current, changed):

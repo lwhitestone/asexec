@@ -244,5 +244,9 @@ def test_receipt_link_reused_on_an_input_requires_review(column):
     for index in (1, column):
         text = cells[index]["content"][0]["paragraph"]["elements"][0]["textRun"]
         text["textStyle"] = {"link": {"url": "https://example.org/receipt"}}
-    with pytest.raises(ValueError, match="linked inputs"):
-        table.decode(grid, {}, {})
+    proofs = {}
+    assert table.decode(grid, {}, proofs)[0]["commitment"] == "Inspect"
+    assert proofs["P1"][0]["Jo"] == "https://example.org/receipt"
+    (author,) = table.author_links(grid)
+    assert author["field"] == ("P1 promise" if column == 0 else "P1 timing")
+    assert author["target"] == proofs["P1"][0]["Jo"]

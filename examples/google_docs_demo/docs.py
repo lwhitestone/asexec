@@ -26,6 +26,23 @@ PRACTICE = (
 )
 
 
+def review_notice(s):
+    """Keep long checklists in the agent history. Surface missing duties in the Doc."""
+    if not s["issues"]:
+        return "Check each promise, signer and timing before accepting the register."
+    notes = list(dict.fromkeys(s["issues"]))
+    missing = [row["id"] for row in s["register"] if not row["actors"]]
+    labels = {f"{pid} needs an authorized signer." for pid in missing}
+    notes = [v for v in notes if v not in labels]
+    details = [*notes, *s.get("suggestions", [])]
+    if len(" ".join(details)) > 420:
+        details = [v.rstrip(".") + "." for v in notes if v.startswith("Review missing duties ")]
+        details.append("Ask your agent for the open questions before accepting.")
+    if missing:
+        details.insert(0, "Choose signers for " + ", ".join(missing) + ".")
+    return "Review required. " + " ".join(details)
+
+
 def badge(s):
     return f"Approval version {s['version']}   /   SHA-256 prefix {s['content'][:16]}"
 
@@ -145,10 +162,6 @@ class Page:
             self.native_grid = blocks[i]["table"]
             rows = table.decode(self.native_grid, tab["namedRanges"], self.proofs)
             self.table_rows = rows
-            require(
-                not any(x < a and y > start for x, y, _ in self.links),
-                "Review links in the register instructions",
-            )
             text = register(rows, custom=True)
             delta = len(text) - (b - start)
             shift = units(self.text[start:b]) - units(text)
@@ -175,7 +188,7 @@ class Page:
             start = len(self.text)
             self.text += run["content"]
             if link := run.get("textStyle", {}).get("link"):
-                self.links.append((start, len(self.text), link.get("url")))
+                self.links.append((start, len(self.text), link.get("url") or link))
 
     def index(self, offset):
         return (
@@ -252,7 +265,6 @@ class Page:
 
     def unmarked_plan(self, *, rebuild=False):
         """Read the original body without writing workflow fields during review."""
-        require(not self.links, "Review linked inputs before adding workflow sections")
         start = 0
         if rebuild:
             require(
@@ -268,6 +280,54 @@ class Page:
         require(self.text[start:].strip(), "Review empty plan")
         return self.text[start:]
 
+    def author_links(self, *, unmarked=False):
+        """Bind destinations and positions without opening links or signing generated receipts."""
+        if unmarked:
+            start = self.anchors[PLAN][1] + 1 if PLAN in self.anchors else 0
+            regions = {PLAN: (start, len(self.text))}
+        else:
+            regions = self.regions()
+        result = []
+        for field in (PLAN, REGISTER):
+            if field not in regions:
+                continue
+            if field == REGISTER and self.grid:
+                result.extend(table.author_links(self.native_grid))
+                continue
+            start, end = regions[field]
+            for a, b, target in self.links:
+                left, right = max(start, a), min(end, b)
+                if left < right:
+                    table.add_link(result, field, left - start, self.text[left:right], target)
+        return result
+
+    def compare(self, snapshot):
+        """Compare only author inputs to a snapshot. Native verification authenticates it."""
+        require(
+            self.doc == snapshot["doc"] and self.tab == snapshot["tab"], "Wrong document or tab"
+        )
+        plan, text = self.inputs()
+        links = self.author_links()
+        previous = snapshot.get("author_links", [])
+        changed = changed_promises(snapshot["text"], text)
+        if links != previous:
+            for item in previous + links:
+                if item in previous and item in links:
+                    continue
+                pid = item["field"].split()[0]
+                if re.fullmatch(r"P\d+", pid) and pid not in changed:
+                    changed.append(pid)
+        return dict(
+            document_matches=plan == snapshot["plan"]
+            and text == snapshot["text"]
+            and links == previous,
+            changed_promises=changed,
+            links_changed=links != previous,
+        )
+
+    def matches(self, snapshot):
+        return self.compare(snapshot)["document_matches"]
+
     def part(self, key):
         if key == RECORDS and self.standalone:
             return self.part(UPDATE)
@@ -277,14 +337,6 @@ class Page:
         return self.text[start:end]
 
     def inputs(self):
-        # Links are presentation only in generated regions. A hidden author URL
-        # could change the target or evidence without changing the visible text.
-        for key, (start, end) in self.regions().items():
-            if key in (PLAN, REGISTER):
-                require(
-                    not any(a < end and b > start for a, b, _ in self.links),
-                    "Review linked inputs. Use explicit, plain text in the plan and register.",
-                )
         return self.part(PLAN), self.part(REGISTER) if REGISTER in self.regions() else ""
 
     def show_proposal(self, google, s, *, unmarked=False, clone=False, reextract=False):
@@ -310,11 +362,7 @@ class Page:
             ),
         }
         if unmarked or self.standalone:
-            next_step = (
-                "Next, check each promise and signer. Type accept in the terminal to confirm."
-            )
-            if s["issues"]:
-                next_step = "Review required. " + " ".join(dict.fromkeys(s["issues"]))
+            mode = "Fictional exercise only." if s.get("practice") else "Review only."
             stale = []
             if s.get("prior_number"):
                 change = ", ".join(s["changed_promises"]) or "Plan or setup"
@@ -326,8 +374,7 @@ class Page:
                 [
                     f"Version {s['number']} · Proposed · No signatures requested",
                     *stale,
-                    next_step + " Fictional exercise only.",
-                    *s.get("suggestions", []),
+                    review_notice(s) + " " + mode,
                 ]
             )
         if unmarked:
@@ -339,7 +386,7 @@ class Page:
             actual = self.replace(
                 google, changes, headings=[REGISTER], wrap=True, grid_text=s["text"]
             )
-            require(actual.inputs() == (s["plan"], s["text"]), "Unexpected proposal readback")
+            require(actual.matches(s), "Unexpected proposal readback")
             return
         if reextract:
             fields[REGISTER] = s["text"]
@@ -358,6 +405,7 @@ class Page:
                 },
                 {},
                 insert_register=True,
+                author_links=s.get("author_links", []),
             )
             return
         if prior:
@@ -649,21 +697,24 @@ class Page:
         return actual
 
     def update_status(self, google, header, links=None, proofs=None):
-        if header == self.part(UPDATE) and not links and not self.links and proofs == self.proofs:
-            return self
         start, end = self.regions()[UPDATE]
+        has_links = any(a < end and b > start for a, b, _ in self.links)
+        if header == self.part(UPDATE) and not links and not has_links and proofs == self.proofs:
+            return self
         return self.replace(google, [(start, end, header)], links=links, proofs=proofs)
 
     def edit(self, google, key, new):
         require(key in (PLAN, REGISTER, OBS), "Edit an author region")
         return self.replace(google, [(*self.regions()[key], new)])
 
-    def render(self, google, parts, links, *, insert_register=False, proofs=None):
+    def render(self, google, parts, links, *, insert_register=False, proofs=None, author_links=()):
         if not self.text:
             require(REGISTER not in parts, "Missing document. Restore and review author inputs.")
             changes = [(0, 0, "\n".join([s for k, v in parts.items() for s in (k, v)] + [NOTES]))]
         else:
-            self.inputs()  # A link-only edit can arrive between verification and rendering.
+            require(
+                self.author_links() == list(author_links), "Author links changed. Sync for review."
+            )
             regions = self.regions()
             # Insert the register with the generated evidence paragraph. Two separate
             # inserts would share an offset if the author had cleared that paragraph.
@@ -703,7 +754,9 @@ class Page:
             if insert_register and REGISTER not in self.regions()
             else None,
         )
-        actual.inputs()
+        require(
+            actual.author_links() == list(author_links), "Author links changed during rendering"
+        )
         require({k: actual.part(k) for k in actual.regions()} == parts, "Unexpected regions")
         return actual
 
