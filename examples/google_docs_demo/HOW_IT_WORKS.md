@@ -40,9 +40,9 @@ In **Fulfillment**, below the timing. Tell the agent what happened or
 type `Fulfilled` and put the evidence on the next line. Report failures
 honestly. Ask **“Check the results due now. If complete, request signatures.”**
 
-The app checks the live cells. A missing outcome, blank required evidence
-or bare URL in place of evidence blocks the request. The agent never opens
-pasted links. Signers review the saved report and judge the evidence.
+The app checks the live cells. A missing outcome blocks the request.
+If evidence is due, a blank, a bare URL or a placeholder like “TBD” also
+blocks it. The agent never opens pasted links. Signers judge the evidence.
 
 Click a name under **Promise signatures** for “I agree” or under
 **Fulfillment signatures** for “Here’s what happened.” Requesting never signs.

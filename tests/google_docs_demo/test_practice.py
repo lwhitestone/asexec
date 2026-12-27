@@ -154,6 +154,55 @@ def test_generic_round_trip_and_reapproval(custom, monkeypatch):
     assert not app.check("post")["ready"]
 
 
+def test_resume_after_interrupted_history_of_a_revision(custom, monkeypatch):
+    app = custom
+    app.accept("john", policy.digest(app.snapshot))
+    app.request(app.snapshot["version"])
+    text = app.snapshot["text"].replace("Inspect pump", "Inspect pump twice")
+    app.read().edit(app.google, docs.REGISTER, text)
+    note = history.note
+
+    def interrupt(kind, **kwargs):
+        if kwargs.get("detail", {}).get("event") == "proposed":
+            raise KeyboardInterrupt
+        note(kind, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(history, "note", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            app.sync()
+    fresh = type(app)(app.work, app.google, app.agent)
+    assert fresh.sync()["number"] == 2 and not fresh.current["requests"]
+    page = fresh.read()
+    assert page.part(docs.REGISTER) == text
+    assert page.part(docs.UPDATE).count("v2 · Edited P1.") == 1
+
+
+def test_recovered_execution_appears_once_at_the_actual_finish_time(custom, monkeypatch):
+    approve(custom)
+    log = custom.log
+
+    def interrupt(event, **kwargs):
+        if event == "fixture finished":
+            raise KeyboardInterrupt
+        log(event, **kwargs)
+
+    monkeypatch.setattr(custom, "log", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        custom.launch()
+    fresh = type(custom)(custom.work, custom.google, custom.agent)
+    answers = iter(["fulfilled", "Pump count was seven", "fulfill"])
+    monkeypatch.setattr("builtins.input", lambda _: next(answers))
+    operate(fresh, paused(fresh))
+    report = records.load_json(
+        fresh.work / "files" / records.prefix(fresh.snapshot) / "results.json"
+    )
+    end = report["observed"]["finish"]["end"]
+    timeline = fresh.read().part(docs.UPDATE)
+    assert timeline.count("Ran the local test") == 1 and f"{end[11:16]}    Ran" in timeline
+    assert sum(e["event"] == "launch intent" for e in fresh.state["events"]) == 1
+
+
 @pytest.mark.parametrize(
     "attack",
     ["display", "name", "duplicate", "missing", "downgrade", "source", "outside", "evidence"],
@@ -316,12 +365,12 @@ def test_add_new_joint_review_after_approval(custom):
     assert all("P3" in r["promises"] for r in req.values())
     for actor in req:
         app.respond(actor, req[actor])
-    app.report("john", phase="before", evidence={"P1": "Inspection"})
+    app.report("john", phase="before", evidence={"P1": "Pressure stable at 30 psi"})
     for actor in req:
         app.fulfill(actor, phase="before")
     app.publish()
     app.launch()
-    app.report("john", evidence={"P2": "Log", "P3": "Audit signed"})
+    app.report("john", evidence={"P2": "Seven cycles logged", "P3": "All seven matched the tally"})
     app.fulfill("signer1")
     manifest = app.publish()
     partial = app.check("post")
@@ -706,13 +755,21 @@ def test_check_request_sign_and_change_evidence_separately(custom, monkeypatch):
         "Fulfilled\nftp://example.org/log",
         "Fulfilled\nPending!",
         "Fulfilled\n[TBD]",
+        "Fulfilled\nNo evidence provided",
+        "Fulfilled\nNo supporting evidence was provided.",
+        "Fulfilled\nMissing evidence",
+        "Fulfilled\n@file",
+        "Fulfilled\nLog",
+        "Fulfilled\nNot provided",
+        "Fulfilled\n[missing]\nT.B.D.",
+        "Fulfilled\nReported · fulfilled",
         "Fulfilled\n…\u200b",
     ):
         cells["P1"] = dict(text=text, links=[])
         failure = practice.fulfillments(app, "before", "attempt")
         assert not failure["can_request"] and set(failure["missing"]) == {"P1"}
         assert not failure["requested"] and not (root / "preflight.json").exists()
-    cells["P1"] = dict(text="Fulfilled\nFlow 12 L/min", links=["source"])
+    cells["P1"] = dict(text="Fulfilled\nNo leaks observed", links=["source"])
     check = practice.fulfillments(app, "before")
     assert check["can_request"] and not check["requested"]
     assert check["signers"] == {"Ari": ["P1"], "Jo": ["P1"]}
@@ -720,7 +777,7 @@ def test_check_request_sign_and_change_evidence_separately(custom, monkeypatch):
     with pytest.raises(ValueError, match="Fulfillment changed"):
         practice.fulfillments(app, "before", check["review"])
     assert not (root / "preflight.json").exists()
-    cells["P1"]["text"] = "Fulfilled\nFlow 12 L/min"
+    cells["P1"]["text"] = "Fulfilled\nNo leaks observed"
     requested = practice.fulfillments(app, "before", check["review"])
     assert requested["requested"] and not app.check()["ready"]
     assert not list(root.glob("*-before.json"))

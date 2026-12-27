@@ -149,18 +149,28 @@ def read_result(text):
 
 
 def has_evidence(text):
-    # A reference alone does not supply the contents of the referenced file.
+    """Reject empty references and commonplace placeholders. Signers assess the facts."""
     body = re.sub(r"\b(?:[a-z][\w+.-]*://|www\.)\S+", "", text, flags=re.I)
-    words = " ".join(re.findall(r"[^\W_]+", body.casefold()))
-    return bool(words) and words not in {
-        "pending",
-        "tbd",
-        "n a",
-        "done",
-        "passed",
-        "pass",
-        "fulfilled",
-    }
+    for line in body.casefold().splitlines():
+        words = " ".join(re.findall(r"[^\W_]+", line))
+        # Labels like "Evidence: [missing]" are not observations.
+        words = re.sub(
+            r"\b(?:(?:supporting )?evidence|report|attachment|link|log|file|doc)"
+            r"(?: (?:is|was|has been))?\b",
+            "",
+            words,
+        )
+        status = " ".join(words.split()).removeprefix("reported ")
+        if not status or status in OUTCOMES:
+            continue
+        if not re.fullmatch(
+            r"pending|tbd|t b d|to be determined|n a|na|missing|unknown|unavailable|"
+            r"done|passed|pass|failed|(?:no|not|none)(?: yet)?"
+            r"(?: provided| supplied| available| applicable| collected| attached)?",
+            status,
+        ):
+            return True
+    return False
 
 
 def inspect_results(s, phase, notes):

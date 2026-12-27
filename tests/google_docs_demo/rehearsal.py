@@ -64,8 +64,17 @@ def check_fulfillment_request(g, page, call, verify, guard):
     page = page.add_results(g, {"P1": "Fulfilled"})
     missing = json.loads(call("missing-log", *args, code=2))
     assert "evidence" in missing["missing"]["P1"] and not missing["can_request"]
+    page = page.add_results(g, {"P1": "No evidence provided."}, append=True)
+    absent = json.loads(call("absent-log", *args, code=2))
+    assert not absent["requested"] and absent["missing"] == missing["missing"]
+    line = page.native_grid["tableRows"][1]["tableCells"][2]["content"][-1]
+    span = dict(tabId=page.tab, startIndex=line["startIndex"], endIndex=line["endIndex"] - 1)
     log = "Two clear tide checks logged before departure at 09:10 and 09:20."
-    page.add_results(g, {"P1": log}, append=True)
+    change = dict(location=dict(tabId=page.tab, index=line["startIndex"]), text=log)
+    g.batch(
+        page.doc, page.rev, [dict(deleteContentRange=dict(range=span)), dict(insertText=change)]
+    )
+    assert docs.Page(g.read(page.doc)).result_notes["P1"]["text"] == "Fulfilled\n" + log
     ready = json.loads(call("complete-check", *args))
     assert ready["can_request"] and not ready["requested"]
     assert ready["signers"] == {"Casey": ["P1"]}

@@ -68,7 +68,8 @@ until submission. Never carry a draft into a new version or execution.
 Freeze one report per stage. Each signer signs each assigned result separately.
 A signed statement can stand alone unless the promise calls for evidence.
 Require an explicit outcome. Where evidence is due, reject a blank, a bare
-URL or a placeholder such as “pending”. Have the signer judge sufficiency.
+URL, a repeated status or a common placeholder such as “pending” or
+“no evidence provided”. Have the signer judge sufficiency.
 Never let a Doc entry alone request a signature, sign or launch anything.
 A note cannot prove its own truth. Keep exact triggers and dates in the promise.
 Practice checks only the pre-run and post-run stages. Flag mandatory time
@@ -142,7 +143,8 @@ milestones directly below **Promise register**. Show the newest event first.
 Use one short line per action. Group consecutive identical checks and batches
 of signatures. Show who is waiting, which changes need review and what the
 last check established. Keep past versions visible. A later edit needs a
-new check. Rebuild from the private journal and verified records on refresh.
+new check. Rebuild from saved changes and the private journal on refresh.
+For a recovered run, use the recorded finish time. Show the run only once.
 Never use this editable summary as authorization or a source of signatures.
 Keep raw answers, credentials, work paths and detailed errors out of it.
 

@@ -67,6 +67,7 @@ def proposal(previous, current):
 def milestones(app):
     """Project the private journal. Do not copy raw answers, errors or document text."""
     versions = {v["snapshot"]["run"]: v["snapshot"] for v in app.state["versions"]}
+    committed = {e["at"] for e in app.state["events"]}
     signed, launched, entries = set(), set(), []
     previous = None
     for event in history.events(app.work):
@@ -77,8 +78,21 @@ def milestones(app):
         at, kind = event["at"], event["event"]
         detail = event.get("detail", {})
         action = detail.get("event")
+        if action and detail["at"] not in committed:
+            continue  # Interrupted before session.json was saved.
         op = event.get("operation") if kind == "finish" else None
         result = event.get("result") or {}
+        # A resumed report can be the first observation of an interrupted launch.
+        if previous is s and op in ("launch", "report") and run not in launched:
+            actual = result.get("observed", result)
+            if end := actual.get("finish"):
+                launched.add(run)
+                summary = (
+                    "Practice run stopped."
+                    if end["stop"]
+                    else f"Ran the local test. Sum {actual['output']}, {end['incident']}."
+                )
+                entries.append((end["end"], run, summary, 1))
         if action == "proposed":
             change = proposal(previous, s) + "."
             if s is app.snapshot and s["issues"]:
@@ -119,14 +133,6 @@ def milestones(app):
                 continue
         elif op == "report" and result.get("outcomes"):
             message = "Recorded " + count(len(result["outcomes"]), "result") + " for signing."
-        elif op == "launch" and run not in launched and result.get("finish"):
-            launched.add(run)
-            end = result["finish"]
-            message = (
-                "Practice run stopped."
-                if end["stop"]
-                else f"Ran the local test. Sum {result['output']}, {end['incident']}."
-            )
         elif action == "refused":
             message = "Launch refused."
         else:

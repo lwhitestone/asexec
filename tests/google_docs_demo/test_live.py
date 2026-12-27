@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from examples.google_docs_demo import docs, policy, practice, records, storage
-from examples.google_docs_demo.acceptance import replay
+from examples.google_docs_demo import docs, policy, practice, records, storage, table
+from examples.google_docs_demo.acceptance import display, replay
 from examples.google_docs_demo.google import Google
 from examples.google_docs_demo.workflow import Workflow
 
@@ -236,9 +236,16 @@ def test_explicit_signer_for_another_persons_check():
         app.accept("john", policy.digest(s))
         requests = app.request(s["version"])
         assert set(requests) == {"signer2"}
+        # A space left by the author must survive adding and removing the signed marker.
+        page = app.read()
+        signer = page.native_grid["tableRows"][1]["tableCells"][1]["content"][0]
+        at = dict(tabId=page.tab, index=signer["endIndex"] - 1)
+        g.batch(page.doc, page.rev, [dict(insertText=dict(location=at, text=" "))])
         app.respond("signer2", requests["signer2"])
         app.publish()
-        app.read().add_results(g, {duty["id"]: "Fulfilled\nMia checked the lamp."})
+        signed = display(app, 6, app.check(), checkpoint=False)
+        assert table.value(signed.native_grid["tableRows"][1]["tableCells"][1]) == "Ravi ✓ "
+        signed.add_results(g, {duty["id"]: "Fulfilled\nMia checked the lamp."})
         result = practice.fulfillments(app, "before")
         assert result["can_request"] and result["signers"] == {"Ravi": [duty["id"]]}
         assert practice.fulfillments(app, "before", result["review"])["requested"]
@@ -246,6 +253,11 @@ def test_explicit_signer_for_another_persons_check():
         app.fulfill("signer2", phase="before", reviewed=packet["review"])
         app.publish()
         assert app.check()["ready"]
+        app.read().edit(g, docs.PLAN, draft + "\nCheck the second lamp too.")
+        stale = display(app, 6, app.check(), checkpoint=False)
+        assert not stale.proofs and not stale.matches(s)
+        assert table.value(stale.native_grid["tableRows"][1]["tableCells"][1]) == "Ravi "
+        records.save(work / "signer-refresh.json", dict(signed=signed.raw, stale=stale.raw))
 
 
 def test_retire_a_middle_paragraph_and_preserve_the_surviving_row():

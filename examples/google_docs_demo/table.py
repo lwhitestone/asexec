@@ -191,6 +191,13 @@ def value(cell):
     ).removesuffix("\n")
 
 
+def signer(text, split):
+    name = text.strip()
+    if split and name.endswith(" ✓"):
+        return name[:-2].rstrip(), True
+    return name, False
+
+
 def populated(table):
     """Clearing every cell in Docs leaves a blank native row. Keep the physical indexes aligned."""
     return [
@@ -328,12 +335,9 @@ def decode(table, ranges, proofs=None, notes=None):
             clauses = match[1].split()
             timing = match[2]
         require(clauses, f"Add a source after {pid}, for example {pid} L1 Before launch")
-        actors = [name.strip() for name in names.split("\n")]
+        actors = [signer(name, split)[0] for name in names.split("\n")]
         if proofs is not None:
             require(pid not in proofs, "Duplicate promise ID")
-        if split:
-            actors = [name.removesuffix(" ✓") for name in actors]
-        if proofs is not None:
             results = {}
             if split:
                 for block in physical[i]["tableCells"][3]["content"]:
@@ -434,8 +438,8 @@ def display_matches(grid, rows, proofs):
         _, names, _, results = row["tableCells"]
         signed, outcomes = proofs.get(item["id"], ({}, {}))
         for line in names["content"]:
-            text = value({"content": [line]}).strip()
-            if text.endswith(" ✓") != bool(signed.get(text.removesuffix(" ✓"))):
+            name, marked = signer(value({"content": [line]}), True)
+            if marked != bool(signed.get(name)):
                 return False
         actual = [(value({"content": [block]}), link(block)) for block in results["content"]]
         if actual != list(result_signatures(item, outcomes).items()):
@@ -562,14 +566,16 @@ def record_links(tab, grid, delta, proofs, rows):
                 set_link(start, start + len(after.encode("utf-16-le")) // 2, None)
         for block in reversed(names["content"]):
             text = value({"content": [block]})
-            name = text.strip().removesuffix(" ✓") if split else text.strip()
+            name, marked = signer(text, split)
             url = signed.get(name)
             end = block["endIndex"] - 1
-            if split and text.endswith(" ✓") != bool(url):
+            if split and marked != bool(url):
+                pos = block["startIndex"] + len(text.rstrip().encode("utf-16-le")) // 2
                 if url:
-                    end = insert(end, " ✓")
+                    insert(pos, " ✓")
+                    end += 2
                 else:
-                    batch.append(dict(deleteContentRange=dict(range=span(end - 2, end))))
+                    batch.append(dict(deleteContentRange=dict(range=span(pos - 2, pos))))
                     end -= 2
             if url != link(block) or end != block["endIndex"] - 1:
                 set_link(block["startIndex"], end, url)

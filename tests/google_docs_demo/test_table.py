@@ -304,9 +304,10 @@ def test_preface_edit_moves_citation_but_replacing_its_target_is_a_separate_edit
     assert docs.compare_inputs(old, old["plan"], "", [dict(link, offset=1)])["links_changed"]
 
 
-def test_four_columns_keep_human_review_and_distinguish_both_signatures():
+@pytest.mark.parametrize("name", ["Jo ✓", " Jo  ✓ "])
+def test_four_columns_keep_human_review_and_distinguish_both_signatures(name):
     grid = native(
-        [table.SIGNATURES, ["P2 L1\nInspect", "Jo ✓", "Before experiment starts", "Jo · blocked"]]
+        [table.SIGNATURES, ["P2 L1\nInspect", name, "Before experiment starts", "Jo · blocked"]]
     )
     cells = grid["tableRows"][1]["tableCells"]
     for i, url in [(1, "promise"), (3, "result")]:

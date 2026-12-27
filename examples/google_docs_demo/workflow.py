@@ -114,8 +114,9 @@ class Workflow:
 
     def log(self, event, **info):
         self.state.setdefault("events", []).append(dict(event=event, at=fixture.now(), **info))
-        save(self.file, self.state)
+        # A saved proposal must always have its journal entry on resume.
         history.note("milestone", detail=self.state["events"][-1])
+        save(self.file, self.state)
 
     @property
     def current(self):
