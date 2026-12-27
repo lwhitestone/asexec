@@ -49,7 +49,7 @@ def sign(app, actor, phase, promise=None):
     if practice:
         task = {"pre": "promises", "before": "before launch", "post": "after run"}[phase]
         print(f"{packet['name']} · {app.snapshot['version']} · {task}")
-        print("Actual fixture", packet["runtime"]["fixture"], packet["runtime"]["input"])
+        print("Practice experiment", packet["runtime"]["fixture"], packet["runtime"]["input"])
     else:
         print(f"{packet['name']} / {packet['role']} / {phase}")
         print(docs.badge(app.snapshot))
@@ -174,7 +174,7 @@ def verify(app, phase, update, *, run=None):
         if phase == "post" and not result["document_matches"]:
             print("Document changed. Results cover only the recorded run.")
         if phase == "pre":
-            print("Local fixture ready:", result["ready"])
+            print("Ready to run the practice experiment:", result["ready"])
         else:
             print("Records accounted for:", result["records_accounted_for"])
             print("Promises fulfilled:", result["promises_fulfilled"])

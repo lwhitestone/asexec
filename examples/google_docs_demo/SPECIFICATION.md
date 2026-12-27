@@ -35,7 +35,7 @@ honor a negative decision. Only a fixed local sum can run.
 | --- | --- |
 | Draft | Create a private Doc or explicitly select an unmarked draft. Save the original. |
 | Review | Propose a register. Author acceptance fixes the list for review and grants no signatures. |
-| Request | Save a stable local request per signer for this version and execution. Show pending names in the register. Send no messages. |
+| Request | Check the accepted version, duty, source, authorized signers, timing and evidence rule. Save one local request per signer and show pending names. Send no messages. |
 | Commit | Each signer approves or declines one promise or a list. Create one signature per promise. A refusal blocks launch. |
 | Check | Record due results, gather signatures and verify. On edits, reconcile the plan and promises and repeat review. |
 | Launch | Reread the Doc and actual configuration. Refuse unless pre-run readiness is true. Save launch intent and run the fixture once. |
@@ -46,12 +46,13 @@ honor a negative decision. Only a fixed local sum can run.
 - **Promise** contains a stable ID, action, conditions and any explicitly required
   supporting record. Use a separate row for a later report. Keep immediate duties
   such as stopping on a trigger in force even when reporting is due later.
-- **Who signs** lists one person per line. A linked name opens their verified
+- **Promise signatures** lists one person per line. A checked name opens their verified
   commitment. Each signer uses one key. Each promise gets a separate
   preregistration per signer binding the decision to the plan and register.
-- **Fulfillment** shows the rule below. A result link opens the signer's
-  postregistration. If supporting notes exist, link the verified stage report
-  beneath the result. Look up the promise ID in that report.
+- **Fulfillment** shows the timing, reported outcome and evidence. Check
+  every due entry and link the saved report before collecting signatures.
+- **Fulfillment signatures** shows pending names and links each signed
+  outcome to that person's postregistration. An approval needs no second signature.
 
 | Practice rule | Completion |
 | --- | --- |
@@ -65,8 +66,10 @@ stays unverified until everyone signs. Save each complete draft answer
 privately with its version and promise ID. Drafts can be corrected or cleared
 until submission. Never carry a draft into a new version or execution.
 Freeze one report per stage. Each signer signs each assigned result separately.
-A signed statement can stand alone unless the
-promise calls for evidence. Require a nonempty note for required evidence.
+A signed statement can stand alone unless the promise calls for evidence.
+Require an explicit outcome. Where evidence is due, reject a blank, a bare
+URL or a placeholder such as “pending”. Have the signer judge sufficiency.
+Never let a Doc entry alone request a signature, sign or launch anything.
 A note cannot prove its own truth. Keep exact triggers and dates in the promise.
 Practice checks only the pre-run and post-run stages. Flag mandatory time
 limits and intermediate approval gates for review. A historical date or
@@ -116,7 +119,10 @@ for independently ordered signatures needs a different workflow.
   cannot withdraw a signed decision.
   Treat text beneath the timing as an unsigned proposal. Preserve it and
   its links on refresh. Copy it into a draft only on explicit instruction.
-  Later edits to that note cannot change a signed result.
+  Bind reviewed notes and their link targets to the frozen report. Recheck
+  the current cells at request, signature and verification. An edit or deletion
+  makes that result stale. Retain the original signed files and the
+  unchanged promise signatures. Block launch on stale prerequisite results.
   Verify and refresh to restore a link. Clearing the whole fulfillment cell
   removes its timing rule and blocks current verification until repaired.
   Removing or changing a signed file invalidates the record set.

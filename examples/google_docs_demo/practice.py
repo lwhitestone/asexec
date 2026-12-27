@@ -134,7 +134,7 @@ def fulfillments(app, phase, accept=None):
     if not reasons:
         app._matches(s, page=page, public_only=True)
         if phase == "before":
-            require(not observed(app.work, s), "The fixture already started")
+            require(not observed(app.work, s), "The practice experiment already started")
         else:
             completed(app.work, s)
         if path.exists() and records.changed_notes(records.load_json(path), notes):
@@ -237,7 +237,7 @@ def one_result(app, base, pid):
     s = app.snapshot
     require(app.current["requests"], "Request and sign the promises first")
     if pid in records.due(s, "before"):
-        require(not observed(app.work, s), "The fixture already started")
+        require(not observed(app.work, s), "The practice experiment already started")
         records.confirm_commitments(app.work / "files", s)
         path = base / "preflight.json"
     else:
@@ -255,7 +255,7 @@ def guide(app, args, sign, verify):
     print(docs.PRACTICE)
     s = app.sync()
     print(docs.badge(s), s["plan"], s["text"], sep="\n")
-    print("Actual fixture", s["demo_runtime"]["fixture"], s["demo_runtime"]["input"])
+    print("Practice experiment", s["demo_runtime"]["fixture"], s["demo_runtime"]["input"])
     require(not s["issues"], "\n".join(s["issues"]))
     if getattr(args, "pause", False):
         print("Review token", digest(s), flush=True)
@@ -299,7 +299,7 @@ def guide(app, args, sign, verify):
             collect(app, "before", sign)
         verify(app, "pre", True)
         require(
-            history.answer("Type run to start the local sum fixture: ").strip() == "run",
+            history.answer("Type run to start the practice experiment: ").strip() == "run",
             "Paused before launch",
         )
         app.launch()

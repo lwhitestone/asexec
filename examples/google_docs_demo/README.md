@@ -1,7 +1,7 @@
 # Risk Plan Signing
 
 Turn an editable Google Doc into proposed responsibilities, collect local AsExec
-signatures and check the exact setup before and after a harmless fixture run.
+signatures and check the setup before and after a local practice experiment.
 
 ## Quickstart
 
@@ -87,14 +87,27 @@ result. Draft final outcomes only after the run. Use the ID from the table.
 uv run python -m examples.google_docs_demo practice --work "$work" --promise P1 --accept "$token"
 ```
 
-Supply an outcome and any required evidence. A signer may type a note below
-the timing in **Fulfillment**. Enter `@doc` at the evidence prompt to
-copy the displayed text and links. Only the frozen report gets signed.
-The tool never visits a pasted link. Repeat to correct that draft or
-answer `clear` to remove it. Resume ordinary `practice` to submit the stage.
-It remembers completed entries, asks for the rest and freezes the report for
-signatures. An unsigned draft cannot satisfy a promise. Once the report is
-frozen, preserve it and review corrections separately.
+Supply an outcome and any required evidence. At the evidence prompt use
+`@doc` for a note below the timing or `@file` to copy a small synthetic
+UTF-8 text file from `$work/evidence/P1.txt` (use the row ID, up to 64 KiB).
+Pasted links are references. The tool never opens them. Repeat to correct a
+draft or enter `clear` to remove it. Resume `practice` to collect remaining
+entries, put them in the Doc and check the readback before signing.
+
+**Check and request separately.** In **Fulfillment**, keep the timing.
+Add `Fulfilled`, `Violated`, `Blocked` or `Not verified` on a new line.
+Add the required evidence beneath it. Check all duties due now. Use
+`post` instead of `before` for results due after the experiment.
+
+```sh
+uv run python -m examples.google_docs_demo fulfillments --work "$work" --phase before
+# After reviewing the entries, set result_token to the returned review value.
+uv run python -m examples.google_docs_demo fulfillments --work "$work" --phase before --accept "$result_token"
+```
+
+The first command lists gaps. The second freezes the report, links it in the
+Doc and requests signatures locally. Neither signs anything. A complete
+report can describe a failed check. Review it before signing.
 
 **One person at a time.** Requests stay in the local work directory.
 The register lists pending signers. There are no emails or Google alerts.
@@ -144,9 +157,9 @@ line in the second column. In **Fulfillment**, choose **Fulfilled when everyone 
 approval alone, **Before experiment starts** for a prerequisite, or
 **After experiment completes** for a later result.
 
-After verification, a linked name opens that person’s signed promise. The
-result link in Fulfillment opens their signed outcome. If you supplied an
-evidence note, open the evidence link below it and find the promise ID
+After verification, a checked name opens that person’s signed promise. The
+last column links to their signed outcome. If you supplied evidence,
+open the link in **Fulfillment** and find the promise ID
 in the shared report for that stage. A name or count typed
 in the Doc never creates a signature. Ask the agent to verify signatures
 and refresh the register for a current check. Each decision and result has
@@ -156,9 +169,9 @@ For a new duty, update the plan and insert a row with a new ID. Give the source 
 using L1 for the first plan line, L2 for the second, or a clause such as C4.
 For example, add this row to the sample.
 
-| Promise | Who signs | Fulfillment |
-| --- | --- | --- |
-| P3 L1<br>Review the archived counts after landing. | Casey<br>Morgan | After experiment completes |
+| Promise | Promise signatures | Fulfillment | Fulfillment signatures |
+| --- | --- | --- | --- |
+| P3 L1<br>Review the archived counts after landing. | Casey<br>Morgan | After experiment completes | |
 
 Repeat `practice` to see what needs review. Deleting a required promise alone
 blocks approval. Restore it or explain retirement in the revised plan.
@@ -328,9 +341,9 @@ refuse changed inputs even before sync.
   evidence with its required signer and an additional reviewer. For example,
   append this row to the register, sync and review P14.
 
-| Promise | Who signs | Fulfillment |
-| --- | --- | --- |
-| P14 C4 Before each launch<br>Review the inventory together for synthetic identities and test credentials. | Alex Sample<br>Jane Doe | Inventory of tools, identities and credentials |
+| Promise | Promise signatures | Fulfillment | Fulfillment signatures |
+| --- | --- | --- | --- |
+| P14 C4 Before each launch<br>Review the inventory together for synthetic identities and test credentials. | Alex Sample<br>Jane Doe | Inventory of tools, identities and credentials | |
 
 - Other duties need a matching [policy](policy.py) and evidence before approval.
   Fonts, generated fields and **Personal notes** leave the approval fingerprint

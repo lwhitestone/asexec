@@ -56,6 +56,55 @@ def check_pasted_link(g, page, verify, call):
     assert docs.Page(g.read(page.doc)).proofs == page.proofs
 
 
+def check_fulfillment_request(g, page, call, verify, guard):
+    """A request, its evidence and a result signature are three distinct operations."""
+    args = ["fulfillments", "--phase", "before"]
+    blank = json.loads(call("empty-result", *args, code=2))
+    assert not blank["requested"] and set(blank["missing"]) == {"P1"}
+    page = page.add_results(g, {"P1": "Fulfilled"})
+    missing = json.loads(call("missing-log", *args, code=2))
+    assert "evidence" in missing["missing"]["P1"] and not missing["can_request"]
+    log = "Two clear tide checks logged before departure at 09:10 and 09:20."
+    page.add_results(g, {"P1": log}, append=True)
+    ready = json.loads(call("complete-check", *args))
+    assert ready["can_request"] and not ready["requested"]
+    assert ready["signers"] == {"Casey": ["P1"]}
+    sent = json.loads(call("request-result", *args, "--accept", ready["review"]))
+    assert sent == dict(ready, requested=True)
+    requested = docs.Page(g.read(page.doc))
+    assert set(requested.proofs["P1"][1]) == {"Evidence · Pre-run"}
+    assert "Fulfillment signatures requested" in requested.part(docs.UPDATE)
+    assert not verify("requested-only", "pre", 2)["ready"]
+    call(
+        "sign-check",
+        "sign",
+        "--actor",
+        "Casey",
+        "--phase",
+        "before",
+        "--update",
+        *guard,
+        answers=["fulfill"],
+    )
+    signed = docs.Page(g.read(page.doc))
+    assert "Result · Casey · fulfilled" in signed.proofs["P1"][1]
+
+    # Only the evidence changes. A valid commitment cannot certify the new note.
+    changed = signed.add_results(g, {"P1": "Correction pending"})
+    stale = verify("changed-evidence", "pre", 2)
+    assert stale["changed_fulfillments"] == ["P1"] and all(stale["commitment_current"].values())
+    call("blocked-run", "run", code=2)
+    call("refresh-stale", "verify", "--phase", "pre", "--update", code=2)
+    refreshed = docs.Page(g.read(page.doc))
+    assert refreshed.proofs["P1"][0] == signed.proofs["P1"][0]
+    assert refreshed.proofs["P1"][1] == {"Result · Casey · stale": None}
+    assert refreshed.result_notes == changed.result_notes
+    block = refreshed.native_grid["tableRows"][1]["tableCells"][2]["content"][1]
+    span = dict(tabId=page.tab, startIndex=block["startIndex"], endIndex=block["endIndex"])
+    g.batch(page.doc, refreshed.rev, [dict(deleteContentRange=dict(range=span))])
+    assert verify("restore-exact-evidence", "pre")["ready"]
+
+
 def exercise(out):
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     work = out / "work"
@@ -229,7 +278,9 @@ def exercise(out):
                 for c in reversed(cells)
             ],
         )
-        historical = decision("edited-after-closeout")
+        historical = decision("edited-after-closeout", code=2)
+        assert not historical["ready"] and historical["changed_fulfillments"] == ["P2"]
+        assert historical["records_accounted_for"]
         assert historical["promises_fulfilled"] and not historical["document_matches"]
         assert historical["changed_promises"] == ["P2"] and not any(
             historical["commitment_current"].values()
@@ -247,7 +298,6 @@ def exercise(out):
             1,
         )
         assert edited.splitlines()[2:] == text.splitlines()[2:]
-        pre[1] = "Two clear tide checks logged before departure at 09:10 and 09:20."
         try:
             page.edit(g, docs.REGISTER, edited)
         except policy.RuleError as exc:
@@ -272,10 +322,9 @@ def exercise(out):
             answers=["accept", "request", "approve", "approve"],
         )
         guard = ["--accept", policy.digest(state()["versions"][-1]["snapshot"])]
-        call("draft-result", "practice", "--promise", "P1", *guard, answers=pre[:2])
-        assert not decision("unsigned-note", "pre", 2)["ready"]
-        assert not read("unsigned").proofs["P1"][1]
-        call("submit", "practice", "--pause", *guard, answers=[*pre[2:], *post])
+        check_fulfillment_request(g, read("unsigned"), call, decision, guard)
+        assert len(list((work / "runs").iterdir())) == 1
+        call("submit", "practice", "--pause", *guard, answers=post)
         final = read("revised")
         assert final.part(docs.REGISTER) == edited and final.part(docs.PLAN) == DRAFT
         result = decision("revised-closeout")

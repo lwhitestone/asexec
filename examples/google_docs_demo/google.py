@@ -5,6 +5,7 @@ import json
 import re
 import subprocess
 import tempfile
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
@@ -189,6 +190,25 @@ class Google:
         if data["id"] != item["id"]:
             raise ValueError("Wrong Drive file")
         return base64.b64decode(data["b64_string"], validate=True)
+
+    def download_all(self, items):
+        """Fetch independent records with at most three serial app sessions."""
+
+        def read(client, part):
+            return {key: client.download(items[key]) for key in part}
+
+        keys = list(items)
+        if len(keys) < 4:
+            return read(self, keys)
+
+        def worker(part):
+            with Google() as client:
+                return read(client, part)
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            left = pool.submit(worker, keys[1::3])
+            right = pool.submit(worker, keys[2::3])
+            return read(self, keys[::3]) | left.result() | right.result()
 
     def upload(self, folder, files):
         """The app's file_uri conversion runs in Codex tool calls, not raw JSON-RPC."""

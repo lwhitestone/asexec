@@ -57,7 +57,7 @@ def view(app, step, decision, page):
     practice = s and s.get("practice")
     if practice:
         if decision and decision["ready"]:
-            explanation = "Local fixture ready." if step == 6 else "Signed outcomes verified."
+            explanation = "Practice experiment ready." if step == 6 else "Signed outcomes verified."
         elif not decision:
             explanation = "Requested. Waiting for signature decisions."
         header = f"{badge}\n{explanation}\n{docs.PRACTICE}"
@@ -382,8 +382,8 @@ def register_status(work, s, decision, links):
                     f"Local sum {run['input']} → {run['output']} · {run['finish']['incident']}"
                 )
         elif decision["ready"]:
-            status = "Signed · Local fixture ready"
-            action = "Next, type run to start the local sum."
+            status = "Ready to run the practice experiment"
+            action = "Ask the agent to run the experiment. Only the local sum will run."
         elif decision["reasons"] == ["Pre-run fulfillment pending"]:
             status = "Promises signed · Pre-run results pending"
             action = "Next, record and sign the checks due before launch."

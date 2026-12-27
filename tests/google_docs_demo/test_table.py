@@ -273,8 +273,6 @@ def test_move_only_hidden_sources_for_unique_unchanged_lines():
 
 
 def test_preface_edit_moves_citation_but_replacing_its_target_is_a_separate_edit():
-    from examples.google_docs_demo import docs
-
     link = dict(field=docs.PLAN, offset=5, label="Ref", target="https://example.org/1")
     old = dict(plan="Plan\nRef", text="", author_links=[link])
     updated = "Plan clarified\nRef"

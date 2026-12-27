@@ -35,6 +35,9 @@ class Memory:
     def download(self, item, pdf=False):
         return b"pdf" if pdf else self.files[item["id"]]
 
+    def download_all(self, items):
+        return {key: self.download(item) for key, item in items.items()}
+
     def read(self, key):
         at = 0
         runs = []

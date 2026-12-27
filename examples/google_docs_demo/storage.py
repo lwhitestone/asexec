@@ -66,7 +66,7 @@ def publish(google, folder, work, s, paths):
 def restore(google, folder, work, s, phase, root):
     files = load_json(work / "manifest.json")
     current = google.inventory(folder)
-    restored = []
+    selected = {}
     for rel, info in files.items():
         if not rel.startswith(prefix(s)):
             continue
@@ -77,11 +77,14 @@ def restore(google, folder, work, s, phase, root):
             meta and meta["id"] == info["id"] and meta["url"] == info["url"],
             f"Missing or moved Drive evidence {rel}",
         )
-        data = google.download(meta)
+        selected[rel] = meta
+    downloaded = google.download_all(selected)
+    for rel in selected:
+        data = downloaded[rel]
         require(
-            digest(data) == info["sha256"] and data == inside(work / "files", rel).read_bytes(),
+            digest(data) == files[rel]["sha256"]
+            and data == inside(work / "files", rel).read_bytes(),
             f"Evidence changed {rel}",
         )
         save(inside(root, rel), data, immutable=True)
-        restored.append(rel)
-    return restored
+    return list(selected)

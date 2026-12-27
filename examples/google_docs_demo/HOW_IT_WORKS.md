@@ -2,62 +2,64 @@
 
 [Quickstart](QUICKSTART.md) · [Commands](README.md#run-with-an-agent) · [Specification](SPECIFICATION.md)
 
-In practice you play every signer. Nobody receives a message.
-Keep the Doc and private work path.
+**AsExec lets you check exactly what someone signed, even after the Doc changes.**
+It signs a promise, links the signed result to that promise and checks that
+the saved files still match. A verified signature can report a failure.
 
-**Typical time** was **3 min 36 sec** across 16 completed two-person
-quickstarts with one duty each. Times below are medians from those runs.
-The total includes agent replies
-and the final recheck. Larger plans, corrections and slow Google calls
-take longer.
+The **agent** reads and updates the Doc. The **app** checks who must sign,
+what is due and whether the experiment can proceed. In practice, one operator
+plays all the fictional signers. Signatures prove which key signed a record.
+They cannot prove a claim is true or an experiment is safe.
 
-## The seven steps
+## Seven steps
 
-| Step | Ask the agent | What happens | Review | Time |
-| --- | --- | --- | --- | ---: |
-| 1. Draft | Use this Doc for practice with Casey and Morgan. | Save the original. Create a key per fictional signer. Review-only drafts get no keys. | Check a new copy against its source. | 8 sec |
-| 2. Extract | Find promises and flag gaps. | Read paragraphs, lists and tables. Add the register at the end. Leave missing owners unassigned. | Fresh agents check duties, sources, signers, evidence and timing. | 22 sec |
-| 3. Request | I accept this register. Request signatures. | Save one local request per signer. Show who still needs to sign. | Check the version, names and assigned promises. | 8 sec |
-| 4. Sign | Show Casey’s duties. Then approve or decline. | Sign one or all. Each promise gets its own record. A refusal blocks launch. Pure approvals finish when everyone signs. | Check keys and commitments. Upload and verify records. | 43 sec |
-| 5. Verify | Sign the tide reading and check readiness. | Sign prerequisite results with any required evidence. Missing or failed checks block launch. | Verify Drive files and compare the Doc with the signed version. | 41 sec |
-| 6. Run | If ready, run once. | Record the attempt. Run only the local sum. Save logs and output **14**. | Recheck the Doc, setup and launch decision. | 21 sec |
-| 7. Close | Sign the final report and verify closeout. | Show signed results under **Fulfillment**. A signed failure can be accounted for and still fail the promise. | Verify each result against its signer, commitment and run. | 42 sec |
+| Step | What you and the agent do | What AsExec does |
+| --- | --- | --- |
+| 1. Draft | Start with a private Doc. Choose the practice signers. | Creates a separate key for each signer. Review-only drafts need no keys. |
+| 2. Extract | Review the proposed promises, sources, owners and timing. | Nothing is signed. |
+| 3. Request | Accept the register. The app checks each duty, signer, timing and evidence rule before listing requests. | No signature yet. Requests stay local. |
+| 4. Sign | Each person accepts or declines. A simple approval finishes when everyone signs. | Signs each promise separately against this plan and setup. This is a *preregistration*. |
+| 5. Check | Enter results due before launch. Check, request and sign them. A missing or failed check blocks launch. | Links each result to the same key’s promise and the saved report. This is a *postregistration*. |
+| 6. Run | The app rereads the Doc and setup. If ready, the practice experiment adds five numbers locally and logs **14**. | Rechecks signatures, links between records and saved file contents. |
+| 7. Close | Repeat the result check for this run’s remaining duties. See what was reported and what succeeded. | Verifies each result and checks whether all promised items were accounted for. |
 
-## How many reviews?
+## Where does evidence go?
 
-**Steps 1–7 stop after three unchanged checks in a row, up to 50 per output.**
-A correction resets the count. If the output never settles, it stays
-unpublished. Step 2 and edits that change meaning use fresh agents. Other
-checks run locally. Reviews never repeat a signature, Doc edit or launch.
+In **Fulfillment**, below the timing. Tell the agent what happened or
+type `Fulfilled` and put the evidence on the next line. Report failures
+honestly. Ask **“Check the results due now. If complete, request signatures.”**
 
-## What do I sign?
+The app checks the live cells. A missing outcome, blank required evidence
+or bare URL in place of evidence blocks the request. The agent never opens
+pasted links. Signers review the saved report and judge the evidence.
 
-**Your name** links to your signed promise. “Sign all” uses one key
-and creates a separate record for each promise on this version.
+Click **Promise signatures** for “I agree” and **Fulfillment signatures**
+for “Here’s what happened.” Requesting never signs. Each record includes
+a signed UTC time from the operator’s clock.
 
-**Fulfillment** is for results. Tell the agent what happened or write a
-note below the timing. Include any evidence named in the promise. The
-agent collects the team's drafts into one report for that stage. Check
-your entries and sign. Each result links to its own signature. If you
-supplied a note, the evidence link opens the report. Find your promise ID.
-A typed note or pasted link alone cannot complete a check.
+## What if someone edits the Doc?
 
-**When did I sign?** Ask the agent to verify and show `signed_at`. Each
-signature covers its own UTC time, also in the [private history](README.md#inspect-history-offline).
-The operator controls the local clock. This cannot prove a deadline was met.
+Ask **“Verify and refresh.”** The app compares rows by ID and field.
 
-## After an edit
+- **Changed plan or promise** — Earlier approvals go stale. Sync, review
+  the new version and sign again. Restore deleted duties still in the plan.
+- **Changed or deleted result** — That result goes stale. The unchanged
+  promise stays signed. Restore the reviewed evidence or review a new version.
+- **Deleted signature link** — Refresh restores it from verified files.
+  The [private history](README.md#inspect-history-offline) preserves past records.
 
-- **“Sync and show what changed.”** The agent rereads the Doc and compares
-  rows by ID and field. Keep the register. Deleting a required row blocks
-  signing. Restore it or retire the duty in the plan and sync again.
-- **“Verify and refresh.”** Mark old signatures stale and restore verified
-  links. Review the new version before requesting fresh signatures.
-- **“Check the completed run.”** Verify the frozen results and show whether
-  the current Doc still matches. Editing the Doc cannot rewrite a past run.
+The app uses SHA-256 for the plan text above the register. A combined
+fingerprint covers that text, promises, setup, software, signer keys and
+author links. Font changes and generated links do not change the version.
 
-The tool hashes the plan text above the register with SHA-256. One combined
-fingerprint covers the plan, promises, setup, runtime, keys and author links.
-Changing a link destination counts. Fonts and generated receipt links don’t.
-[History](README.md#inspect-history-offline) records what the tool saw.
-It cannot identify the editor or prove a signed claim is true.
+## How long does it take?
+
+Steps 1–7 check each proposed output until **three reviews in a row**
+agree, up to 50. A correction resets the count. Unsettled output stays
+unpublished. Extraction and material edits use fresh agents. Other checks
+run locally. Reviews never repeat a signature, edit or experiment.
+
+An earlier two-person practice test took **3 min 36 sec** at the median
+over 16 runs. Median step times were 8, 22, 8, 43, 41, 21 and 42 seconds.
+The total includes agent replies and a final check. Larger registers and
+Google transfers take longer.

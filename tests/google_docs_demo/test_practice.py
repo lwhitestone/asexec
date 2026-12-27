@@ -83,7 +83,8 @@ def test_generic_round_trip_and_reapproval(custom, monkeypatch):
     _, links = acceptance.view(app, 7, pending, app.read())
     proofs = acceptance.row_links(old, pending, links)
     assert set(proofs["P1"][0]) == {"Ari", "Jo"} and len(proofs["P1"][1]) == 3
-    assert "Jo" in proofs["P2"][0] and not proofs["P2"][1]
+    assert "Jo" in proofs["P2"][0]
+    assert proofs["P2"][1] == {"Evidence · Post-run": links["Inputs, output and local log"]}
     app.fulfill("signer2")
     app.publish()
     result = app.check("post")
@@ -299,7 +300,7 @@ def test_add_new_joint_review_after_approval(custom):
         proofs["P3"][1]["Evidence · Post-run"]
         == manifest[records.prefix(s) + "results.json"]["url"]
     )
-    assert not proofs["P2"][1]
+    assert proofs["P2"][1] == {"Evidence · Post-run": proofs["P3"][1]["Evidence · Post-run"]}
     app.fulfill("signer2")
     app.publish()
     assert app.check("post")["outcomes"]["P3"] == "fulfilled"
@@ -639,6 +640,79 @@ def test_fictional_coworkers_can_resume_and_correct_unsigned_notes(custom, monke
     args.promise = "P1"
     with pytest.raises(ValueError, match="frozen"):
         respond("clear")
+
+
+def test_check_request_sign_and_change_evidence_separately(custom, monkeypatch):
+    app = custom
+    s = app.snapshot
+    app.accept("john", policy.digest(s))
+    for actor, req in app.request(s["version"]).items():
+        app.respond(actor, req)
+    app.publish()
+    root = app.work / "files" / records.prefix(s)
+    cells = {}
+    original = app.read
+
+    def read():
+        page = original()
+        page.result_notes = deepcopy(cells)
+        return page
+
+    monkeypatch.setattr(app, "read", read)
+    for text in ("", "    ", "Done.", "Fulfilled", "Fulfilled\nhttps://example.org/file"):
+        cells["P1"] = dict(text=text, links=[])
+        failure = practice.fulfillments(app, "before", "attempt")
+        assert not failure["can_request"] and set(failure["missing"]) == {"P1"}
+        assert not failure["requested"] and not (root / "preflight.json").exists()
+    cells["P1"] = dict(text="Fulfilled\nFlow 12 L/min", links=["source"])
+    check = practice.fulfillments(app, "before")
+    assert check["can_request"] and not check["requested"]
+    assert check["signers"] == {"Ari": ["P1"], "Jo": ["P1"]}
+    cells["P1"]["text"] += " corrected"
+    with pytest.raises(ValueError, match="Fulfillment changed"):
+        practice.fulfillments(app, "before", check["review"])
+    assert not (root / "preflight.json").exists()
+    cells["P1"]["text"] = "Fulfilled\nFlow 12 L/min"
+    requested = practice.fulfillments(app, "before", check["review"])
+    assert requested["requested"] and not app.check()["ready"]
+    assert not list(root.glob("*-before.json"))
+
+    packet = app.review("signer1", "before")
+    cells["P1"]["links"] = ["different"]
+    with pytest.raises(ValueError, match="Fulfillment changed"):
+        app.fulfill("signer1", phase="before", reviewed=packet["review"])
+    cells["P1"]["links"] = ["source"]
+    for actor in app.current["requests"]:
+        app.fulfill(actor, phase="before", reviewed=app.review(actor, "before")["review"])
+    app.publish()
+    assert app.check()["ready"]
+
+    saved = cells.pop("P1")
+    stale = app.check()
+    assert stale["changed_fulfillments"] == ["P1"] and not stale["ready"]
+    assert all(stale["commitment_current"].values())
+    assert all(r["ok"] for r in stale["asexec_checks"].values())
+    with pytest.raises(PermissionError, match="Fulfillment changed"):
+        app.launch()
+    assert not (app.work / "runs").exists()
+    cells["P1"] = saved
+    cells["P2"] = dict(text="First draft for later", links=[])
+    assert app.check()["ready"]
+
+
+def test_explicit_text_attachment_only_reads_one_reviewed_workspace_file(tmp_path):
+    folder = tmp_path / "evidence"
+    folder.mkdir()
+    data = folder / "P1.txt"
+    data.write_text("Flow 12 L/min\nNo leaks")
+    assert practice.attachment(tmp_path, "P1") == data.read_text()
+    (folder / "P2.txt").symlink_to(data)
+    for pid in ("P2", "../evidence/P1", "missing"):
+        with pytest.raises(ValueError):
+            practice.attachment(tmp_path, pid)
+    data.write_text("  \n ")
+    with pytest.raises(ValueError, match="Empty evidence"):
+        practice.attachment(tmp_path, "P1")
 
 
 def test_link_changes_bind_destinations_not_font_runs(app, monkeypatch):

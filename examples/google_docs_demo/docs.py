@@ -23,7 +23,7 @@ NOTICE = (
 
 PRACTICE = (
     "FICTIONAL PRACTICE. Real AsExec signatures on simulated claims. "
-    "Only the local sum fixture can run. No experiment, external consent or real authorization."
+    "The experiment only adds five numbers locally. No live testing or real authorization."
 )
 
 
