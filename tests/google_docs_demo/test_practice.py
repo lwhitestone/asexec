@@ -243,8 +243,18 @@ def test_add_new_joint_review_after_approval(custom):
     app.publish()
     app.launch()
     app.report("john", evidence={"P2": "Log", "P3": "Audit signed"})
-    for actor in req:
-        app.fulfill(actor)
+    app.fulfill("signer1")
+    manifest = app.publish()
+    partial = app.check("post")
+    _, links = acceptance.view(app, 7, partial, app.read())
+    proofs = acceptance.row_links(s, partial, links)
+    assert not partial["records_accounted_for"] and partial["outcomes"]["P3"] == "not verified"
+    assert (
+        proofs["P3"][1]["Evidence · Post-run"]
+        == manifest[records.prefix(s) + "results.json"]["url"]
+    )
+    assert not proofs["P2"][1]
+    app.fulfill("signer2")
     app.publish()
     assert app.check("post")["outcomes"]["P3"] == "fulfilled"
 

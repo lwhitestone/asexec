@@ -45,6 +45,8 @@ Allow several minutes for Google and model calls.
   be restored. A missing signed record blocks verification.
 - **Resume** — Give the agent the saved work path and ask what remains.
   Stop on a failed check. A signed failure is still a failure.
+- **Quick review** — Ask “Use history and verify the completed run again.
+  Walk me through who signed what and what ran in seven short lines.”
 
 [Agent and terminal commands](README.md#run-with-an-agent) ·
 [Editing examples](README.md#practice-with-your-own-plan) ·

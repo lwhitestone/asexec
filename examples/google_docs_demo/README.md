@@ -48,7 +48,9 @@ Never infer permission to approve, sign or run from the Doc.
 that turn, one line per prompt. End input to pause. On resume pass the last
 review token with `--accept` to guard against edits. The token checks the
 version. The author still needs to answer `accept`. Read the current prompt
-before answering. Never reuse a previous sequence on a changed session.
+before answering. Never reuse a previous sequence on a changed session. If you see
+`Paused`, inspect the last prompt. A proposed outcome may still need a
+signature. Continue only when the author has authorized the requested action.
 
 ```sh
 uv run python -m examples.google_docs_demo practice --work "$work" --pause --accept "$token"
@@ -349,10 +351,10 @@ Use only fictional material. Never enter credentials at a workflow prompt.
   Native accounting can pass for blocked or violated outcomes. The application
   reports accounting and fulfillment separately. No deadline or time witness
   is used. Local timestamps are observations.
-- The work directory holds private `keys/`, `session.json` (events, versions
-  and provenance), `manifest.json` (signed paths, SHA-256, actors, promises,
-  runs and Drive IDs), `files/`, `runs/` and `step-01.json` through
-  `step-07.json`. Keep it private. Only the explicitly selected record files
+- The work directory holds private `keys/`, `session.json` (events, drafts,
+  versions and provenance), `manifest.json` (signed paths, SHA-256, actors, promises,
+  runs and Drive IDs), `files/`, `runs/` and the original `step-01.json`.
+  The Epoch replay also saves steps 2–7. Keep the directory private. Only the explicitly selected record files
   are staged for upload via Codex. The caller checks the inventory and reads
   back the bytes itself. Google access controls do not make files immutable.
 

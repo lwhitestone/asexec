@@ -133,10 +133,9 @@ def exercise(out):
                 ]["url"]
             )
             phase, artifact = ("Pre-run", "preflight") if pid == "P1" else ("Post-run", "results")
-            assert (
-                results[f"Evidence · {phase}"]
-                == manifest[records.prefix(first) + artifact + ".json"]["url"]
-            )
+            evidence = manifest[records.prefix(first) + artifact + ".json"]
+            assert results[f"Evidence · {phase}"] == evidence["url"]
+            assert evidence["promises"] == [pid]
         header = complete.native_grid["tableRows"][0]["tableCells"]
         assert [table.value(cell) for cell in header] == ["Promise", "Who signs", "Fulfillment"]
         text = complete.part(docs.REGISTER)

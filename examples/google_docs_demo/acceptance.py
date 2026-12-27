@@ -197,6 +197,9 @@ def view(app, step, decision, page):
                 "Only the fixture ran. Scenario inspections and responsibilities are synthetic.",
             ]
         )
+    elif step == 7 and practice and decision.get("verified_results", {}).get("post"):
+        # A signed result may already have evidence while a coworker is still pending.
+        link("Inputs, output and local log", base + "results.json")
     parts[docs.RECORDS] = "\n".join(lines)
     return parts, links
 

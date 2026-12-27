@@ -58,6 +58,9 @@ def publish(google, folder, work, s, paths):
                 if phase in ("before", "post")
                 else list(commitments(s, actor)),
             )
+        elif s.get("practice") and path.stem in {"preflight", "results"}:
+            phase = "before" if path.stem == "preflight" else "post"
+            info.update(promises=sorted(due(s, phase)))
         else:
             info.update(promises=[p["id"] for p in s["register"]])
         require(files.setdefault(rel, info) == info, "Drive index conflict")

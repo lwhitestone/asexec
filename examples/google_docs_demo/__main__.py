@@ -211,6 +211,7 @@ def operate(app, args):
                 print("\n".join(s["diff"]) or s["text"])
                 print(*s["issues"], sep="\n")
                 if token and s.get("practice"):
+                    print("Review token", token)
                     print("Resume with practice to review this register.")
                 elif token:
                     print(f"After reviewing the register, use request --accept {token}")
