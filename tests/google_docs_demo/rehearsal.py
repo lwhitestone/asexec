@@ -59,7 +59,9 @@ def exercise(out):
             capture_output=True,
             timeout=900,
         )
-        (out / (name + ".log")).write_text(result.stdout + result.stderr)
+        (out / (name + ".log")).write_text(result.stdout)
+        if result.stderr:
+            (out / (name + ".stderr")).write_text(result.stderr)
         assert result.returncode == code, (name, result.returncode, result.stderr[-500:])
         return result.stdout
 

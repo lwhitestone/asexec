@@ -70,9 +70,12 @@ def exercise(out, variant, google):
             input=answer + "\n",
             timeout=900,
         )
-        result = proc.stdout + proc.stderr
         log = f"{len(events):03}-{args[0]}.log"
+        # A CLI refusal is written to stderr. Keep unrelated diagnostics out of JSON.
+        result = proc.stdout or proc.stderr
         (out / log).write_text(result)
+        if proc.stderr and proc.stdout:
+            (out / log).with_suffix(".stderr").write_text(proc.stderr)
         events.append(dict(command=args, exit=proc.returncode, log=log))
         records.save(out / "commands.json", events)
         assert proc.returncode == code, (args, proc.returncode, result[-500:])

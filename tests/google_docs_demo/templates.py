@@ -33,7 +33,9 @@ def sign_table(g, directory, meta, original):
         capture_output=True,
         timeout=900,
     )
-    (directory / "practice.log").write_text(proc.stdout + proc.stderr)
+    (directory / "practice.log").write_text(proc.stdout)
+    if proc.stderr:
+        (directory / "practice.stderr").write_text(proc.stderr)
     assert proc.returncode == 0, proc.stderr[-400:]
     result = json.loads(
         subprocess.check_output([*command, "verify", "--phase", "post"], timeout=440)
@@ -62,10 +64,14 @@ def exercise(directory, kind, source=None):
             capture_output=True,
             timeout=440,
         )
-        (directory / (name + ".log")).write_text(proc.stdout + proc.stderr)
+        (directory / (name + ".log")).write_text(proc.stdout)
+        if proc.stderr:
+            (directory / (name + ".stderr")).write_text(proc.stderr)
         assert proc.returncode == code, (kind, name, proc.returncode, proc.stderr[-400:])
         if not code:
-            return json.loads(proc.stdout)["proposal"]
+            result = json.loads(proc.stdout)
+            assert not result["review"]
+            return result["proposal"]
 
     with Google() as g:
 
@@ -160,7 +166,7 @@ def exercise(directory, kind, source=None):
         assert "Source lines" not in page.text
         assert page.part(docs.REGISTER) == proposal["text"]
         assert "Review required" in page.part(docs.UPDATE)
-        assert proposal["issues"] and not json.loads((directory / "sync.log").read_text())["review"]
+        assert proposal["issues"]
         rows = docs.parse_register(page.part(docs.REGISTER))
         assert rows == proposal["register"]
         text = proposal["text"].lower()
