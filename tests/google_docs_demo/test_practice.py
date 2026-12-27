@@ -504,16 +504,28 @@ def test_deadlines_need_review_even_if_the_agent_misses_them(limit):
     assert policy.practice_issues(draft, rows, proposal, PEOPLE, None)
 
 
-def test_paused_agent_does_not_accept_changed_register(custom):
-    args = Namespace(
+def paused(app, promise=None):
+    return Namespace(
         operation="practice",
         pause=True,
         people=None,
         destination=None,
         draft=None,
         parent=None,
-        accept=policy.digest(custom.snapshot),
+        accept=policy.digest(app.snapshot),
+        promise=promise,
     )
+
+
+def test_paused_agent_does_not_accept_changed_register(custom, monkeypatch):
+    args = paused(custom)
+    custom.accept("john", args.accept)
+    for actor, request in custom.request(custom.snapshot["version"]).items():
+        custom.respond(actor, request)
+    replies = iter(["fulfilled", "Pressure measured"])
+    monkeypatch.setattr("builtins.input", lambda _: next(replies))
+    operate(custom, paused(custom, "P1"))
+    assert custom.current["drafts"]
     page = custom.read()
     page.edit(
         custom.google,
@@ -523,22 +535,14 @@ def test_paused_agent_does_not_accept_changed_register(custom):
     with pytest.raises(ValueError, match="plan changed"):
         operate(custom, args)
     assert not custom.current["requests"] and not custom.current.get("review")
+    assert not custom.current.get("drafts")
 
 
 def test_fictional_coworkers_can_resume_and_correct_unsigned_notes(custom, monkeypatch):
     s = custom.snapshot
     custom.accept("john", policy.digest(s))
     requests = custom.request(s["version"])
-    args = Namespace(
-        operation="practice",
-        pause=True,
-        people=None,
-        destination=None,
-        draft=None,
-        parent=None,
-        accept=policy.digest(s),
-        promise="P1",
-    )
+    args = paused(custom, "P1")
 
     def respond(*answers):
         replies = iter(answers)

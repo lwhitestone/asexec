@@ -139,14 +139,23 @@ def replay(work, number=None):
                     fields.update(
                         {
                             k: result[k]
-                            for k in ("ready", "reasons", "promises_fulfilled")
+                            for k in (
+                                "ready",
+                                "reasons",
+                                "records_accounted_for",
+                                "promises_fulfilled",
+                            )
                             if k in result
                         }
                     )
                 if item.get("operation") == "command" and "inputs" in item:
                     fields["command"] = item["inputs"]["options"]["operation"]
                 if "detail" in item:
-                    fields["action"] = item["detail"]["event"]
+                    for key in ("event", "phase", "promise"):
+                        if key in item["detail"]:
+                            fields["action" if key == "event" else key] = item["detail"][key]
+                if item["event"] == "signed":
+                    fields.update(actor=item["actor"], path=item["path"])
                 for k in ("actor", "phase", "approve"):
                     if k in item.get("inputs", {}):
                         fields[k] = item["inputs"][k]

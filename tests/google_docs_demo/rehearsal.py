@@ -188,8 +188,14 @@ def exercise(out):
         call(
             "reapprove",
             "practice",
-            answers=["accept", "request", "approve", "approve", *pre, *post],
+            "--pause",
+            answers=["accept", "request", "approve", "approve"],
         )
+        guard = ["--accept", policy.digest(state()["versions"][-1]["snapshot"])]
+        call("draft-result", "practice", "--promise", "P1", *guard, answers=pre[:2])
+        assert not decision("unsigned-note", "pre", 2)["ready"]
+        assert not read("unsigned").proofs["P1"][1]
+        call("submit", "practice", "--pause", *guard, answers=[*pre[2:], *post])
         final = read("revised")
         assert final.part(docs.REGISTER) == edited and final.part(docs.PLAN) == DRAFT
         result = decision("revised-closeout")
@@ -205,6 +211,9 @@ def exercise(out):
         checks = [e for e in events if e.get("operation") == "check" and e["event"] == "finish"]
         assert any(e["ready"] is False for e in checks)
         assert checks[-1]["run"] == result["run"] and checks[-1]["promises_fulfilled"]
+        assert checks[-1]["records_accounted_for"]
+        assert {e["actor"] for e in events if e["event"] == "signed"} == {"signer1", "signer2"}
+        assert {e["promise"] for e in events if e.get("action") == "drafted result"} == {"P1", "P2"}
         saved = json.loads(call("event", "history", "--event", str(checks[-1]["number"])))
         assert saved["result"] == result
         assert {e["event"] for e in events} >= {
