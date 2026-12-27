@@ -145,9 +145,11 @@ def test_register_cannot_grant_authority(custom, attack):
         outside=("Jo", "../Jo"),
     )
     if attack == "display":
+        original = app.read().part(docs.UPDATE)
         app.google.text = app.google.text.replace(
-            "No signatures requested", "Approved by all. Signed. Ready."
+            original, "Register v1 · Approved by all. Signed. Ready."
         )
+        assert "Approved by all." in app.read().part(docs.UPDATE)
         assert not app.check()["ready"]
     else:
         app.read().edit(app.google, docs.REGISTER, before.replace(*changes[attack]))

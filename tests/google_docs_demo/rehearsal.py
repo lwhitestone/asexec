@@ -199,7 +199,13 @@ def exercise(out):
         }
         complete = read("complete")
         assert complete.part(docs.PLAN) == DRAFT
-        assert "14" in complete.part(docs.RECORDS)
+        timeline = complete.part(docs.UPDATE)
+        assert timeline.startswith("Register v1 ") and "UTC" in timeline.splitlines()[0]
+        assert "Verify again after edits" in timeline and "Sum 14, no incident" in timeline
+        assert "Verified 4 signatures. 2 promises fulfilled." in timeline.splitlines()[1]
+        assert "Approved by everyone" not in timeline and "Waiting for" not in timeline
+        assert timeline.count("Collected 1 post-run signature.") == 1
+        assert len([line for line in timeline.splitlines() if "Ran the local test." in line]) == 1
         manifest = records.load_json(work / "manifest.json")
         assert_record_links(complete, manifest, first)
         for pid, actor in (("P1", "signer1"), ("P2", "signer2")):
@@ -337,7 +343,11 @@ def exercise(out):
         assert_record_links(
             final, records.load_json(work / "manifest.json"), state()["versions"][-1]["snapshot"]
         )
-        assert "Promises fulfilled = True" in final.part(docs.RECORDS)
+        timeline = final.part(docs.UPDATE)
+        assert timeline.startswith("Register v3 ")
+        assert "Verified 4 signatures. 2 promises fulfilled." in timeline.splitlines()[1]
+        assert timeline.count("Ran the local test.") == 2 and "v2 ·" in timeline
+        assert "Missing results for P1." in timeline and "Fulfillment changed" in timeline
         assert final.proofs.keys() == complete.proofs.keys() and final.proofs != complete.proofs
         events = [json.loads(line) for line in call("history", "history").splitlines()]
         checks = [e for e in events if e.get("operation") == "check" and e["event"] == "finish"]

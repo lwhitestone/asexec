@@ -57,6 +57,57 @@ def units(text):
     return len(text.encode("utf-16-le")) // 2
 
 
+def activity_style(span, start, header):
+    """Keep the latest action on top, with one small UTC time per entry."""
+
+    def pt(n):
+        return dict(magnitude=n, unit="PT")
+
+    def text(a, b, **style):
+        return dict(updateTextStyle=dict(range=span(a, b), textStyle=style, fields=",".join(style)))
+
+    end = start + len(header)
+    muted = dict(color=dict(rgbColor=dict(red=0.29, green=0.39, blue=0.46)))
+    paragraph = dict(
+        namedStyleType="NORMAL_TEXT",
+        keepWithNext=False,
+        pageBreakBefore=False,
+        lineSpacing=108,
+        spaceAbove=pt(0),
+        spaceBelow=pt(1),
+    )
+    yield dict(
+        updateParagraphStyle=dict(
+            range=span(start, end), paragraphStyle=paragraph, fields=",".join(paragraph)
+        )
+    )
+    yield text(
+        start,
+        end,
+        bold=False,
+        italic=False,
+        underline=False,
+        fontSize=pt(10),
+        foregroundColor=dict(color=dict(rgbColor=dict(red=0.13, green=0.20, blue=0.26))),
+    )
+    pos = start
+    for i, line in enumerate(header.splitlines()):
+        if i == 0:
+            yield text(pos, pos + len(line), fontSize=pt(9), foregroundColor=muted)
+            yield text(pos, pos + len(line.split("   •")[0]), bold=True)
+        elif re.match(r"\d\d:\d\d    ", line):
+            yield text(
+                pos,
+                pos + 5,
+                fontSize=pt(9),
+                weightedFontFamily={"fontFamily": "Roboto Mono"},
+                foregroundColor=muted,
+            )
+            if i == 1:
+                yield text(pos + 9, pos + len(line), bold=True)
+        pos += len(line) + 1
+
+
 def suggestions(obj):
     if isinstance(obj, dict):
         return any((key.startswith("suggested") and v) or suggestions(v) for key, v in obj.items())
@@ -144,7 +195,9 @@ class Page:
         self.result_notes = {}
         self.standalone = list(self.anchors) == [REGISTER] or (
             not self.anchors
-            and "\n" + REGISTER + "\nVersion " in self.text
+            and any(
+                "\n" + REGISTER + "\n" + token in self.text for token in ("Version ", "Register v")
+            )
             and not self.text.startswith(UPDATE + "\n")
         )
         if REGISTER in self.anchors and self.tables:
@@ -328,7 +381,9 @@ class Page:
     def inputs(self):
         return self.part(PLAN), self.part(REGISTER) if REGISTER in self.regions() else ""
 
-    def show_proposal(self, google, s, *, unmarked=False, clone=False, reextract=False):
+    def show_proposal(
+        self, google, s, *, unmarked=False, clone=False, reextract=False, activity_header=None
+    ):
         """Invalidate the old display without replacing even a malformed author row."""
         status = "Review required" if s["issues"] else "Awaiting author review"
         header = f"{badge(s)}\n{status}. No approval for this proposal.\n{NOTICE}"
@@ -351,23 +406,8 @@ class Page:
             ),
         }
         if unmarked or self.standalone:
-            mode = "Fictional exercise only." if s.get("practice") else "Review only."
-            stale = []
-            if s.get("prior_number"):
-                change = ", ".join(s["changed_promises"]) or (
-                    "Plan links" if s.get("link_fields") else "Plan or setup"
-                )
-                stale = [
-                    f"{change} changed. Version {s['prior_number']} signatures are stale."
-                    " Review and sign again."
-                ]
-            header = "\n".join(
-                [
-                    f"Version {s['number']} · Proposed · No signatures requested",
-                    *stale,
-                    review_notice(s) + " " + mode,
-                ]
-            )
+            require(activity_header, "Review the register history")
+            header = activity_header
         if unmarked:
             end = len(self.text)
             tail = "\n".join(["", REGISTER, header, s["text"]])
@@ -375,7 +415,12 @@ class Page:
             if PLAN in self.anchors:
                 changes.append((0, self.anchors[PLAN][1] + 1, ""))
             actual = self.replace(
-                google, changes, headings=[REGISTER], wrap=True, grid_text=s["text"]
+                google,
+                changes,
+                headings=[REGISTER],
+                wrap=True,
+                grid_text=s["text"],
+                activity_header=header,
             )
             require(actual.matches(s), "Unexpected proposal readback")
             return
@@ -422,6 +467,7 @@ class Page:
                 grid_text=s["text"] if reextract else None,
                 proofs={},
                 sources=sources,
+                activity_header=activity_header,
             )
             require(actual.matches(s), "Author inputs changed. Sync for review.")
 
@@ -436,6 +482,7 @@ class Page:
         grid_text=None,
         proofs=None,
         sources=None,
+        activity_header=None,
     ):
         """Offsets in changes refer to the exact read. Preserve everything outside them."""
         requests = []
@@ -608,6 +655,17 @@ class Page:
                         )
                     }
                 )
+        if activity_header:
+            if wrap:
+                at = positions[REGISTER][1] + 1
+            else:
+                old = self.regions()[UPDATE][0]
+                at = old + sum(len(v) - (b - a) for a, b, v in changes if b <= old)
+            require(
+                expected[at : at + len(activity_header)] == activity_header,
+                "Review register history position",
+            )
+            requests.extend(activity_style(span, at, activity_header))
         spans = []
         for label, url in (links or {}).items():
             # A signer or John may quote a record label in an editable field.
@@ -690,6 +748,7 @@ class Page:
                         index(at + len(grid_text)),
                         rows,
                         self.raw["tabs"][0].get("documentStyle", {}),
+                        guide=not (self.standalone or activity_header),
                     )
                 )
         try:
@@ -732,7 +791,13 @@ class Page:
             and self.display_matches
         ):
             return self
-        actual = self.replace(google, [(start, end, header)], links=links, proofs=proofs)
+        actual = self.replace(
+            google,
+            [(start, end, header)],
+            links=links,
+            proofs=proofs,
+            activity_header=header if self.standalone else None,
+        )
         require(
             actual.inputs() == self.inputs() and actual.author_links() == self.author_links(),
             "Author inputs changed. Sync for review.",

@@ -1,9 +1,9 @@
 """Seven acts through the same operations as an interactive session."""
 
-from . import docs, history, policy, records, reviews
+from . import activity, docs, history, policy, records, reviews
 from .policy import LIVE, NAMES, ROLES, digest, require
 from .records import MISSING_CONSENT, inside, load_json, prefix, save
-from .workflow import completed, execution, observed
+from .workflow import execution, observed
 
 STEPS = [
     "John drafted the plan. No signatures exist and live contact is unauthorized.",
@@ -354,85 +354,27 @@ def row_links(s, decision, links):
     return rows
 
 
-def register_status(work, s, decision, links):
-    """A short handoff above the table. Names and results link to the verified records."""
-    status = "Signatures requested · Responses pending"
-    action = ""
-    details = []
-    waiting = [
-        person["name"]
-        for actor, person in s["registry"].items()
-        if not decision or decision["statuses"].get(actor) == "pending"
-    ]
-    if decision:
-        status = "Blocked"
-        action = "Resolve the outstanding items before continuing."
-        if decision.get("unsigned_doc_notes"):
-            details.append("Reported results are drafts until signed in the last column.")
-        if decision["phase"] == "post":
-            status = "Results incomplete"
-            if decision["records_accounted_for"]:
-                status = (
-                    "Results signed" if records.due(s, "post") else "All required records verified"
-                )
-            action = (
-                "Review each outcome in Fulfillment."
-                if decision["records_accounted_for"]
-                else "Collect the missing result signatures."
-            )
-            details.append(
-                f"Records accounted for = {decision['records_accounted_for']}"
-                f"   •   Promises fulfilled = {decision['promises_fulfilled']}"
-            )
-            if decision["records_accounted_for"]:
-                run = completed(work, s)
-                details.append(
-                    f"Local sum {run['input']} → {run['output']} · {run['finish']['incident']}"
-                )
-        elif decision["ready"]:
-            status = "Ready to run the practice experiment"
-            action = "Ask the agent to run the experiment. Only the local sum will run."
-        elif decision["reasons"] == ["Pre-run fulfillment pending"]:
-            status = "Promises signed · Pre-run results pending"
-            action = "Next, record and sign the checks due before launch."
-        elif "rejected" in decision["statuses"].values():
-            action = "A signer declined. Revise the plan and request fresh signatures."
-        elif "pending" in decision["statuses"].values():
-            status = "Signatures pending · Launch blocked"
-            action = ""
-        missing = [reason for reason in decision["reasons"] if " result signature from " in reason]
-        if decision.get("changed_fulfillments"):
-            status = "Fulfillment changed · Review required"
-            action = "The saved signatures cover only the original results."
-        elif missing:
-            status = "Fulfillment signatures requested"
-            action = (
-                "Review the result and evidence in Fulfillment. Ask the agent to sign your result."
-            )
-        if decision["reasons"] != ["Pre-run fulfillment pending"]:
-            details.extend(r for r in decision["reasons"] if r not in missing)
-    if not action:
-        details = [
-            reason
-            for reason in details
-            if not reason.startswith("Missing promise signature from ")
-            and reason != "Pre-run fulfillment pending"
+def register_status(app, decision, links):
+    detail = ""
+    if not decision or "pending" in decision["statuses"].values():
+        waiting = [
+            person["name"]
+            for actor, person in app.snapshot["registry"].items()
+            if not decision or decision["statuses"].get(actor) == "pending"
         ]
-        action = (
-            f"Waiting for {', '.join(waiting)}.\n"
-            "Ask the agent “Show me what I need to sign as [name].” "
-            "Review your promises, then approve or decline.\n"
-            "Each promise gets a separate signature. No notifications sent."
-        )
-    if links:
-        details.append("   •   ".join(links))
-    return "\n".join(
-        [f"Version {s['number']} · {status}", action + " Fictional exercise only.", *details]
-    )
+        if waiting and not (decision and "rejected" in decision["statuses"].values()):
+            prefix = "Signatures pending. " if decision else ""
+            detail = prefix + "Waiting for " + ", ".join(waiting) + "."
+            if not decision:
+                detail += " No notifications sent."
+    return activity.register(app, decision=decision, links=links, detail=detail)
 
 
-def show_stale(app, page):
+def show_stale(app, page, decision):
     """Withdraw the displayed receipts without replacing the user's new proposal."""
+    if page.standalone:
+        header, _ = activity.register(app, decision=decision)
+        return page.update_status(app.google, header, proofs={})
     header = reviews.checked(
         app.work,
         "stale signatures",
@@ -460,7 +402,7 @@ def display(app, n, decision=None, *, checkpoint=True):
     page = app.read()
     if decision and decision.get("document_matches") is False:
         require(not page.matches(app.snapshot), "Document changed again. Verify again.")
-        return show_stale(app, page)
+        return show_stale(app, page, decision)
     parts, links = reviews.checked(app.work, f"display {n}", lambda: view(app, n, decision, page))
     proofs = (
         reviews.checked(
@@ -485,9 +427,7 @@ def display(app, n, decision=None, *, checkpoint=True):
                 for name, url in links.items()
                 if url not in linked and name != "Earlier signed scope"
             }
-        header = reviews.checked(
-            app.work, "register status", lambda: register_status(app.work, s, decision, links)
-        )
+        header, links = register_status(app, decision, links)
         return page.update_status(app.google, header, links, proofs)
     actual = page.render(
         app.google,

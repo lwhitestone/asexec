@@ -453,24 +453,29 @@ def link(block):
     return next(iter(links), None) if len(links) <= 1 else ""
 
 
-def format_requests(tab, start, end, rows, style):
+def format_requests(tab, start, end, rows, style, *, guide=True):
     width = style.get("pageSize", {}).get("width", {}).get("magnitude", 612)
     width -= sum(style.get(k, {}).get("magnitude", 72) for k in ("marginLeft", "marginRight"))
     require(width >= 200, "Insufficient space for the register")
     grid = cells(rows)
-    legend = GUIDE
+    legend = GUIDE if guide else ""
     batch = [
         dict(deleteContentRange=dict(range=dict(tabId=tab, startIndex=start, endIndex=end))),
-        dict(insertText=dict(location=dict(tabId=tab, index=start), text=legend)),
-        dict(
-            updateTextStyle=dict(
-                range=dict(tabId=tab, startIndex=start, endIndex=start + len(legend)),
-                textStyle=dict(fontSize=dict(magnitude=10, unit="PT"), bold=False),
-                fields="fontSize,bold",
-            )
-        ),
-        *insert(tab, start + len(legend), grid, width - 4),
     ]
+    if legend:
+        batch.extend(
+            [
+                dict(insertText=dict(location=dict(tabId=tab, index=start), text=legend)),
+                dict(
+                    updateTextStyle=dict(
+                        range=dict(tabId=tab, startIndex=start, endIndex=start + len(legend)),
+                        textStyle=dict(fontSize=dict(magnitude=10, unit="PT"), bold=False),
+                        fields="fontSize,bold",
+                    )
+                ),
+            ]
+        )
+    batch.extend(insert(tab, start + len(legend), grid, width - 4))
     # Each first-cell paragraph break moves with the author-editable promise.
     offset = start + len(legend) + 4
     for i, row in enumerate(grid):

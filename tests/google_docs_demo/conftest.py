@@ -75,8 +75,9 @@ class Memory:
         # and named ranges are exercised separately and against the live adapter.
         for i, op in enumerate(requests):
             if "insertTable" in op:
-                assert "deleteContentRange" in requests[i - 3]
-                requests = requests[: i - 3]
+                start = i - 1 if "deleteContentRange" in requests[i - 1] else i - 3
+                assert "deleteContentRange" in requests[start]
+                requests = requests[:start]
                 break
         for r in requests:
             if "deleteContentRange" in r:

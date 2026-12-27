@@ -9,7 +9,7 @@ from pathlib import Path
 
 import asexec
 
-from . import docs, fixture, history, policy, records, reviews, storage, table
+from . import activity, docs, fixture, history, policy, records, reviews, storage, table
 from .google import DOC
 from .policy import BASE, HERE, digest, require
 from .records import inside, load_json, prefix, save
@@ -320,7 +320,7 @@ class Workflow:
                 self._publish_proposal(page, prior, unmarked=unmarked, clone=clone)
             elif page.standalone:
                 if not self.current["requests"]:
-                    self._show_acceptance(page, prior)
+                    self._show_acceptance(page)
             elif docs.badge(prior) not in page.part(docs.UPDATE).splitlines():
                 # Repair a removed display field without changing the signer snapshot.
                 lines = page.part(docs.UPDATE).splitlines()
@@ -585,6 +585,9 @@ class Workflow:
 
     def _publish_proposal(self, page, snap, **options):
         self.google.private(page.doc)
+        if page.standalone or options.get("unmarked"):
+            detail = docs.review_notice(snap) if snap["issues"] else ""
+            options["activity_header"] = activity.register(self, detail=detail)[0]
         page.show_proposal(self.google, snap, **options)
         if not self.state.get("proposal_visible"):
             self.state["proposal_visible"] = True
@@ -642,18 +645,10 @@ class Workflow:
             )
 
         if page.standalone and not self.current["requests"]:
-            self._show_acceptance(page, s)
+            self._show_acceptance(page)
 
-    def _show_acceptance(self, page, s):
-        header = reviews.checked(
-            self.work,
-            "acceptance notice",
-            lambda: (
-                f"Version {s['number']} · Register accepted · No signatures requested\n"
-                "Next, type request to ask each signer for a commitment. "
-                "Fictional exercise only."
-            ),
-        )
+    def _show_acceptance(self, page):
+        header, _ = activity.register(self, detail="Register accepted. No signatures requested.")
         page.update_status(self.google, header, proofs={})
 
     @history.operation
