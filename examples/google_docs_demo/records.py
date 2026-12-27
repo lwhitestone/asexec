@@ -408,6 +408,11 @@ def verify(root, s, phase):
         and all(statuses.get(a) == "approved" for a in assigned(s)["P2"]),
         reasons=reasons,
         asexec_checks=native,
+        evidence_ids={
+            phase: [pid for pid, note in data.get("evidence", {}).items() if note.strip()]
+            for phase, data in (("before", before), ("post", report))
+            if data and s.get("practice")
+        },
         statuses=statuses,
         records_accounted_for=accounted,
         promises_fulfilled=fulfilled,

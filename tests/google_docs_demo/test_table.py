@@ -121,13 +121,25 @@ def test_timed_register_ignores_forged_counts_and_preserves_result_requirements(
     ]
     grid = table.cells(rows)
     assert grid[0] == ["Promise", "Who signs", "Fulfillment"]
-    assert grid[1][2] == "By approval"
-    legacy = [table.LEGACY_TIMED] + [[a, b, "Approved by everyone", c] for a, b, c in grid[1:]]
+    assert grid[1] == ["P1\nApprove plan", "Pat", "Not required"]
+    assert grid[2] == ["P2\nTest stop\nEvidence needed · Log", "Jo", "Before experiment starts"]
+    assert grid[3] == ["P3\nArchive", "Jo", "After experiment completes"]
+    legacy = [table.LEGACY_TIMED] + [
+        [
+            r["id"] + "  " + r["applies"] + "\n" + r["commitment"],
+            r["actors"][0],
+            "Approved by everyone",
+            r["evidence"],
+        ]
+        for r in rows
+    ]
     ranges = {f"risk.sources.P{i}.L{i}": {"namedRanges": [{}]} for i in range(1, 4)}
     proofs = {}
     assert table.decode(native(grid), ranges, proofs) == rows and not proofs
     assert table.decode(native(legacy), ranges, {}) == rows
-    grid[2][2] = "Log and witness"
+    grid[3][0] = "P3 L3\nArchive"
+    assert table.decode(native([grid[0], grid[3]]), {}) == [rows[2]]
+    grid[2][0] += " and witness"
     assert table.decode(native(grid), ranges)[1]["evidence"] == "Log and witness"
 
 

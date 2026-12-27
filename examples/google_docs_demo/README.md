@@ -35,12 +35,16 @@ directory and an unmarked draft to change it. The tool never messages anyone.
 
 Read every proposal critically. The agent can miss a duty or split one incorrectly.
 Edit the plan and table together if they disagree. In the first cell keep the
-promise ID and timing above the action. Each signer has a separate line in
-the second column. Fulfillment shows the result requirement. If the promise
-is to approve a plan, the signed approval can itself be the record.
+promise ID above the action. Include any required supporting record on a
+separate line starting with `Evidence needed · `. Put each signer on a separate
+line in the second column. In **Fulfillment**, choose **Not required** for
+approval alone, **Before experiment starts** for a prerequisite, or
+**After experiment completes** for a later result.
 
 After verification, a linked name opens that person’s signed promise. The
-result link in the same row opens their signed outcome. A name or count typed
+result link in Fulfillment opens their signed outcome. If you supplied an
+evidence note, open the evidence link below it and find the promise ID
+in the shared report for that stage. A name or count typed
 in the Doc never creates a signature. Use the verification command for a
 fresh check. Practice groups duties into one record per person and phase.
 
@@ -50,7 +54,7 @@ For example, add this row to the sample.
 
 | Promise | Who signs | Fulfillment |
 | --- | --- | --- |
-| P3 L1 After run<br>Review the archived counts after landing. | Casey<br>Morgan | Joint count review |
+| P3 L1<br>Review the archived counts after landing. | Casey<br>Morgan | After experiment completes |
 
 Repeat `practice` to see what needs review. Deleting a required promise alone
 blocks approval. Restore it or revise the underlying plan and reconcile all duties.
@@ -61,7 +65,7 @@ For a completed run, repeat it to recheck or use
 Keep the private work path for later shells. For a clean test use a fresh
 directory and another draft. Do not reuse a marked Doc in a new session.
 
-Use Approval for a decision, Before launch for a prerequisite and After run for a later result. Request commitments first. Add evidence when signing the result. A note is optional for “Signed result”. Practice cannot validate the truth of those statements or authorize an external system.
+Request commitments first. Enter evidence when recording the result. You may skip the note when the promise only requires a signed statement. Practice cannot validate the truth of those statements or authorize an external system.
 The separate Epoch example below uses its own predefined controls and checks.
 
 ## Replay the example

@@ -7,6 +7,17 @@ from .policy import PHASES, require
 LEGACY_TIMED = ["Promise", "Who signs", "Commitment", "Fulfillment"]
 TIMED = ["Promise", "Who signs", "Fulfillment"]
 GUIDE = (
+    "Sign each promise first. “Not required” means the approval alone is enough. "
+    "Signed results and evidence links appear below the timing in Fulfillment."
+)
+TIMING = {
+    "Approval": "Not required",
+    "Before launch": "Before experiment starts",
+    "After run": "After experiment completes",
+}
+BY_LABEL = {label: key for key, label in TIMING.items()}
+NEEDED = "\nEvidence needed · "
+OLD_GUIDE = (
     "Sign each promise before launch. An approval needs no second signature. "
     "For other promises, each signer signs the result when due and includes any required evidence."
 )
@@ -30,13 +41,18 @@ def cells(promises):
     matrix = [TIMED]
     for row in promises:
         names = row["actors"]
-        matrix.append(
-            [
-                f"{row['id']}  {row['applies']}\n{row['commitment']}",
-                "\n".join(names) or "Unassigned",
-                row["evidence"],
-            ]
-        )
+        heading = row["id"]
+        timing = row["applies"]
+        action = row["commitment"]
+        result = row["evidence"]
+        if timing in TIMING:
+            default = "By approval" if timing == "Approval" else "Signed result"
+            if result != default:
+                action += NEEDED + result
+            result = TIMING[timing]
+        else:
+            heading += "  " + timing
+        matrix.append([heading + "\n" + action, "\n".join(names) or "Unassigned", result])
     return matrix
 
 
@@ -159,12 +175,15 @@ def decode(table, ranges, proofs=None):
         pid, *fields = heading.split(maxsplit=1)
         # For added rows, authors can enter the source immediately after the ID.
         require(
-            re.fullmatch(r"P[1-9]\d*", pid) and fields,
+            re.fullmatch(r"P[1-9]\d*", pid) and (fields or grid[0] == TIMED),
             "Use a promise ID and timing on the first line",
         )
-        timing = fields[0]
+        timing = fields[0] if fields else ""
         clauses = sources.get(pid, [])
-        if match := re.fullmatch(r"((?:[LC]\d+ )+)(.+)", timing):
+        if grid[0] == TIMED and re.fullmatch(r"[LC]\d+(?: [LC]\d+)*", timing):
+            clauses = timing.split()
+            timing = ""
+        elif match := re.fullmatch(r"((?:[LC]\d+ )+)(.+)", timing):
             clauses = match[1].split()
             timing = match[2]
         require(clauses, f"Add a source after {pid}, for example {pid} L1 Before launch")
@@ -189,6 +208,15 @@ def decode(table, ranges, proofs=None):
                 results[line] = url
             if signed or results:
                 proofs[pid] = [signed, results]
+        if not timing:
+            require(evidence in BY_LABEL, f"Review fulfillment timing for {pid}")
+            timing = BY_LABEL[evidence]
+            commitment, separator, detail = commitment.partition(NEEDED)
+            evidence = (
+                detail
+                if separator
+                else ("By approval" if timing == "Approval" else "Signed result")
+            )
         if grid[0] == HEADER:
             prefix = re.match(
                 r"^(?:\d+ of \d+ signed|External auditor needed|Signer needed)(?:\. |\.?$)",

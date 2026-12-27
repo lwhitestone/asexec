@@ -134,7 +134,13 @@ class Page:
                 continue
             require(
                 self.text[start:a]
-                in ("\n", table.LEGEND + "\n", table.DIRECT + "\n", table.GUIDE + "\n")
+                in (
+                    "\n",
+                    table.LEGEND + "\n",
+                    table.DIRECT + "\n",
+                    table.GUIDE + "\n",
+                    table.OLD_GUIDE + "\n",
+                )
                 and (b == limit or list(self.anchors) == COMPACT),
                 "Review unexpected text in the register",
             )
@@ -224,7 +230,7 @@ class Page:
                 if self.tables and self.tables[-1][0] > last:
                     start, end, _ = self.tables[-1]
                     start -= 1
-                    for legend in (table.LEGEND, table.DIRECT, table.GUIDE):
+                    for legend in (table.LEGEND, table.DIRECT, table.GUIDE, table.OLD_GUIDE):
                         if self.text[:start].endswith(legend):
                             start -= len(legend)
                     grid = start, end

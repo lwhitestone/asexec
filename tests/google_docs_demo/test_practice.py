@@ -6,7 +6,7 @@ from copy import deepcopy
 
 import pytest
 
-from examples.google_docs_demo import docs, policy, practice, records
+from examples.google_docs_demo import acceptance, docs, policy, practice, records
 from examples.google_docs_demo.__main__ import sign, verify
 
 PEOPLE = ["Ari", "Jo"]
@@ -82,6 +82,14 @@ def test_generic_round_trip_and_reapproval(custom):
     app.publish()
     result = app.check("post")
     assert result["promises_fulfilled"] and result["outcomes"]["P2"] == "fulfilled"
+    _, links = acceptance.view(app, 7, result, app.read())
+    proofs = acceptance.row_links(old, result, links)
+    assert proofs["P1"][1]["Evidence · Pre-run"] == links["Synthetic checks"]
+    assert proofs["P2"][1]["Evidence · Post-run"] == links["Inputs, output and local log"]
+    assert "Evidence · Pre-run" not in proofs["P2"][1]
+    assert "Evidence · Post-run" not in proofs["P1"][1]
+    result["evidence_ids"]["post"] = []
+    assert "Evidence · Post-run" not in acceptance.row_links(old, result, links)["P2"][1]
     app.read().edit(
         app.google, docs.REGISTER, old["text"].replace("Inspect pump", "Inspect pump twice")
     )

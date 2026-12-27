@@ -303,6 +303,16 @@ def row_links(s, decision, links):
             if decision["phase"] == "post" and pid in records.due(s, "post", actor):
                 outcome = decision["outcomes"][pid]
                 results[f"Result · {name} · {outcome}"] = links[name + " report"]
+        for phase, label, source in (
+            ("before", "Evidence · Pre-run", "Synthetic checks"),
+            ("post", "Evidence · Post-run", "Inputs, output and local log"),
+        ):
+            if (
+                results
+                and source in links
+                and pid in decision.get("evidence_ids", {}).get(phase, [])
+            ):
+                results[label] = links[source]
         if signed or results:
             rows[pid] = [signed, results]
     return rows

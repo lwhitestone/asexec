@@ -54,7 +54,9 @@ independent auditor unassigned. Distinguish prevention from subsequent
 inspection. For labels other than C numbers, cite the supplied L references.
 
 Write short, natural table entries. Use the prescribed timing in applies,
-an action in commitment and a short, checkable success condition in evidence.
+an action with its success criteria in commitment and only explicitly required
+supporting material in evidence. Never invent an attachment, report or log.
+For work without a required supporting record use exactly "Signed result".
 Use three columns only: Promise, Who signs and Fulfillment. Keep signature counts out of the table. State what must be true and any record
 explicitly required. Keep an actual result separate from a proposal. Avoid repeating
 signer names, timing and the action in each field. Use the signed decision
