@@ -232,6 +232,9 @@ section markers. Keep the generated section breaks when changing headings.
 
 One operator can switch between the seven fictional people. Use the same private
 directory, one command at a time. Each signer gets their own local key and request.
+Use full names in the Doc. Short actor IDs belong in the example commands.
+Chris is the stop owner and Sam is the backup. Both have stop authority in
+the fictional scenario.
 There are no messages, shared Google identities or independent human approvals.
 Use a fresh directory for this walkthrough. After Step 1, use the commands below.
 The unattended `demo` command would answer outstanding requests automatically.

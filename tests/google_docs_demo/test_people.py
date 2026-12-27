@@ -87,6 +87,16 @@ def test_incomplete_author_edit_is_preserved(ready, bad):
     assert "Review required" in ready.read().part(docs.UPDATE)
 
 
+def test_short_cli_id_in_signer_cell_requires_full_name(ready):
+    page = ready.read()
+    edited = page.part(docs.REGISTER).replace("Alex Sample", "alex", 1)
+    page.edit(ready.google, docs.REGISTER, edited)
+    proposed = ready.sync()
+    assert "full signer name Alex Sample" in str(proposed["issues"])
+    assert ready.read().part(docs.REGISTER) == edited
+    assert not ready.check()["ready"] and not ready.current["requests"]
+
+
 def test_sync_preserves_unresolved_role_review(ready):
     rows = docs.parse_register(ready.snapshot["text"])
     duty = next(r for r in rows if r["id"] == "P9")
@@ -115,6 +125,9 @@ def test_sync_preserves_unresolved_role_review(ready):
 def test_change_recheck_and_new_check_signed_by_both(ready):
     app = ready
     old = app.snapshot
+    _, fixed = policy.task(old["plan"])
+    assert fixed["stop_coverage"] == records.checks(old)["observations"]["P9"]
+    assert "stop_coverage" not in policy.task("A new plan", people=["Chris"])[1]
     reviewed_agent(app, ["P9", "P14"])
     rows = docs.parse_register(old["text"])
     next(r for r in rows if r["id"] == "P9")["commitment"] = (

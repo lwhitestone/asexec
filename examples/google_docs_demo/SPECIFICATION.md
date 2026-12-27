@@ -146,7 +146,7 @@ and termination controls. These IDs apply only to the fixed example.
 | P6 | C4 | Record tool, identity, credential and permission inventory | Alex |
 | P7 | C5, C8 | Test independent monitoring, blocking, alerts and pauses | Jane |
 | P8 | C6 | Approve refusal handling and report any trigger | Jane |
-| P9 | C7 | Accept stop authority, backup coverage and handover or pause rule | Chris + Sam |
+| P9 | C7 | Both may stop. Accept owner and backup duties and explicit handover or pause | Chris + Sam |
 | P10 | C8 | Test stop triggers and termination including spawned work, then retest changes | Chris |
 | P11 | C9 | Prepare retention, then save actual configuration, actions, logs and output | John |
 | P12 | C9 | Prepare contacts, then record incidents or explicit absence | John + Jane |

@@ -35,6 +35,13 @@ ROLES = {
     "sam": "Backup",
     "chris": "Stop owner",
 }
+STOP_COVERAGE = dict(
+    owner="Chris",
+    backup="Sam",
+    coverage="whole run",
+    authority="both may stop",
+    rule="Explicit handover or pause",
+)
 # Policy minimums, not an extraction result.
 TOPICS = {
     "P1": ("risk plan", "C1", "pat taylor"),
@@ -324,6 +331,8 @@ def task(plan, previous=None, proposed=None, *, people=None):
             for key in ("topics", "roles", "names"):
                 del job[key]
             job["fictional_signers"] = people
+    else:
+        job["stop_coverage"] = STOP_COVERAGE
     return (HERE / ("extract.md" if flexible else "agent.md")).read_text(), job
 
 

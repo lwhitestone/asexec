@@ -10,6 +10,8 @@ value specified for its ID (use "Before each launch" for all other IDs).
 Use one line per field without vertical bars. Cite C3 and C9 for restart. For P2 use
 only external as the consent signer. The adapter separately requires Jane and Alex
 to review any no-contact exception. Use lowercase first names for other actor IDs.
+For C7, stop_coverage describes the fixed fictional roles and authority. Require
+both people to accept their own responsibilities. Flag conflicts with these rules.
 Identify new obligations beyond the topic list and ambiguous requirements in issues.
 Missing signatures or test results are expected and are not extraction issues.
 

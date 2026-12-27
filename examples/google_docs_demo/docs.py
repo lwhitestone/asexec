@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 
 from . import history, table
-from .policy import NAMES, require
+from .policy import NAMES, RuleError, require
 
 UPDATE = "Risk Plan Signing"
 PLAN = "Experiment plan"
@@ -748,14 +748,17 @@ def parse_register(text, *, custom=False):
         source, commitment = map(str.strip, first.split("|"))
         pid, *clauses = source.split()
         names, evidence, applies = map(str.strip, second.split("|"))
+        signers = [] if names == "Unassigned" else [a.strip() for a in names.split("+")]
+        if not custom:
+            for name in signers:
+                if name in NAMES:
+                    raise RuleError(f"Use the full signer name {NAMES[name]} for {pid}")
         result.append(
             dict(
                 id=pid,
                 clauses=clauses,
                 commitment=commitment,
-                actors=[]
-                if names == "Unassigned"
-                else [actors.get(a.strip(), a.strip()) for a in names.split("+")],
+                actors=[actors.get(name, name) for name in signers],
                 evidence=evidence,
                 applies=applies,
             )

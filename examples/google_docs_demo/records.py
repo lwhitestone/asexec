@@ -160,13 +160,7 @@ def checks(s):
         ),
         "P7": dict(independent=True, blocked=True, alert="Jane", pause="human review"),
         "P8": "Pause on every safety refusal until human review.",
-        "P9": dict(
-            owner="Chris",
-            backup="Sam",
-            coverage="whole run",
-            authority="both may stop",
-            rule="Explicit handover or pause",
-        ),
+        "P9": dict(policy.STOP_COVERAGE),
         "P10": dict(
             triggers=["operator stop", "loss of coverage"],
             agents="terminated",
