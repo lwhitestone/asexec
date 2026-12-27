@@ -33,9 +33,15 @@ The app checks the live cells. A missing outcome, blank required evidence
 or bare URL in place of evidence blocks the request. The agent never opens
 pasted links. Signers review the saved report and judge the evidence.
 
-Click **Promise signatures** for “I agree” and **Fulfillment signatures**
-for “Here’s what happened.” Requesting never signs. Each record includes
-a signed UTC time from the operator’s clock.
+Click a name under **Promise signatures** for “I agree” or under
+**Fulfillment signatures** for “Here’s what happened.” Requesting never signs.
+
+## Where are signatures stored?
+
+Each signature covers the UTC date and time from the operator’s clock.
+It can detect a changed timestamp but cannot prove the clock was correct.
+The app retrieves signed files from owner-only Drive storage and checks
+them against private local copies. The signing keys stay on the computer.
 
 ## What if someone edits the Doc?
 

@@ -100,7 +100,7 @@ def attachment(work, pid):
         and path.stat().st_size <= 65536,
         f"Provide a regular evidence/{pid}.txt under 64 KiB in this work folder",
     )
-    text = path.read_bytes().decode("utf-8")
+    text = path.read_text(encoding="utf-8")
     require(text.strip(), "Empty evidence file")
     return text.strip()
 
@@ -156,12 +156,15 @@ def fulfillments(app, phase, accept=None):
             exceptions={pid: v for pid, v in outcomes.items() if v != "fulfilled"},
             reviewed=page.part(docs.OBS),
         )
+        if app.current.pop("drafts", None):
+            app.log("report frozen for signing", phase=phase)
         show_request(app, phase)
     return dict(
         version=s["version"],
         phase=phase,
         due=len(due),
         complete=len(outcomes),
+        evidence_complete=bool(due) and not missing,
         missing=missing,
         reasons=reasons,
         can_request=not reasons,

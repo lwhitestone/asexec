@@ -659,7 +659,14 @@ def test_check_request_sign_and_change_evidence_separately(custom, monkeypatch):
         return page
 
     monkeypatch.setattr(app, "read", read)
-    for text in ("", "    ", "Done.", "Fulfilled", "Fulfilled\nhttps://example.org/file"):
+    for text in (
+        "",
+        "    ",
+        "Done.",
+        "Fulfilled",
+        "Fulfilled\nhttps://example.org/file",
+        "Fulfilled\n…\u200b",
+    ):
         cells["P1"] = dict(text=text, links=[])
         failure = practice.fulfillments(app, "before", "attempt")
         assert not failure["can_request"] and set(failure["missing"]) == {"P1"}
@@ -698,6 +705,18 @@ def test_check_request_sign_and_change_evidence_separately(custom, monkeypatch):
     cells["P1"] = saved
     cells["P2"] = dict(text="First draft for later", links=[])
     assert app.check()["ready"]
+
+
+@pytest.mark.parametrize("removed", ["Inspect pump", "Ari + Jo", "Before launch", "Inspection"])
+def test_promise_cleared_between_acceptance_and_request_blocks_delivery(custom, removed):
+    s = custom.snapshot
+    custom.accept("john", policy.digest(s))
+    assert removed in s["text"]
+    custom.read().edit(custom.google, docs.REGISTER, s["text"].replace(removed, ""))
+    with pytest.raises(ValueError):
+        custom.request(s["version"])
+    assert not custom.current["requests"]
+    assert not (custom.work / "files" / records.prefix(s) / "plan.json").exists()
 
 
 def test_explicit_text_attachment_only_reads_one_reviewed_workspace_file(tmp_path):

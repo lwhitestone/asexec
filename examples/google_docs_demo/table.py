@@ -357,20 +357,23 @@ def decode(table, ranges, proofs=None, notes=None):
                         "Review unexpected text in the result cell",
                     )
                     draft.append(line)
+                    offset = 0
                     for e in block["paragraph"]["elements"]:
                         run = e["textRun"]
                         target = run.get("textStyle", {}).get("link")
-                        if target and run["content"].strip("\n"):
-                            links.append(target.get("url") or target)
+                        label = run["content"].rstrip("\n")
+                        if target and label:
+                            # Distinguish repeated captions even when an outcome is prepended.
+                            field = f"{draft.count(line)} {line}"
+                            add_link(links, field, offset, label, target.get("url") or target)
+                        offset += len(label)
                     continue
                 require(line not in results, "Duplicate result entry")
                 # Docs can remove the hyperlink while leaving its caption.
                 # Preserve the mismatch so verify --update repairs it from records.
                 results[line] = link(block)
             if notes is not None and (any(x.strip() for x in draft) or links):
-                notes[pid] = dict(
-                    text="\n".join(line for line in draft if line.strip()).strip(), links=links
-                )
+                notes[pid] = dict(text="\n".join(draft).strip(), links=links)
             if signed or results:
                 proofs[pid] = [signed, results]
         if not timing:

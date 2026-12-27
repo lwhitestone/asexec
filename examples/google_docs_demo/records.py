@@ -151,7 +151,15 @@ def read_result(text):
 def has_evidence(text):
     # A reference alone does not supply the contents of the referenced file.
     body = re.sub(r"https?://\S+", "", text, flags=re.I).strip(" .:–—-\n\t").casefold()
-    return body not in {"", "pending", "tbd", "n/a", "done", "passed", "pass", "fulfilled"}
+    return any(c.isalnum() for c in body) and body not in {
+        "pending",
+        "tbd",
+        "n/a",
+        "done",
+        "passed",
+        "pass",
+        "fulfilled",
+    }
 
 
 def inspect_results(s, phase, notes):

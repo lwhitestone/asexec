@@ -258,7 +258,27 @@ def test_unsigned_note_and_link_do_not_change_the_promise_or_grant_approval():
     )
     cell["content"].append(line)
     assert table.decode(grid, {}, proofs, notes) == original
-    assert notes == {"P5": {"text": "Done. Check it. 🧪", "links": ["https://example.org/log"]}}
+    assert notes["P5"]["text"] == "Done. Check it. 🧪"
+    assert [item["target"] for item in notes["P5"]["links"]] == ["https://example.org/log"]
+    # Font changes can split a hyperlink. They do not move or retarget it.
+    before = deepcopy(notes)
+    second = deepcopy(run)
+    run["content"], second["content"] = "Done. ", "Check it. 🧪\n"
+    second["textStyle"]["bold"] = True
+    line["paragraph"]["elements"].append({"textRun": second})
+    assert table.decode(grid, {}, {}, notes) == original and notes == before
+    second["textStyle"]["link"]["url"] += "?other"
+    assert table.decode(grid, {}, {}, notes) == original and notes != before
+    # Moving a link between identical lines still changes which observation it cites.
+    plain = deepcopy(line)
+    for element in plain["paragraph"]["elements"]:
+        element["textRun"]["textStyle"].pop("link")
+    cell["content"].append(plain)
+    table.decode(grid, {}, {}, notes)
+    before = deepcopy(notes)
+    cell["content"][-2:] = [plain, line]
+    table.decode(grid, {}, {}, notes)
+    assert notes["P5"]["text"] == before["P5"]["text"] and notes != before
     assert not proofs and not table.author_links(grid)
 
 

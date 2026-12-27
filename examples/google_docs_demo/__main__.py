@@ -88,6 +88,9 @@ def sign(app, actor, phase, promise=None):
             if phase != "pre":
                 note = evidence["evidence"][pid] or "Signed statement"
                 print(f"Result · {packet['declaration'][pid]} · {note}")
+                if refs := evidence.get("doc_notes", {}).get(pid, {}).get("links"):
+                    print("References only. Linked contents are unverified.")
+                    show(refs)
         else:
             print(f"\n{pid} / {' '.join(row['clauses'])} / {who} / {packet['declaration'][pid]}")
             print(f"{row['commitment']}  [{row['applies']}]")

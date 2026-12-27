@@ -754,7 +754,15 @@ class Page:
             prior = expected.get(pid, dict(text="", links=[]))
             lines = [prior["text"], text] if append else [text, prior["text"]]
             expected[pid] = dict(text="\n".join(lines).strip(), links=prior["links"])
-            at = cells[2]["content"][-1 if append else 0]["endIndex"] - 1
+            blocks = cells[2]["content"]
+            at = blocks[-1 if append else 0]["endIndex"] - 1
+            # An author may have left blank paragraphs above a note. Keep them
+            # above the inserted outcome, outside the supplied evidence text.
+            if not append:
+                for block in blocks[1:]:
+                    if table.value({"content": [block]}).strip():
+                        break
+                    at = block["endIndex"] - 1
             requests.append(
                 dict(insertText=dict(location=dict(tabId=self.tab, index=at), text="\n" + text))
             )
