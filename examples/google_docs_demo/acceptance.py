@@ -1,6 +1,6 @@
 """Seven acts through the same operations as an interactive session."""
 
-from . import docs, policy, records
+from . import docs, policy, records, reviews
 from .policy import LIVE, NAMES, ROLES, digest, require
 from .records import MISSING_CONSENT, inside, load_json, prefix, save
 from .workflow import execution, observed
@@ -81,7 +81,11 @@ def view(app, step, decision, page):
     lines = []
     if base + "plan.json" in files:
         plan = link("Plan and exact setup", base + "plan.json")
-        tests = link("Synthetic checks", base + "preflight.json")
+        tests = (
+            link("Synthetic checks", base + "preflight.json")
+            if base + "preflight.json" in files
+            else "Awaiting results"
+        )
         parts[docs.EVIDENCE] = f"{plan}   •   {tests}" + (
             "" if practice else "   •   No Epoch consent granted."
         )
@@ -169,7 +173,9 @@ def view(app, step, decision, page):
         for a in decision["asexec_checks"]:
             name = s["registry"][a]["name"]
             entry = link(name + " decision", base + a + ".json")
-            if decision["phase"] == "post":
+            if records.due(s, "before", a) and base + a + "-before.json" in files:
+                entry += "   /   " + link(name + " pre-run result", base + a + "-before.json")
+            if decision["phase"] == "post" and records.due(s, "post", a):
                 entry += "   /   " + link(name + " report", base + a + "-post.json")
             lines.append(entry)
     if step == 7 and decision["records_accounted_for"]:
@@ -233,9 +239,7 @@ def stage(app, n):
     if n == 5:
         page = app.read()
         plan, _ = page.inputs()
-        if plan == app.state["draft"]:
-            page.edit(app.google, docs.PLAN, policy.clone_edit(plan))
-        s = app.sync()
+        s = app.sync(clone=plan == app.state["draft"])
         require(
             s["scenario_setup"]["requested_contact"] == "clone" and s["diff"] and not s["issues"],
             "Unexpected edit",
@@ -274,11 +278,99 @@ def stage(app, n):
     print(f"Step {n} • {STATUS[n - 1]} • {app.state['doc_url']}", flush=True)
 
 
+def row_links(s, decision, links):
+    """Only a verified record can supply a link. A displayed link never grants approval."""
+    rows = {}
+    if not decision:
+        return rows
+    assigned = records.assigned(s)
+    for row in s["register"]:
+        pid = row["id"]
+        signed, results = {}, {}
+        for actor in assigned[pid]:
+            if decision["statuses"].get(actor) != "approved":
+                continue
+            name = s["registry"][actor]["name"]
+            url = links[name + " decision"]
+            if actor in row["actors"] or name in row["actors"]:
+                signed[name] = url
+            elif pid == "P2" and decision["exemption_verified"]:
+                results["Review · " + name] = url
+            if pid in records.due(s, "before", actor) and name + " pre-run result" in links:
+                results[f"Result · {name} · {decision['outcomes'][pid]}"] = links[
+                    name + " pre-run result"
+                ]
+            if decision["phase"] == "post" and pid in records.due(s, "post", actor):
+                outcome = decision["outcomes"][pid]
+                results[f"Result · {name} · {outcome}"] = links[name + " report"]
+        if signed or results:
+            rows[pid] = [signed, results]
+    return rows
+
+
+def register_status(s, decision, parts, links):
+    """A short handoff above the table. Names and results link to the verified records."""
+    status = "Signatures requested · Responses pending"
+    action = "Next, review and sign each request in the terminal."
+    details = []
+    if decision:
+        status = "Blocked"
+        action = "Resolve the outstanding items before continuing."
+        if decision["phase"] == "post":
+            status = "Results signed" if decision["records_accounted_for"] else "Results incomplete"
+            action = (
+                "Review the signed outcomes in Status."
+                if decision["records_accounted_for"]
+                else "Collect the missing result signatures."
+            )
+            details.append(
+                f"Records accounted for = {decision['records_accounted_for']}"
+                f"   •   Promises fulfilled = {decision['promises_fulfilled']}"
+            )
+            if decision["records_accounted_for"]:
+                details.extend(
+                    parts[docs.RECORDS].split("Observed fixture results\n")[-1].splitlines()[:4]
+                )
+        elif decision["ready"]:
+            status = "Signed · Local fixture ready"
+            action = "Next, type run to start the local sum."
+        elif decision["reasons"] == ["Pre-run fulfillment pending"]:
+            status = "Promises signed · Pre-run results pending"
+            action = "Next, record and sign the checks due before launch."
+        elif "pending" in decision["statuses"].values():
+            status = "Signatures pending · Launch blocked"
+            action = "Next, collect the remaining signatures."
+        details.extend(decision["reasons"])
+    if links:
+        details.append("   •   ".join(links))
+    return "\n".join(
+        [f"Version {s['number']} · {status}", action + " Fictional exercise only.", *details]
+    )
+
+
 def display(app, n, decision=None, *, checkpoint=True):
     page = app.read()
-    parts, links = view(app, n, decision, page)
+    parts, links = reviews.checked(app.work, f"display {n}", lambda: view(app, n, decision, page))
+    proofs = (
+        reviews.checked(
+            app.work, "signature links", lambda: row_links(app.snapshot, decision, links)
+        )
+        if decision
+        else {}
+    )
+    if page.standalone:
+        s = app.snapshot
+        require(page.inputs() == (s["plan"], s["text"]), "Author edits require sync")
+        header = reviews.checked(
+            app.work, "register status", lambda: register_status(s, decision, parts, links)
+        )
+        return page.update_status(app.google, header, links, proofs)
     actual = page.render(
-        app.google, parts, links, insert_register=n == 2 and app.state.get("stage") == 1
+        app.google,
+        parts,
+        links,
+        insert_register=n == 2 and app.state.get("stage") == 1,
+        proofs=proofs,
     )
     if not checkpoint:
         return actual

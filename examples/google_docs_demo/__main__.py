@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from subprocess import SubprocessError
 
-from . import docs, policy, records
+from . import docs, records
 from .acceptance import display, export_pdf, replay
 from .google import Google
 from .policy import digest, require
@@ -25,20 +25,15 @@ def request(app, token):
     s = app.snapshot
     app.accept("john", token)
     changed = bool(s["previous"])
-    created = not app.current["requests"]
-    if created:
-        if changed:
-            display(app, 5, app.check(), checkpoint=app.state["stage"] == 4)
-        else:
-            display(app, 2, checkpoint=app.state["stage"] < 2)
     requests = app.request(s["version"])
     # A prior process may have saved requests but failed to refresh the Doc.
     # Never rewind the display once any signer has already responded.
     folder = app.work / "files" / records.prefix(s)
-    if changed and not any((folder / f"{actor}.json").is_file() for actor in requests):
-        display(app, 5, app.check(), checkpoint=False)
-    elif app.state["stage"] == 2:
-        display(app, 3)
+    if not any((folder / f"{actor}.json").is_file() for actor in requests):
+        if changed:
+            display(app, 5, app.check(), checkpoint=app.state["stage"] == 4)
+        elif app.state["stage"] < 3:
+            display(app, 3)
     show(requests)
 
 
@@ -57,19 +52,24 @@ def sign(app, actor, phase):
     evidence = packet["evidence"]
     if phase == "pre":
         print("Proposed decisions if you approve. Declining rejects all listed duties.")
-        print("Synthetic preflight evidence. No external consent has been granted.")
+        print(
+            "Sign the promises only. Submit results when due."
+            if practice
+            else "Synthetic preflight evidence. No external consent has been granted."
+        )
     else:
         print(f"Fulfills {packet['fulfills']}. Review the observations and proposed outcomes.")
-        print(evidence["observations"])
-        show(evidence["observed"])
+        if phase == "post":
+            print(evidence["observations"])
+            show(evidence["observed"])
     for row in packet["duties"]:
         pid = row["id"]
         who = " + ".join(app.snapshot["registry"][a]["name"] for a in row["reviewers"])
         print(f"\n{pid} / {' '.join(row['clauses'])} / {who} / {packet['declaration'][pid]}")
         print(f"{row['commitment']}  [{row['applies']}]")
-        if practice and phase == "post":
+        if practice and phase != "pre":
             print(row["evidence"], evidence["evidence"][pid])
-        if phase == "pre":
+        if phase == "pre" and not practice:
             print(f"{row['evidence']} / {evidence['results'].get(pid, 'missing')}")
             observation = evidence["observations"].get(pid)
             print(observation if isinstance(observation, str) else json.dumps(observation))
@@ -85,7 +85,7 @@ def sign(app, actor, phase):
         )
     else:
         require(action == "fulfill", "Expected fulfill")
-        app.fulfill(actor, reviewed=packet["review"])
+        app.fulfill(actor, reviewed=packet["review"], phase=phase)
     print(f"Signed locally for {actor}. Use verify --update to publish and verify the records.")
 
 
@@ -174,12 +174,7 @@ def operate(app, args):
                 destination=args.destination,
             )
         case "sync" | "clone":
-            if args.operation == "clone":
-                page = app.read()
-                plan, _ = page.inputs()
-                require(policy.profile(plan) == "live", "Expected the reviewed live setup")
-                page.edit(app.google, docs.PLAN, policy.clone_edit(plan))
-            s = app.sync()
+            s = app.sync(clone=args.operation == "clone", reextract=args.reextract)
             token = digest(s) if not s["issues"] else None
             if sys.stdout.isatty():
                 print(docs.badge(s), app.state["doc_url"], s["proposal"]["summary"], sep="\n")
@@ -225,13 +220,22 @@ def main():
     parser.add_argument(
         "--destination", type=doc_id, help="Google Doc URL or ID. Sync edits the document in place."
     )
+    parser.add_argument(
+        "--reextract",
+        action="store_true",
+        help="Replace an unsigned proposal from the current plan, ignoring the old register",
+    )
     parser.add_argument("--pause", action="store_true")
     parser.add_argument("--until", type=int, choices=range(1, 8), default=7)
-    parser.add_argument("--phase", choices=["pre", "post"], default="pre")
+    parser.add_argument("--phase", choices=["pre", "before", "post"], default="pre")
     parser.add_argument("--actor")
     parser.add_argument("--accept", help="review token from sync or clone")
     parser.add_argument("--update", action="store_true", help="publish and refresh on verify")
     args = parser.parse_args()
+    if args.phase == "before" and args.operation != "sign":
+        parser.error("Use sign --phase before or verify --phase pre")
+    if args.reextract and args.operation != "sync":
+        parser.error("--reextract requires sync")
     if args.operation == "sign" and not args.actor:
         parser.error("sign requires --actor")
     if args.operation == "request" and not args.accept:

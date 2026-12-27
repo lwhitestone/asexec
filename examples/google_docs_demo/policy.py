@@ -278,7 +278,7 @@ def validate(plan, rows):
     return by_id
 
 
-def agent(plan, previous=None, proposed=None, *, people=None):
+def task(plan, previous=None, proposed=None, *, people=None):
     job = dict(
         mode="change review" if previous else "extraction",
         plan=plan,
@@ -299,10 +299,19 @@ def agent(plan, previous=None, proposed=None, *, people=None):
             for key in ("topics", "roles", "names"):
                 del job[key]
             job["fictional_signers"] = people
+    return (HERE / ("extract.md" if flexible else "agent.md")).read_text(), job
+
+
+def agent(plan, previous=None, proposed=None, *, people=None):
+    return ask(*task(plan, previous, proposed, people=people), Proposal).model_dump()
+
+
+def ask(prompt, job, schema_type):
+    """Every model call starts with a fresh context and no Google access."""
     with tempfile.TemporaryDirectory() as tmp:
         schema = Path(tmp) / "schema.json"
         output = Path(tmp) / "proposal.json"
-        schema.write_text(json.dumps(Proposal.model_json_schema()))
+        schema.write_text(json.dumps(schema_type.model_json_schema()))
         subprocess.run(
             [
                 "codex",
@@ -312,6 +321,10 @@ def agent(plan, previous=None, proposed=None, *, people=None):
                 'model_reasoning_effort="low"',
                 "--disable",
                 "apps",
+                "--disable",
+                "shell_tool",
+                "-c",
+                'web_search="disabled"',
                 "--skip-git-repo-check",
                 "--sandbox",
                 "read-only",
@@ -325,13 +338,11 @@ def agent(plan, previous=None, proposed=None, *, people=None):
             text=True,
             check=True,
             timeout=300,
-            input=(HERE / ("extract.md" if flexible else "agent.md")).read_text()
-            + "\n"
-            + json.dumps(job),
+            input=prompt + "\n" + json.dumps(job),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )
-        return Proposal.model_validate_json(output.read_bytes()).model_dump()
+        return schema_type.model_validate_json(output.read_bytes())
 
 
 def review_candidates(plan, response, people=None):
@@ -452,6 +463,9 @@ def roster(people):
     return {f"signer{i}": name for i, name in enumerate(people, 1)}
 
 
+PHASES = {"Approval": "approval", "Before launch": "before", "After run": "post"}
+
+
 def practice_setup(plan):
     return dict(
         target="Fictional plan, local sum fixture only",
@@ -486,6 +500,14 @@ def practice_issues(plan, rows, proposal, people, previous):
     if missing:
         issues.append("Review missing duties " + ", ".join(sorted(missing)))
     for pid, row in actual.items():
+        if row["applies"] not in PHASES:
+            issues.append(f"{pid} needs Approval, Before launch or After run")
+        if (
+            previous
+            and previous["plan"] == plan
+            and any(p["id"] == pid and p["applies"] != row["applies"] for p in previous["register"])
+        ):
+            issues.append(f"Explain the changed timing for {pid} in the plan")
         if len(set(row["actors"])) != len(row["actors"]):
             issues.append(f"{pid} duplicate signer")
         if row != expected.get(pid) and pid not in proposal["covered_edits"]:

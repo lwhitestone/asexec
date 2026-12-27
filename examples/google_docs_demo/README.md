@@ -29,19 +29,28 @@ Keep this checkout and CLI version for a whole run. Beta records are version-spe
 Start with the [quickstart](QUICKSTART.md). Use any fictional plan in ordinary
 paragraphs, lists or simple tables. The author supplies the full roster locally
 with `--people`. Only people assigned to duties receive requests. Separate
-multiple owners with ` + `. The roster is fixed for that directory. Use a new
+multiple signers with a line break in their cell. Everyone listed must sign.
+The roster is fixed for that directory. Use a new
 directory and an unmarked draft to change it. The tool never messages anyone.
 
 Read every proposal critically. The agent can miss a duty or split one incorrectly.
-Edit the plan and register together if they disagree. Use a fresh ID for each
-additional duty. Keep source references from the proposal, or use L1 for the
-first line of the plan, L2 for the second and so on. For example, add a new
-review to the sample by appending two lines to the register.
+Edit the plan and table together if they disagree. In the first cell keep the
+promise ID and timing above the action. Each signer has a separate line in
+the second column. Commitment counts signatures. Fulfillment shows the result requirement. If the promise
+is to approve a plan, the signed approval can itself be the record.
 
-```text
-P3  L1  |  Review the archived sample counts together.
-Casey + Morgan  |  Joint count review  |  After landing
-```
+After verification, a linked name opens that person’s signed promise. The
+result link in the same row opens their signed outcome. A name or count typed
+in the Doc never creates a signature. Use the verification command for a
+fresh check. Practice groups duties into one record per person and phase.
+
+For a new duty, insert a row with a new ID. Give the source after the ID,
+using L1 for the first plan line, L2 for the second, or a clause such as C4.
+For example, add this row to the sample.
+
+| Promise | Who signs | Commitment | Fulfillment |
+| --- | --- | --- | --- |
+| P3 L1 After run<br>Review the archived counts after landing. | Casey<br>Morgan | 0 of 2 signed | Joint count review |
 
 Repeat `practice` to see what needs review. Deleting a required promise alone
 blocks approval. Restore it or revise the underlying plan and reconcile all duties.
@@ -52,8 +61,7 @@ For a completed run, repeat it to recheck or use
 Keep the private work path for later shells. For a clean test use a fresh
 directory and another draft. Do not reuse a marked Doc in a new session.
 
-Practice requires explicit fictional evidence notes and human decisions. It
-cannot validate the truth of those statements or authorize an external system.
+Use Approval for a decision, Before launch for a prerequisite and After run for a later result. Request commitments first. Add evidence when signing the result. A note is optional for “Signed result”. Practice cannot validate the truth of those statements or authorize an external system.
 The separate Epoch example below uses its own predefined controls and checks.
 
 ## Replay the example
@@ -99,13 +107,29 @@ or relaunch an uncertain attempt.
 
 ## Review an existing draft
 
-For extraction only, use `uv run python -m examples.google_docs_demo sync --work "$(mktemp -d)" --destination "DOC_LINK"` to bind an owner-only Doc
-to a fresh private directory. Paste the full link in quotes. Use the same
-directory for later syncs. The [extraction prompt](extract.md) reads paragraphs,
+For extraction only, bind an owner-only Doc to a fresh private directory.
+Paste the full link in quotes. Save the work path for later syncs.
+
+```sh
+work="$(mktemp -d)"
+uv run python -m examples.google_docs_demo sync --work "$work" --destination "DOC_LINK"
+```
+
+To discard an **unaccepted** proposal and extract from the current plan alone,
+use `uv run python -m examples.google_docs_demo sync --work "$work" --reextract`.
+This replaces the register only after review. It refuses accepted or requested
+versions. Ordinary sync preserves edits.
+
+Each operation requires three consecutive unchanged reviews within 50 passes.
+Fresh Codex sessions check language. Deterministic checks rebuild protected
+outputs and verify records. A failed review publishes nothing for that step.
+See `reviews.jsonl` for local receipts.
+
+The [extraction prompt](extract.md) reads paragraphs,
 lists and ordinary table cells. It assigns source lines or clause IDs and
 lists issues, including unassigned responsibilities. Check the proposed entries
 in the Doc before taking action. Follow-up syncs preserve your register edits
-and list proposed differences under decisions. Newly suggested duties there
+and identify proposed differences for review. Newly suggested duties there
 need review and reconciliation with the register.
 
 Outside practice, signing uses the demo's vetted scope and evidence rules. Extracting a different
@@ -177,18 +201,17 @@ refuse changed inputs even before sync.
   Changes require fresh review, requests and signatures. The two signing profiles cover the original
   live and clone plans, including rearranged paragraphs. An unfamiliar target, changed
   authority, unknown evidence requirement or ambiguous duty blocks approval.
-- Keep both lines of each row. A clarification within an existing evidence
+- Keep the timing and action on separate lines in the first cell. A clarification within an existing evidence
   rule can be reviewed. Deleting a required row leaves it absent and names it
   in the Doc. Restore it and sync. Even an exact restoration requires a new
   review. A later version can have the same content fingerprint.
 - A new check can use existing route, inventory, monitor or termination
   evidence with its required signer and an additional reviewer. For example,
-  append these two lines to the register, sync and review the resulting P14.
+  append this row to the register, sync and review P14.
 
-```text
-P14  C4  |  Review the inventory together for synthetic identities and test credentials.
-Alex Sample + Jane Doe  |  Inventory of tools, identities and credentials  |  Before each launch
-```
+| Promise | Who signs | Status |
+| --- | --- | --- |
+| P14 C4 Before each launch<br>Review the inventory together for synthetic identities and test credentials. | Alex Sample<br>Jane Doe | 0 of 2 signed. Inventory of tools, identities and credentials |
 
 - Other duties need a matching [policy](policy.py) and evidence before approval.
   Formatting, generated statuses, record links and **Personal notes** do not
@@ -204,11 +227,12 @@ Alex Sample + Jane Doe  |  Inventory of tools, identities and credentials  |  Be
   `restart_review("john", correction)` and fresh signatures on a new attempt.
   A later proposal leaves the old execution frozen. Use `run=` on the report,
   fulfillment, publication and closeout operations to select it.
-- Each actor's preregistration signs their per-promise decisions, the exact
-  plan/configuration and preflight files, and one future item covering their
-  itemized outcomes. Pre-run verification selects format, selfsig and content.
-  Each actor's postregistration fulfills only their own preregistration with
-  the run report. Closeout also selects chain, keyconsist and complete.
+- Each actor signs the plan, setup, decision and the list of results they owe.
+  In practice, `pre` means commitments, `before` signs a prerequisite result
+  and `post` signs a later result. Use `verify --phase pre` for readiness.
+  The fixed replay includes synthetic preflight evidence in the commitment.
+  Verify format, selfsig and content, plus chain and keyconsist for results.
+  Only require complete when all items in that commitment are due.
   Native accounting can pass for blocked or violated outcomes. The application
   reports accounting and fulfillment separately. No deadline or time witness
   is used. Local timestamps are observations.

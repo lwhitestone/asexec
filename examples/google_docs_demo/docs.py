@@ -3,6 +3,7 @@
 import re
 from dataclasses import dataclass
 
+from . import table
 from .policy import NAMES, require
 
 UPDATE = "Risk Plan Signing"
@@ -31,6 +32,7 @@ def badge(s):
 
 DRAFT = [UPDATE, PLAN, EVIDENCE, NOTES]
 FULL = [UPDATE, PLAN, EVIDENCE, REGISTER, OBS, RECORDS, NOTES]
+COMPACT = [UPDATE, PLAN, REGISTER]
 
 
 def units(text):
@@ -113,6 +115,57 @@ class Page:
                 start = self.text.rfind("\n", 0, end) + 1
             self.anchors[key] = (start, end)
 
+        self.grid = None
+        self.proofs = {}
+        self.standalone = list(self.anchors) == [REGISTER] or (
+            not self.anchors
+            and "\n" + REGISTER + "\nVersion " in self.text
+            and not self.text.startswith(UPDATE + "\n")
+        )
+        if REGISTER in self.anchors and self.tables:
+            self._register_table(tab)
+
+    def _register_table(self, tab):
+        """Map native cells to the same approval input as older text registers."""
+        start, limit = self.regions()[REGISTER]
+        blocks = [b for b in tab["body"]["content"] if "table" in b]
+        for i, (a, b, extra) in enumerate(self.tables):
+            if b <= start or a >= limit:
+                continue
+            require(
+                self.text[start:a]
+                in ("\n", table.LEGEND + "\n", table.DIRECT + "\n", table.GUIDE + "\n")
+                and (b == limit or list(self.anchors) == COMPACT),
+                "Review unexpected text in the register",
+            )
+            self.native_grid = blocks[i]["table"]
+            rows = table.decode(self.native_grid, tab["namedRanges"], self.proofs)
+            self.table_rows = rows
+            displayed = {
+                url for pair in self.proofs.values() for field in pair for url in field.values()
+            }
+            require(
+                all(url in displayed for x, y, url in self.links if x < b and y > start),
+                "Review linked inputs in promise table",
+            )
+            text = register(rows, custom=True)
+            delta = len(text) - (b - start)
+            shift = units(self.text[start:b]) - units(text)
+            self.text = self.text[:start] + text + self.text[b:]
+            self.grid = (start, start + len(text))
+            self.tables[i] = (*self.grid, extra + shift)
+            self.anchors = {
+                k: (x + delta, y + delta) if x >= b else (x, y)
+                for k, (x, y) in self.anchors.items()
+            }
+            self.links = [
+                (x + delta, y + delta, url) if x >= b else (x, y, url)
+                for x, y, url in self.links
+                if x >= b or y <= start
+            ]
+            require(i == len(self.tables) - 1, "Review unexpected table after register")
+            return
+
     def _paragraph(self, block):
         require("paragraph" in block, "Ambiguous structure")
         for e in block["paragraph"]["elements"]:
@@ -152,33 +205,69 @@ class Page:
                 "Review duplicate headings",
             )
             found = {legacy.get(m[0], m[0]): (m.start(), m.end()) for m in matches}
+        if self.standalone:
+            require(REGISTER in found, "Missing promise register")
+            return {REGISTER: found[REGISTER]}
         keys = sorted(found, key=found.get)
         require(
-            keys in (DRAFT, FULL) and found[UPDATE][0] == 0, "Review missing or duplicate headings"
+            keys in (DRAFT, FULL, COMPACT) and found[UPDATE][0] == 0,
+            "Review missing or duplicate headings",
         )
         return {k: found[k] for k in keys}
 
     def regions(self):
         markers = self.markers()
+        if self.standalone:
+            first, last = markers[REGISTER]
+            grid = self.grid
+            if grid is None:
+                if self.tables and self.tables[-1][0] > last:
+                    start, end, _ = self.tables[-1]
+                    start -= 1
+                    for legend in (table.LEGEND, table.DIRECT, table.GUIDE):
+                        if self.text[:start].endswith(legend):
+                            start -= len(legend)
+                    grid = start, end
+                else:
+                    match = re.search(r"(?m)^(?:P\d+  |No clear duties)", self.text[last + 1 :])
+                    require(match, "Restore the missing promise table")
+                    grid = last + 1 + match.start(), len(self.text)
+            require(0 < first and last + 1 < grid[0], "Review promise section boundaries")
+            return {PLAN: (0, first - 1), UPDATE: (last + 1, grid[0] - 1), REGISTER: grid}
         regions = {
             k: (end + 1, next_start - 1)
             for (k, (_, end)), (next_start, _) in zip(
                 markers.items(), list(markers.values())[1:], strict=False
             )
         }
+        if list(markers) == COMPACT:
+            regions[REGISTER] = self.grid or (markers[REGISTER][1] + 1, len(self.text))
         require(all(a <= b for a, b in regions.values()), "Review adjacent headings")
         return regions
 
-    def wrap(self, google):
-        """Keep the entire original body intact, including native tables."""
-        require(self.text.strip() and not self.anchors, "Review empty or partially marked document")
-        intro = f"{UPDATE}\nDraft. Awaiting extraction.\n{PRACTICE}\n{PLAN}\n"
-        tail = f"\n{EVIDENCE}\nPending review.\n{NOTES}"
+    def unmarked_plan(self, *, rebuild=False):
+        """Read the original body without writing workflow fields during review."""
         require(not self.links, "Review linked inputs before adding workflow sections")
-        n = len(self.text)
-        return self.replace(google, [(0, 0, intro), (n, n, tail)], headings=DRAFT, wrap=True)
+        start = 0
+        if rebuild:
+            require(
+                (set(self.anchors) == {PLAN} and self.anchors[PLAN][0] == 0)
+                or (
+                    set(self.anchors) == {UPDATE, PLAN}
+                    and self.anchors[UPDATE][0] == 0
+                    and self.anchors[UPDATE][1] + 1 < self.anchors[PLAN][0]
+                ),
+                "Expected only the workflow header and plan",
+            )
+            start = self.anchors[PLAN][1] + 1
+        require(self.text[start:].strip(), "Review empty plan")
+        return self.text[start:]
 
     def part(self, key):
+        if key == RECORDS and self.standalone:
+            return self.part(UPDATE)
+        if key == OBS and (self.standalone or list(self.markers()) == COMPACT):
+            return "—"
         start, end = self.regions()[key]
         return self.text[start:end]
 
@@ -193,7 +282,7 @@ class Page:
                 )
         return self.part(PLAN), self.part(REGISTER) if REGISTER in self.regions() else ""
 
-    def show_proposal(self, google, s):
+    def show_proposal(self, google, s, *, unmarked=False, clone=False, reextract=False):
         """Invalidate the old display without replacing even a malformed author row."""
         status = "Review required" if s["issues"] else "Awaiting author review"
         header = f"{badge(s)}\n{status}. No approval for this proposal.\n{NOTICE}"
@@ -215,6 +304,34 @@ class Page:
                 ]
             ),
         }
+        if unmarked or self.standalone:
+            next_step = (
+                "Next, check each promise and signer. Type accept in the terminal to confirm."
+            )
+            if s["issues"]:
+                next_step = "Review required. " + " ".join(dict.fromkeys(s["issues"]))
+            header = "\n".join(
+                [
+                    f"Version {s['number']} · Proposed · No signatures requested",
+                    next_step + " Fictional exercise only.",
+                    *s.get("suggestions", []),
+                ]
+            )
+        if unmarked:
+            end = len(self.text)
+            tail = "\n".join(["", REGISTER, header, s["text"]])
+            changes = [(end, end, tail)]
+            if PLAN in self.anchors:
+                changes.append((0, self.anchors[PLAN][1] + 1, ""))
+            actual = self.replace(
+                google, changes, headings=[REGISTER], wrap=True, grid_text=s["text"]
+            )
+            require(actual.inputs() == (s["plan"], s["text"]), "Unexpected proposal readback")
+            return
+        if reextract:
+            fields[REGISTER] = s["text"]
+        if clone:
+            fields[PLAN] = s["plan"]
         if REGISTER not in self.regions():
             self.render(
                 google,
@@ -234,20 +351,42 @@ class Page:
             fields[EVIDENCE] = (
                 "New evidence is required. Earlier records cover only their signed versions."
             )
+        if self.standalone or list(self.markers()) == COMPACT:
+            fields = {UPDATE: header}
+            if reextract:
+                fields[REGISTER] = s["text"]
+            if clone:
+                fields[PLAN] = s["plan"]
+            if not self.standalone and s.get("suggestions"):
+                fields[UPDATE] += "\n" + "\n".join(s["suggestions"])
         changes = [(*self.regions()[k], v) for k, v in fields.items() if v != self.part(k)]
-        if changes:
-            self.replace(google, changes)
+        if changes or self.proofs:
+            self.replace(google, changes, grid_text=s["text"] if reextract else None, proofs={})
 
-    def replace(self, google, changes, *, headings=(), links=None, wrap=False):
+    def replace(
+        self, google, changes, *, headings=(), links=None, wrap=False, grid_text=None, proofs=None
+    ):
         """Offsets in changes refer to the exact read. Preserve everything outside them."""
         requests = []
         expected = self.text
+        replaced = None
+        if self.grid:
+            left, right = self.grid
+            for i, (start, end, new) in enumerate(changes):
+                if start < right and end > left:
+                    require(
+                        left <= start <= end <= right and not replaced,
+                        "Review overlapping table edits",
+                    )
+                    grid_text = self.text[left:start] + new + self.text[end:right]
+                    changes[i] = (left, right, grid_text)
+                    replaced = self.grid
         limit = len(self.text)
         for start, end, new in sorted(changes, reverse=True):
             require(0 <= start <= end <= limit, "Invalid or overlapping document edits")
             limit = start
             require(
-                not any(start < b and end > a for a, b, _ in self.tables),
+                not any(start < b and end > a and (a, b) != replaced for a, b, _ in self.tables),
                 "Cannot replace a native table",
             )
             native_start = self.index(start)
@@ -275,15 +414,15 @@ class Page:
             expected = expected[:start] + new + expected[end:]
 
         def index(i):
-            # Only the plan may contain tables. Its original content is never
-            # rewritten during display. Account for edits above those tables.
+            # Native tables take additional index space. Account for edits above them.
             return (
                 1
                 + units(expected[:i])
                 + sum(
                     extra
                     for start, end, extra in self.tables
-                    if i >= end + sum(len(v) - (b - a) for a, b, v in changes if b <= start)
+                    if (start, end) != replaced
+                    and i >= end + sum(len(v) - (b - a) for a, b, v in changes if b <= start)
                 )
             )
 
@@ -292,11 +431,8 @@ class Page:
 
         positions = {}
         if headings:
-            labels = (
-                {}
-                if wrap or not self.text
-                else {k: self.text[a:b] for k, (a, b) in self.markers().items()}
-            )
+            markers = self.anchors if wrap or not self.text else self.markers()
+            labels = {k: self.text[a:b] for k, (a, b) in markers.items()}
             # Locate generated headings using their existing paragraph positions.
             # Skip author inputs when searching for newly inserted headings.
             for k in headings:
@@ -304,9 +440,9 @@ class Page:
                     continue
                 label = labels.get(k, k)
                 if k in labels:
-                    old = self.markers()[k][0]
+                    old = markers[k][0]
                     at = old + sum(len(v) - (b - a) for a, b, v in changes if b <= old)
-                elif k in (EVIDENCE, NOTES) and wrap:
+                elif k in (EVIDENCE, REGISTER, NOTES) and wrap:
                     at = expected.rindex("\n" + k) + 1
                 else:
                     start = (
@@ -327,6 +463,16 @@ class Page:
                             )
                         }
                     )
+                if k == REGISTER and k not in labels:
+                    requests.append(
+                        dict(
+                            updateParagraphStyle=dict(
+                                range=span(at, end),
+                                paragraphStyle=dict(pageBreakBefore=True, keepWithNext=True),
+                                fields="pageBreakBefore,keepWithNext",
+                            )
+                        )
+                    )
                 if k not in labels:
                     requests.append(
                         {
@@ -337,12 +483,43 @@ class Page:
                             )
                         }
                     )
+            # Inserting evidence above a page-breaking heading inherits its style in Docs.
+            if EVIDENCE in positions and REGISTER in positions:
+                first = positions[EVIDENCE][1] + 1
+                last = positions[REGISTER][0] - 1
+                if first < last:
+                    requests.append(
+                        dict(
+                            updateParagraphStyle=dict(
+                                range=span(first, last),
+                                paragraphStyle=dict(
+                                    namedStyleType="NORMAL_TEXT",
+                                    pageBreakBefore=False,
+                                    keepWithNext=False,
+                                ),
+                                fields="namedStyleType,pageBreakBefore,keepWithNext",
+                            )
+                        )
+                    )
             pattern = (
                 r"(?m)^(?:P\d+  [CL]\d+.*|[1-4]\. .*|Observed fixture results|"
                 r"Step \d of 7.*|Signed records by actor)$"
             )
-            for m in re.finditer(pattern, expected[: positions[NOTES][0]]):
-                if self.text and positions[PLAN][1] < m.start() < positions[EVIDENCE][0]:
+            for m in re.finditer(
+                pattern,
+                expected[: positions.get(NOTES, (len(expected),))[0]] if PLAN in positions else "",
+            ):
+                if (
+                    REGISTER in positions
+                    and positions[REGISTER][1] < m.start() < positions.get(OBS, (len(expected),))[0]
+                ):
+                    continue
+                if (
+                    self.text
+                    and positions[PLAN][1]
+                    < m.start()
+                    < positions.get(EVIDENCE, positions.get(REGISTER))[0]
+                ):
                     continue
                 r = span(*m.span())
                 requests.append(
@@ -360,9 +537,15 @@ class Page:
         for label, url in (links or {}).items():
             # A signer or John may quote a record label in an editable field.
             hits = []
-            for first, last in ((EVIDENCE, REGISTER), (RECORDS, NOTES)):
-                at = positions[first][1] + 1
-                stop = positions[last][0] - 1
+            ranges = (
+                [
+                    (positions[first][1] + 1, positions[last][0] - 1)
+                    for first, last in ((EVIDENCE, REGISTER), (RECORDS, NOTES))
+                ]
+                if not self.standalone
+                else [(self.regions()[UPDATE][0], self.regions()[UPDATE][0] + len(changes[0][2]))]
+            )
+            for at, stop in ranges:
                 # A person's full name can end with another signer's name.
                 pattern = r"(?:^|[•/] +)(" + re.escape(label) + r")(?= +[•/]|$)"
                 hits.extend(at + m.start(1) for m in re.finditer(pattern, expected[at:stop], re.M))
@@ -379,6 +562,37 @@ class Page:
                     }
                 }
             )
+        if self.grid and not replaced and proofs is not None and self.proofs != proofs:
+            start = self.grid[0]
+            at = start + sum(len(v) - (b - a) for a, b, v in changes if b <= start)
+            delta = index(at) - self.index(start)
+            requests.extend(
+                table.record_links(self.tab, self.native_grid, delta, proofs, self.table_rows)
+            )
+        if grid_text and grid_text.startswith("P"):
+            if wrap and headings == [REGISTER]:
+                at = len(expected) - len(grid_text)
+            elif REGISTER in positions:
+                at = positions[REGISTER][1] + 1
+            else:
+                old = self.regions()[REGISTER][0]
+                at = old + sum(len(v) - (b - a) for a, b, v in changes if b <= old)
+            require(expected[at : at + len(grid_text)] == grid_text, "Unexpected register position")
+            try:
+                rows = parse_register(grid_text, custom=True)
+            except ValueError:
+                if not replaced:
+                    raise
+            else:
+                requests.extend(
+                    table.format_requests(
+                        self.tab,
+                        index(at),
+                        index(at + len(grid_text)),
+                        rows,
+                        self.raw["tabs"][0].get("documentStyle", {}),
+                    )
+                )
         try:
             if requests:
                 google.batch(self.doc, self.rev, requests)
@@ -393,6 +607,8 @@ class Page:
             actual.text == expected and actual.tab == self.tab and actual.doc == self.doc,
             "Unexpected readback. Sync again.",
         )
+        if self.grid and not replaced and proofs is not None:
+            require(actual.proofs == proofs, "Mismatched promise or fulfillment links")
         for start, end, url in spans:
             require(
                 any(a <= start and b >= end and u == url for a, b, u in actual.links),
@@ -400,11 +616,17 @@ class Page:
             )
         return actual
 
+    def update_status(self, google, header, links=None, proofs=None):
+        if header == self.part(UPDATE) and not links and not self.links and proofs == self.proofs:
+            return self
+        start, end = self.regions()[UPDATE]
+        return self.replace(google, [(start, end, header)], links=links, proofs=proofs)
+
     def edit(self, google, key, new):
         require(key in (PLAN, REGISTER, OBS), "Edit an author region")
         return self.replace(google, [(*self.regions()[key], new)])
 
-    def render(self, google, parts, links, *, insert_register=False):
+    def render(self, google, parts, links, *, insert_register=False, proofs=None):
         if not self.text:
             require(REGISTER not in parts, "Missing document. Restore and review author inputs.")
             changes = [(0, 0, "\n".join([s for k, v in parts.items() for s in (k, v)] + [NOTES]))]
@@ -426,7 +648,29 @@ class Page:
                         require(self.part(k) == v, "Author edits require sync")
                     elif self.part(k) != v:
                         changes.append((*regions[k], v))
-        actual = self.replace(google, changes, headings=[*parts, NOTES], links=links)
+            if list(self.markers()) == COMPACT:
+                before = self.markers()[REGISTER][0]
+                after = regions[REGISTER][1]
+                changes.extend(
+                    [
+                        (before, before, f"{EVIDENCE}\n{parts[EVIDENCE]}\n"),
+                        (
+                            after,
+                            after,
+                            "\n" + "\n".join([OBS, parts[OBS], RECORDS, parts[RECORDS], NOTES]),
+                        ),
+                    ]
+                )
+        actual = self.replace(
+            google,
+            changes,
+            headings=[*parts, NOTES],
+            links=links,
+            proofs=proofs,
+            grid_text=parts.get(REGISTER)
+            if insert_register and REGISTER not in self.regions()
+            else None,
+        )
         actual.inputs()
         require({k: actual.part(k) for k in actual.regions()} == parts, "Unexpected regions")
         return actual
@@ -447,6 +691,8 @@ def register(rows, *, custom=False):
 
 def parse_register(text, *, custom=False):
     actors = {} if custom else {v: k for k, v in NAMES.items()}
+    if not custom:
+        actors["Authorized Epoch AI representative"] = "external"
     lines = text.splitlines()
     require(
         len(lines) % 2 == 0 and all(line.count("|") == i % 2 + 1 for i, line in enumerate(lines)),

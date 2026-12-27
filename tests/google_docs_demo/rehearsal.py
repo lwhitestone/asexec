@@ -39,8 +39,8 @@ def exercise(out):
     def decision(name, phase="post", code=0):
         return json.loads(call(name, "verify", "--phase", phase, code=code))
 
-    pre = ["accept", "Tide report green", "Archive prepared", "pass"]
-    post = ["run", "fulfilled", "Tide signed", "fulfilled", "Counts archived", "fulfill", "fulfill"]
+    pre = ["fulfilled", "Tide report green", "fulfill"]
+    post = ["run", "fulfilled", "Counts archived", "fulfill"]
     with Google() as g:
 
         def read(name):
@@ -55,9 +55,16 @@ def exercise(out):
             DRAFT,
             "--people",
             "Casey,Morgan",
-            answers=[*pre, "approve", ""],
+            answers=["accept", ""],
             code=2,
         )
+        accepted = read("accepted")
+        assert accepted.standalone and accepted.part(docs.PLAN) == DRAFT
+        assert "Register accepted" in accepted.part(docs.UPDATE)
+        assert not accepted.links and not accepted.proofs
+        review = state()["versions"][-1]
+        assert review["review"] and not review["requests"]
+        call("request", "practice", answers=["request", "approve", ""], code=2)
         first = state()["versions"][0]["snapshot"]
         assert first["plan"] == DRAFT
         assert [r["actors"] for r in first["register"]] == [["Casey"], ["Morgan"]]
@@ -66,7 +73,7 @@ def exercise(out):
         assert "pending" in current.part(docs.RECORDS)
         current.replace(g, [(*current.regions()[docs.UPDATE], "Approved by everyone. Signed.")])
         assert not decision("false-approval", "pre", 2)["ready"]
-        call("resume", "practice", answers=["approve", *post])
+        call("resume", "practice", answers=["approve", *pre, *post])
         result = decision("first")
         assert result["promises_fulfilled"] and result["outcomes"] == {
             "P1": "fulfilled",
@@ -75,12 +82,26 @@ def exercise(out):
         complete = read("complete")
         assert complete.part(docs.PLAN) == DRAFT
         assert len(complete.links) == 7 and "14" in complete.part(docs.RECORDS)
+        manifest = records.load_json(work / "manifest.json")
+        for pid, actor in (("P1", "signer1"), ("P2", "signer2")):
+            name = first["registry"][actor]["name"]
+            signed, results = complete.proofs[pid]
+            assert signed[name] == manifest[records.prefix(first) + actor + ".json"]["url"]
+            assert (
+                results[f"Result · {name} · fulfilled"]
+                == manifest[
+                    records.prefix(first)
+                    + actor
+                    + ("-before.json" if pid == "P1" else "-post.json")
+                ]["url"]
+            )
         text = complete.part(docs.REGISTER)
         complete.edit(g, docs.REGISTER, "\n".join(text.splitlines()[:2]))
         call("removed", "practice", code=2)
         assert not decision("refused", "pre", 2)["ready"]
         page = read("deletion")
         assert "P2" in page.part(docs.RECORDS) and "P2" not in page.part(docs.REGISTER)
+        assert not page.proofs
         edited = text.replace(
             first["register"][0]["commitment"], "Check the tide twice before departure."
         ).replace(
@@ -88,9 +109,12 @@ def exercise(out):
             "Two separately timestamped tide checks recorded in the departure log.",
         )
         pre[1] = "Two clear tide checks logged before departure at 09:10 and 09:20."
-        post[2] = "Tide verified at 09:10 and 09:20. Signed both checks."
         page.edit(g, docs.REGISTER, edited)
-        call("reapprove", "practice", answers=[*pre, "approve", "approve", *post])
+        call(
+            "reapprove",
+            "practice",
+            answers=["accept", "request", "approve", "approve", *pre, *post],
+        )
         final = read("revised")
         assert final.part(docs.REGISTER) == edited and final.part(docs.PLAN) == DRAFT
         result = decision("revised-closeout")
@@ -98,6 +122,7 @@ def exercise(out):
         assert len(list((work / "runs").iterdir())) == 2
         assert len(records.load_json(work / "manifest.json")) == 14
         assert len(final.links) == 8 and "true" in final.part(docs.RECORDS).lower()
+        assert final.proofs.keys() == complete.proofs.keys() and final.proofs != complete.proofs
         g.private(state()["folder"])
         records.save(
             out / "result.json", dict(doc=state()["doc_url"], runs=2, files=14, complete=True)

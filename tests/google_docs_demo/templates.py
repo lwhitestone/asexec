@@ -28,10 +28,7 @@ def sign_table(g, directory, meta, original):
     command = [sys.executable, "-m", "examples.google_docs_demo", "--work", str(work)]
     proc = subprocess.run(
         [*command, "practice", "--people", "Lee", "--destination", link],
-        input=(
-            "accept\nCooling inspection signed\npass\napprove\nrun\n"
-            "fulfilled\nInspection filed\nfulfill\n"
-        ),
+        input=("accept\nrequest\napprove\nfulfilled\nInspection filed\nfulfill\nrun\n"),
         text=True,
         capture_output=True,
         timeout=900,
@@ -146,7 +143,16 @@ def exercise(directory, kind, source=None):
         proposal = invoke("sync", "sync", "--destination", meta["url"] + "#heading=h.sample")
         page = read("proposed")
         assert page.part(docs.PLAN) == original.text == proposal["plan"]
-        assert set(page.anchors) == set(docs.FULL)
+        assert list(page.anchors) == [docs.REGISTER] and page.grid
+        assert page.standalone and page.text.startswith(original.text + "\n" + docs.REGISTER + "\n")
+        heading = next(
+            b["paragraph"]
+            for b in page.raw["tabs"][0]["body"]["content"]
+            if b.get("startIndex") == page.index(page.markers()[docs.REGISTER][0])
+        )
+        assert heading["paragraphStyle"]["pageBreakBefore"]
+        assert page.grid[1] == len(page.text)
+        assert "Source lines" not in page.text
         assert page.part(docs.REGISTER) == proposal["text"]
         assert "Review required" in page.part(docs.UPDATE)
         assert proposal["issues"] and not json.loads((directory / "sync.log").read_text())["review"]
@@ -193,7 +199,7 @@ def exercise(directory, kind, source=None):
             assert after.part(docs.PLAN) == new and after.part(docs.REGISTER) == page.part(
                 docs.REGISTER
             )
-            assert "weather" in after.part(docs.RECORDS).lower()
+            assert "weather" in after.part(docs.UPDATE).lower()
         records.save(
             directory / "result.json",
             dict(doc=meta["url"], kind=kind, rows=len(rows), preserved=True, launch=False),

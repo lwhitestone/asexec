@@ -89,6 +89,7 @@ def audit(work, g):
         if n == 1:
             assert docs.REGISTER not in page.regions() and "P1 " not in page.text
         else:
+            assert page.grid, "Expected an editable promise table"
             rows = docs.parse_register(page.part(docs.REGISTER))
             assert rows == s["register"]
             assert policy.validate(s["plan"], rows).keys() == policy.TOPICS.keys()
@@ -105,14 +106,25 @@ def audit(work, g):
                         status = "missing"
                     elif not status:
                         status = records.commitments(s, actor)[pid]
-                    assert policy.NAMES[actor] + " · " + status in row, (n, row)
+                    name = policy.NAMES[actor]
+                    assert name + " · " + status in row, (n, row)
+                    if actor != "external" and n in (4, 6, 7):
+                        signed, results = page.proofs[pid]
+                        actual = results["Review · " + name] if pid == "P2" else signed[name]
+                        assert actual == index[records.prefix(s) + actor + ".json"]["url"]
+                        if n == 7:
+                            label = f"Result · {name} · {close['outcomes'][pid]}"
+                            assert (
+                                results[label]
+                                == index[records.prefix(s) + actor + "-post.json"]["url"]
+                            )
                 if n == 7:
                     assert row.endswith(close["outcomes"][pid])
                 else:
                     assert " → " not in row
         steps.append(dict(step=n, characters=len(page.text), links=len(urls), revision=page.rev))
     final = docs.Page(g.read(d["doc"]))
-    assert final.text == page.text and final.links == page.links
+    assert final.text == page.text and final.links == page.links and final.proofs == page.proofs
     assert (work / "final.pdf").read_bytes().startswith(b"%PDF")
     return dict(
         steps=steps,

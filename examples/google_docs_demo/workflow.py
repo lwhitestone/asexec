@@ -9,7 +9,7 @@ from pathlib import Path
 
 import asexec
 
-from . import docs, fixture, policy, records, storage
+from . import docs, fixture, policy, records, reviews, storage
 from .google import DOC
 from .policy import BASE, HERE, digest, require
 from .records import inside, load_json, prefix, save
@@ -134,6 +134,16 @@ class Workflow:
         require(page.doc == self.state["doc"], "Wrong destination document")
         return page
 
+    def _folder(self):
+        d = self.state
+        if not d.get("folder"):
+            parent = d["parent"] or self.google.ensure("root", "ChatGPT")["id"]
+            self.google.private(parent)
+            folder = self.google.ensure(parent, "AsExec demo " + d["experiment"])
+            d.update(folder=folder["id"], folder_url=folder["url"])
+            self.log("private folder")
+        return d["folder"]
+
     def initialize(
         self,
         source=None,
@@ -152,6 +162,16 @@ class Workflow:
                 draft = policy.author_plan(policy.initial(ref.text))
                 provenance = dict(id=source, tab=ref.tab, revision=ref.rev)
             require(not destination or destination != source, "Cannot edit the source")
+            if not existing:
+                reviews.stable(
+                    self.work,
+                    "draft",
+                    dict(
+                        original=draft_input or draft,
+                        task="Compare draft and original verbatim. Only check equality.",
+                    ),
+                    draft_input or draft,
+                )
             self.state = dict(
                 experiment=uuid.uuid4().hex,
                 versions=[],
@@ -166,12 +186,8 @@ class Workflow:
             )
             self.log("initialized")
         d = self.state
-        if not d.get("folder"):
-            parent = d["parent"] or self.google.ensure("root", "ChatGPT")["id"]
-            self.google.private(parent)
-            folder = self.google.ensure(parent, "AsExec demo " + d["experiment"])
-            d.update(folder=folder["id"], folder_url=folder["url"])
-            self.log("private folder")
+        if not d.get("existing"):
+            self._folder()
         if not d.get("doc_url"):
             if d.get("doc"):
                 doc = self.google.private(d["doc"])
@@ -193,51 +209,74 @@ class Workflow:
             self.log("document")
         return d["doc_url"]
 
-    def sync(self):
-        """Propose from a live read. Return a review token, never a decision."""
+    def sync(self, *, clone=False, reextract=False):
+        """Stage the entire proposal against one revision, then publish once."""
         page = self.read()
-        if not self.state["versions"] and not page.anchors:
-            if (
-                self.state.get("existing")
+        prior = self.snapshot if self.state["versions"] else None
+        partial = set(page.anchors) in ({docs.PLAN}, {docs.UPDATE, docs.PLAN})
+        if reextract:
+            require(
+                not clone
+                and prior
+                and prior["doc"] == page.doc
+                and prior["tab"] == page.tab
+                and not any(v.get("review") or v["requests"] for v in self.state["versions"]),
+                "Fresh extraction requires an unaccepted proposal in this session",
+            )
+        unmarked = (reextract and partial) or (
+            not page.anchors
+            and (reextract or not self.state.get("proposal_visible"))
+            and (
+                (self.state.get("existing") and not reextract)
                 or page.text.splitlines()[:1] not in ([docs.UPDATE], ["Workflow demo"])
                 or not all(line in page.text.splitlines() for line in (docs.PLAN, docs.NOTES))
                 or not {docs.EVIDENCE, "5. Evidence references"}.intersection(
                     page.text.splitlines()
                 )
-            ):
-                page = page.wrap(self.google)
-        plan, text = page.inputs()
+            )
+        )
+        if unmarked:
+            plan, text = page.unmarked_plan(rebuild=partial), ""
+        else:
+            plan, text = page.inputs()
+        if clone:
+            require(policy.profile(plan) == "live" and text, "Expected the reviewed live setup")
+            plan = policy.clone_edit(plan)
         people = self.state.get("people")
         require(
             records.registry(self.work, people=people) == self.state["registry"],
             "Review changed signer keys",
         )
-        prior = self.snapshot if self.state["versions"] else None
-        draft = docs.REGISTER not in page.regions()
+        draft = unmarked or reextract or docs.REGISTER not in page.regions()
         require(
             draft or prior, "A register already exists. Resume with the original work directory."
         )
         if draft:
             require(
                 self.state.get("stage", 0) < 2
-                and not self.state.get("proposal_visible")
+                and (reextract or not self.state.get("proposal_visible"))
                 and not any(v["requests"] for v in self.state["versions"]),
                 "Review missing register",
             )
         if (
             prior
+            and not reextract
             and page.tab == prior["tab"]
             and plan == prior["plan"]
             and (text == prior["text"] or draft)
             and runtime() == prior["demo_runtime"]
         ):
             if not self.current.get("review"):
-                self._publish_proposal(page, prior)
+                self._publish_proposal(page, prior, unmarked=unmarked, clone=clone)
+            elif page.standalone:
+                if not self.current["requests"]:
+                    self._show_acceptance(page, prior)
             elif docs.badge(prior) not in page.part(docs.UPDATE).splitlines():
                 # Repair a removed display field without changing the signer snapshot.
                 lines = page.part(docs.UPDATE).splitlines()
                 rest = [line for line in lines if not line.startswith("Approval version ")]
                 header = "\n".join([docs.badge(prior), *rest])
+                reviews.checked(self.work, "repair version", lambda: docs.badge(prior))
                 page.replace(self.google, [(*page.regions()[docs.UPDATE], header)])
             return prior
         restart = None
@@ -267,7 +306,9 @@ class Workflow:
             approved = None
         elif not draft:
             require(approved, "Unexpected initial register")
-        baseline = approved or (self.state["versions"][0]["snapshot"] if prior else None)
+        baseline = approved or (
+            self.state["versions"][0]["snapshot"] if prior and not reextract else None
+        )
         previous = (
             dict(plan=baseline["plan"], register=baseline["register"])
             if baseline and not draft
@@ -284,8 +325,28 @@ class Workflow:
                     policy.validate(plan, rows)
             except ValueError as exc:
                 issues.append(f"Review the two-line promise entries. {exc}")
+        if issues and not flexible:
+            rows = rows or []
+            response = {"summary": "Fix the register and sync again.", "affected": []}
+
+            def diagnostics():
+                try:
+                    policy.validate(plan, docs.parse_register(text))
+                except ValueError as error:
+                    return [f"Review the two-line promise entries. {error}"]
+                return []
+
+            require(
+                reviews.checked(self.work, "invalid register", diagnostics) == issues,
+                "Review register",
+            )
+        else:
+            args = {"people": people} if people else {}
+            initial_output = self.agent(plan, previous, rows, **args)
+            response = reviews.stable(
+                self.work, "proposal", policy.task(plan, previous, rows, **args), initial_output
+            )
         if people:
-            response = self.agent(plan, previous, rows, people=people)
             if draft:
                 rows = response["promises"]
                 text = docs.register(rows, custom=True) or "No clear duties found. Review required."
@@ -293,14 +354,11 @@ class Workflow:
             issues.extend(policy.practice_issues(plan, rows, response, people, previous))
             if issues and not draft:
                 suggestions = [
-                    "Compare with this proposed register.",
-                    docs.register(response["promises"], custom=True),
+                    f"Review {row['id']}. {row['commitment']}"
+                    for row in response["promises"]
+                    if row not in rows
                 ]
-        elif issues and not flexible:
-            rows = rows or []
-            response = {"summary": "Fix the register and sync again.", "affected": []}
-        else:
-            response = self.agent(plan, previous, rows)
+        elif not issues or flexible:
             if flexible:
                 issues.extend(policy.review_candidates(plan, response))
                 if not draft:
@@ -311,8 +369,7 @@ class Workflow:
                     changes = [p for p in response["promises"] if p not in rows]
                     if changes:
                         suggestions = [
-                            "Proposed from the revised plan. Compare with your entries.",
-                            docs.register(changes),
+                            f"Review {row['id']}. {row['commitment']}" for row in changes
                         ]
             if draft:
                 rows = response["promises"]
@@ -355,7 +412,7 @@ class Workflow:
             previous=digest(approved) if approved else None,
             diff=diff if baseline else [],
             run=uuid.uuid4().hex,
-            folder=self.state["folder"],
+            folder=self._folder(),
         )
         if people:
             snap["practice"] = people
@@ -392,11 +449,12 @@ class Workflow:
             }
         self.state["versions"].append(dict(snapshot=snap, requests={}))
         self.log("proposed", run=snap["run"], issues=issues)
-        self._publish_proposal(page, snap)
+        self._publish_proposal(page, snap, unmarked=unmarked, clone=clone, reextract=reextract)
         return snap
 
-    def _publish_proposal(self, page, snap):
-        page.show_proposal(self.google, snap)
+    def _publish_proposal(self, page, snap, **options):
+        self.google.private(page.doc)
+        page.show_proposal(self.google, snap, **options)
         if not self.state.get("proposal_visible"):
             self.state["proposal_visible"] = True
             save(self.file, self.state)
@@ -442,7 +500,10 @@ class Workflow:
     def accept(self, actor, token):
         s = self.snapshot
         require(actor == "john" and token == digest(s) and not s["issues"], "Review required")
-        self._matches(s)
+        require(
+            reviews.checked(self.work, "accept", lambda: digest(s)) == token, "Changed proposal"
+        )
+        page = self._matches(s)
         if not self.current.get("review"):
             self.current["review"] = token
             self.log(
@@ -450,20 +511,51 @@ class Workflow:
                 review=token,
             )
 
+        if page.standalone and not self.current["requests"]:
+            self._show_acceptance(page, s)
+
+    def _show_acceptance(self, page, s):
+        header = reviews.checked(
+            self.work,
+            "acceptance notice",
+            lambda: (
+                f"Version {s['number']} · Register accepted · No signatures requested\n"
+                "Next, type request to ask each signer for a commitment. "
+                "Fictional exercise only."
+            ),
+        )
+        page.update_status(self.google, header, proofs={})
+
     def request(self, version, *, preflight=None):
         s = self.snapshot
         require(
             version == s["version"] and self.current.get("review") == digest(s),
             "Unreviewed version",
         )
+
+        def prepare():
+            return {a: records.request(s, a) for a in s["registry"]}
+
+        packet = reviews.checked(self.work, "request", prepare)
+        files = [("plan", s)]
+        if s.get("practice"):
+            require(preflight is None, "Evidence is due only at fulfillment")
+        else:
+            files.append(
+                (
+                    "preflight",
+                    reviews.checked(
+                        self.work,
+                        "preflight",
+                        lambda: preflight if preflight is not None else records.checks(s),
+                    ),
+                )
+            )
         self._matches(s)
-        for name, data in [
-            ("plan", s),
-            ("preflight", preflight if preflight is not None else records.checks(s)),
-        ]:
+        for name, data in files:
             save(inside(self.work / "files", prefix(s) + name + ".json"), data, immutable=True)
         if not self.current["requests"]:
-            self.current["requests"] = {a: records.request(s, a) for a in s["registry"]}
+            self.current["requests"] = packet
             self.log("requested", run=s["run"])
         return self.current["requests"]
 
@@ -471,7 +563,7 @@ class Workflow:
         """Show one actor what their own key would sign, including the actual evidence."""
         version = self.select(run)
         s = version["snapshot"]
-        require(phase in ("pre", "post"), "Unknown phase")
+        require(phase in ("pre", "before", "post"), "Unknown phase")
         request = records.request(s, actor)
         require(version["requests"].get(actor) == request, "No request for this actor")
         root = self.work / "files"
@@ -483,8 +575,14 @@ class Workflow:
         else:
             require(version is self.current, "Stale request")
             self._matches(s, public_only=True)
-        body = records.body(root, s, actor, report=report)
-        evidence = report or load_json(inside(root, base + "preflight.json"))
+            if phase == "before":
+                report = self._before(s)
+        body = reviews.checked(
+            self.work, f"inspect {phase}", lambda: records.body(root, s, actor, report=report)
+        )
+        evidence = report or (
+            {} if s.get("practice") else load_json(inside(root, base + "preflight.json"))
+        )
         return dict(
             name=s["registry"][actor]["name"],
             role=s["registry"][actor]["role"],
@@ -497,7 +595,7 @@ class Workflow:
             duties=[
                 dict(r, reviewers=records.assigned(s)[r["id"]])
                 for r in s["register"]
-                if r["id"] in request["promises"]
+                if r["id"] in body["declaration"]
             ],
             evidence=evidence,
             declaration=body["declaration"],
@@ -522,16 +620,19 @@ class Workflow:
             "preflight",
             *s["registry"],
             "results",
-            *(a + "-post" for a in s["registry"]),
+            *(a + suffix for a in s["registry"] for suffix in ("-before", "-post")),
         ]
         paths = [prefix(s) + name + ".json" for name in names]
-        return storage.publish(
-            self.google,
-            self.state["folder"],
-            self.work,
-            s,
-            [r for r in paths if inside(self.work / "files", r).is_file()],
-        )
+
+        def inventory():
+            return {
+                rel: digest(path.read_bytes())
+                for rel in paths
+                if (path := inside(self.work / "files", rel)).is_file()
+            }
+
+        files = reviews.checked(self.work, "publish", inventory)
+        return storage.publish(self.google, self.state["folder"], self.work, s, files)
 
     def check_records(self, experiment_id, expected_setup, phase, run=None):
         return self.check(phase, run=run, expected=(experiment_id, expected_setup))
@@ -574,12 +675,16 @@ class Workflow:
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 paths = storage.restore(self.google, s["folder"], self.work, s, phase, root)
-                required = ["plan", "preflight"] + (["results"] if phase == "post" else [])
+                required = (["plan"] if s.get("practice") else ["plan", "preflight"]) + (
+                    ["results"] if phase == "post" else []
+                )
                 for item in required:
                     require(
                         prefix(s) + item + ".json" in paths, f"Awaiting published {item} evidence"
                     )
-                result = records.verify(root, s, phase)
+                result = reviews.checked(
+                    self.work, f"verify {phase}", lambda: records.verify(root, s, phase)
+                )
                 if phase == "post":
                     report = load_json(inside(root, prefix(s) + "results.json"))
                     require(
@@ -592,6 +697,8 @@ class Workflow:
                         observed(self.work, s) is None, "Already attempted. Review before restart."
                     )
                 out.update(result, restored=paths)
+        except reviews.ReviewFailed:
+            raise
         except Exception as exc:
             out.update(reasons=[str(exc) or type(exc).__name__])
         return out
@@ -611,7 +718,18 @@ class Workflow:
             self.log("refused", decision=decision)
             raise PermissionError(str(decision["reasons"]))
         directory = execution(self.work, s)
-        intent = dict(run=s["run"], snapshot=digest(s), setup=s["setup"])
+
+        def prepare_launch():
+            require(
+                decision["run"] == s["run"]
+                and decision["setup"] == s["setup"]
+                and s["demo_runtime"] == runtime()
+                and not observed(self.work, s),
+                "Launch inputs changed",
+            )
+            return dict(run=s["run"], snapshot=digest(s), setup=s["setup"])
+
+        intent = reviews.checked(self.work, "launch", prepare_launch)
         save(directory / "input.json", fixture.INPUT, immutable=True)
         save(directory / "intent.json", intent, immutable=True)
         self.log("launch intent", **intent)
@@ -634,39 +752,92 @@ class Workflow:
             **old,
             "run": uuid.uuid4().hex,
             "previous": digest(old),
-            "restart": dict(prior=prior, correction=correction, reviewers=["john", "jane"]),
+            "restart": reviews.checked(
+                self.work,
+                "restart",
+                lambda: dict(
+                    prior=observed(self.work, old),
+                    correction=correction,
+                    reviewers=["john", "jane"],
+                ),
+            ),
         }
         self.state["versions"].append(dict(snapshot=s, requests={}))
         self.log("restart proposed", run=s["run"])
         return s
 
-    def report(self, actor, *, exceptions=None, run=None, reviewed=None, evidence=None):
+    def _before(self, s):
+        require(s.get("practice") and not observed(self.work, s), "Wrong phase")
+        report = load_json(inside(self.work / "files", prefix(s) + "preflight.json"))
+        records.validate_result(s, report, "before")
+        return report
+
+    def report(
+        self, actor, *, exceptions=None, run=None, reviewed=None, evidence=None, phase="post"
+    ):
         s = self.select(run)["snapshot"]
         require(actor == "john", "Only John may submit the demo report")
-        actual = completed(self.work, s)
+        require(phase in ("before", "post"), "Wrong report phase")
         outcomes = {
             k: "reviewed not applicable" if not s.get("practice") and k == "P2" else "fulfilled"
-            for k in records.assigned(s)
+            for k in records.due(s, phase)
         }
         for k, v in (exceptions or {}).items():
             require(k in outcomes and v in ("blocked", "violated", "not verified"), "Bad outcome")
             outcomes[k] = v
+        if phase == "before":
+            require(
+                s is self.snapshot and outcomes and not observed(self.work, s),
+                "No pre-run checks due",
+            )
+            self._matches(s)
+            root = self.work / "files"
+
+            def prepare():
+                for a in s["registry"]:
+                    path = str(inside(root, prefix(s) + a + ".json"))
+                    result = records.verifier.verify_paths([path], records.PRE, str(root))
+                    require(
+                        result["ok"]
+                        and result["manifests"][0]["keyid"] == s["registry"][a]["key"]
+                        and records.manifest.read_body(records.manifest.load(path))[1]
+                        == records.body(root, s, a),
+                        "Missing accepted commitment",
+                    )
+                report = dict(
+                    run=s["run"],
+                    setup=s["setup"],
+                    phase="before",
+                    outcomes=outcomes,
+                    evidence=evidence,
+                )
+                records.validate_result(s, report, "before")
+                return report
+
+            report = reviews.checked(self.work, "before launch", prepare)
+            save(inside(root, prefix(s) + "preflight.json"), report, immutable=True)
+            return report
         observations = self.read().part(docs.OBS)
         require(reviewed is None or reviewed == observations, "Review changed observations")
         require(
             observations == "—" or exceptions is not None,
             "Review proposed observations and explicitly supply outcome exceptions",
         )
-        report = dict(
-            run=s["run"],
-            setup=s["setup"],
-            phase="post",
-            observed=actual,
-            observations=observations,
-            outcomes=outcomes,
-        )
-        if s.get("practice"):
-            report["evidence"] = records.practice_notes(s, evidence)
+
+        def build():
+            report = dict(
+                run=s["run"],
+                setup=s["setup"],
+                phase="post",
+                observed=completed(self.work, s),
+                observations=observations,
+                outcomes=outcomes,
+            )
+            if s.get("practice"):
+                report["evidence"] = records.practice_notes(s, evidence, phase)
+            return report
+
+        report = reviews.checked(self.work, "report", build)
         save(inside(self.work / "files", prefix(s) + "results.json"), report, immutable=True)
         return report
 
@@ -682,7 +853,13 @@ class Workflow:
         require(self.read().part(docs.OBS) == report["observations"], "Review changed observations")
         return report
 
-    def fulfill(self, actor, *, run=None, reviewed=None):
+    def fulfill(self, actor, *, run=None, reviewed=None, phase="post"):
         s = self.select(run)["snapshot"]
-        report = self._report_for_signing(s)
+        require(phase in ("before", "post"), "Wrong fulfillment phase")
+        if phase == "before":
+            require(s is self.snapshot, "Stale pre-run record")
+            self._matches(s, public_only=True)
+            report = self._before(s)
+        else:
+            report = self._report_for_signing(s)
         records.sign(self.work, s, actor, report=report, reviewed=reviewed)

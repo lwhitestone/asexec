@@ -7,7 +7,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from examples.google_docs_demo import policy  # noqa: E402
+from examples.google_docs_demo import policy, reviews  # noqa: E402
 from examples.google_docs_demo.acceptance import replay  # noqa: E402
 from examples.google_docs_demo.workflow import Workflow  # noqa: E402
 
@@ -68,6 +68,13 @@ class Memory:
             return offset(r["startIndex"]), offset(r["endIndex"])
 
         self.links = []
+        # This text-only double retains the logical register. Native cell rendering
+        # and named ranges are exercised separately and against the live adapter.
+        for i, op in enumerate(requests):
+            if "insertTable" in op:
+                assert "deleteContentRange" in requests[i - 3]
+                requests = requests[: i - 3]
+                break
         for r in requests:
             if "deleteContentRange" in r:
                 a, b = bounds(r["deleteContentRange"])
@@ -105,7 +112,23 @@ def proposal(plan, previous=None, proposed=None):
 
 
 @pytest.fixture
-def app(tmp_path):
+def app(tmp_path, monkeypatch):
+    def clean(step, source, candidate):
+        if step == "proposal":
+            return reviews.Revision(
+                unchanged=True,
+                problem="",
+                upsert=[],
+                remove=[],
+                issues=None,
+                summary=None,
+                contact=None,
+                covered_edits=None,
+                affected=None,
+            )
+        return reviews.Verdict(unchanged=True, problem="")
+
+    monkeypatch.setattr(reviews, "inspect", clean)
     return Workflow(tmp_path / "demo", Memory(), proposal)
 
 

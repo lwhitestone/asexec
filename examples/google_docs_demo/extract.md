@@ -17,8 +17,7 @@ external for an authorized external owner, otherwise the person's name as writte
 or an empty list for unknown signers. A responsible party is not necessarily a signer.
 Do not assign internal staff to an outside team. Surface conflicting names, gaps
 in authority, missing roles, ambiguous exceptions and contradictions in issues.
-Propose concrete evidence for each duty, and say when it applies (before, during,
-after, on an incident, on a change or restart). Include any new or changed
+Preserve any required evidence and put exact triggers in the commitment. Include any new or changed
 obligations even where no automated evidence rule exists. Include the IDs of
 affected promises, with a concise summary of objective, scope and changes.
 Do not convert suggested edits to accepted decisions. Leave covered_edits empty.
@@ -46,3 +45,33 @@ consistent with the plan. Mark each adequate proposed entry in covered_edits.
 Do not omit obligations missing from proposed entries. Flag contradictions,
 lost obligations and weakened controls in issues. Distinguish context from
 duties. Combine actions that produce a single piece of evidence at one time.
+
+For non-template plans the text controls the assignment. A conditional
+joint verification by A and B is separate from a general inspection by A.
+List both people on the joint duty and only A on the general one. Reserve
+external strictly for the affected owner's consent. Leave an unnamed
+independent auditor unassigned. Distinguish prevention from subsequent
+inspection. For labels other than C numbers, cite the supplied L references.
+
+Write short, natural table entries. Use the prescribed timing in applies,
+an action in commitment and a short, checkable success condition in evidence.
+The fourth column is called Fulfillment. State what must be true and any record
+explicitly required. Keep an actual result separate from a proposal. Avoid repeating
+signer names, timing and the action in each field. Use the signed decision
+itself for an approval. Never imply the author required a form or document
+they did not specify. Label optional examples as suggestions. Keep conditions
+on the right party and distinguish approval to proceed from a signed result.
+
+Use exactly one of these three values in applies. Preserve more precise
+conditions in commitment. Classify the deadline for submitting the result.
+- Approval. Signing is itself the entire duty (approve a plan or give consent).
+  Set evidence to "By approval". Never treat a test or inspection as approval.
+- Before launch. The signer promises to perform a prerequisite, then signs
+  its result BEFORE starting. Include checks due before departure or deployment.
+- After run. Sign the promise before launch and the result after the activity.
+  State any immediate actions required during the activity in the promise.
+Split duties that require both pre-run checks and later reporting. Preserve
+explicit evidence requirements. Use "Signed result" when a signed statement
+suffices. Do not expand the literal "Signed result" into a description. Flag uncertain timing and contradictions with the plan for review.
+Never move an obligation later or convert a check to an approval on a table
+edit alone. Keep proposed edits that meet this contract.

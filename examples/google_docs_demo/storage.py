@@ -4,7 +4,7 @@ import re
 from subprocess import SubprocessError
 
 from .policy import digest, require
-from .records import commitments, inside, load_json, prefix, save
+from .records import commitments, due, inside, load_json, prefix, save
 
 
 def remote_name(rel):
@@ -19,13 +19,15 @@ def publish(google, folder, work, s, paths):
     for rel in paths:
         name = remote_name(rel)
         path = inside(work / "files", rel)
+        data = path.read_bytes()
+        require(digest(data) == paths[rel], "Changed publication inputs")
         if rel in files:
             require(
                 current.get(name, {}).get("id") == files[rel]["id"],
                 f"Missing or replaced record {rel}",
             )
         elif name not in current:
-            missing[name] = path.read_bytes()
+            missing[name] = data
     # The uploader can return normally after delivering only part of a batch.
     # Reconcile even a timeout. Never send an observed file a second time.
     for attempt in range(2):
@@ -45,10 +47,17 @@ def publish(google, folder, work, s, paths):
         meta = current.get(remote_name(rel))
         require(meta, f"Upload incomplete {rel}. Resume to reconcile.")
         data = path.read_bytes()
-        actor = path.stem.removesuffix("-post")
+        require(digest(data) == paths[rel], "Changed publication inputs")
+        actor = path.stem.removesuffix("-post").removesuffix("-before")
         info = {**meta, "sha256": digest(data), "version": s["version"], "run": s["run"]}
         if actor in s["registry"]:
-            info.update(actor=actor, promises=list(commitments(s, actor)))
+            phase = path.stem.removeprefix(actor + "-")
+            info.update(
+                actor=actor,
+                promises=sorted(due(s, phase, actor))
+                if phase in ("before", "post")
+                else list(commitments(s, actor)),
+            )
         else:
             info.update(promises=[p["id"] for p in s["register"]])
         require(files.setdefault(rel, info) == info, "Drive index conflict")

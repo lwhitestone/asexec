@@ -1,0 +1,325 @@
+"""Native promise register. Only the cell contents and named source ranges are inputs."""
+
+import re
+
+from .policy import require
+
+TIMED = ["Promise", "Who signs", "Commitment", "Fulfillment"]
+GUIDE = (
+    "Sign each promise before launch. An approval needs no second signature. "
+    "For other promises, each signer signs the result when due and includes any required evidence."
+)
+HEADER = ["Promise", "Who signs", "Status"]
+DIRECT = (
+    "Sign an approval or completed check once. For future work, sign the promise before launch "
+    "and the result when due. A signed failure still leaves the promise unmet."
+)
+LEGEND = (
+    "Each person signs the promise first, then signs the result when due. "
+    "Fulfillment requires a successful result and any evidence the promise calls for."
+)
+
+
+def status(names, count, evidence):
+    prefix = "Signer needed" if names in ([], ["Unassigned"]) else f"{count} of {len(names)} signed"
+    return prefix if evidence == "Signed decision" else f"{prefix}. {evidence}"
+
+
+def cells(promises):
+    timed = all(row["applies"] in ("Approval", "Before launch", "After run") for row in promises)
+    matrix = [TIMED if timed else HEADER]
+    for row in promises:
+        names = row["actors"]
+        matrix.append(
+            [
+                f"{row['id']}  {row['applies']}\n{row['commitment']}",
+                "\n".join(names) or "Unassigned",
+                status(names, 0, "Signed decision" if timed else row["evidence"]),
+                *([row["evidence"]] if timed else []),
+            ]
+        )
+    return matrix
+
+
+def insert(tab, at, matrix, width):
+    """Layout of a new Docs table: newline, table start, then row and cell markers."""
+
+    def pt(n):
+        return dict(magnitude=n, unit="PT")
+
+    def loc(i):
+        return dict(tabId=tab, index=i)
+
+    def span(i, n):
+        return dict(tabId=tab, startIndex=i, endIndex=i + n)
+
+    n = len(matrix[0])
+    widths = (0.42, 0.18, 0.18, 0.22) if n == 4 else (0.49, 0.21, 0.3)
+    start = loc(at + 1)
+    batch = [dict(insertTable=dict(rows=len(matrix), columns=n, location=loc(at)))]
+    for col, fraction in enumerate(widths):
+        batch.append(
+            dict(
+                updateTableColumnProperties=dict(
+                    tableStartLocation=start,
+                    columnIndices=[col],
+                    tableColumnProperties=dict(
+                        widthType="FIXED_WIDTH", width=pt(int(width * fraction))
+                    ),
+                    fields="widthType,width",
+                )
+            )
+        )
+    style = dict(backgroundColor=dict(color=dict(rgbColor=dict(red=0.88, green=0.93, blue=0.98))))
+    batch.append(
+        dict(
+            updateTableCellStyle=dict(
+                tableRange=dict(
+                    tableCellLocation=dict(tableStartLocation=start, rowIndex=0, columnIndex=0),
+                    rowSpan=1,
+                    columnSpan=n,
+                ),
+                tableCellStyle=style,
+                fields="backgroundColor",
+            )
+        )
+    )
+    batch.append(
+        dict(
+            updateTableRowStyle=dict(
+                tableStartLocation=start,
+                tableRowStyle=dict(preventOverflow=True),
+                fields="preventOverflow",
+            )
+        )
+    )
+    batch.append(dict(pinTableHeaderRows=dict(tableStartLocation=start, pinnedHeaderRowsCount=1)))
+    # In reverse order the native offsets of all earlier, still empty cells are fixed.
+    for i in reversed(range(len(matrix))):
+        for j in reversed(range(n)):
+            text = matrix[i][j]
+            pos = at + 4 + (2 * n + 1) * i + 2 * j
+            entire = span(pos, len(text.encode("utf-16-le")) // 2)
+            batch.append(dict(insertText=dict(location=loc(pos), text=text)))
+            batch.append(
+                dict(
+                    updateTextStyle=dict(
+                        range=entire,
+                        textStyle=dict(fontSize=pt(10), bold=i == 0),
+                        fields="fontSize,bold",
+                    )
+                )
+            )
+            if i and j == 0:
+                first = len(text.split("\n")[0].encode("utf-16-le")) // 2
+                batch.append(
+                    dict(
+                        updateTextStyle=dict(
+                            range=span(pos, first), textStyle=dict(bold=True), fields="bold"
+                        )
+                    )
+                )
+    return batch
+
+
+def decode(table, ranges, proofs=None):
+    """Named ranges keep clause IDs out of the visible cells. Never grant authority here."""
+
+    def value(cell):
+        return "".join(
+            e["textRun"]["content"]
+            for block in cell["content"]
+            for e in block["paragraph"]["elements"]
+        ).removesuffix("\n")
+
+    grid = [[value(c) for c in row["tableCells"]] for row in table["tableRows"]]
+    require(
+        grid
+        and grid[0]
+        in (TIMED, HEADER, [*HEADER[:2], "Required evidence"], [*HEADER[:2], "Fulfillment"])
+        and all(len(row) == len(grid[0]) for row in grid),
+        "Restore the promise columns and header row",
+    )
+    sources = {}
+    for name, group in ranges.items():
+        if not name.startswith("risk.sources."):
+            continue
+        pid, *clauses = name.split(".")[2:]
+        require(
+            pid not in sources
+            and len(group["namedRanges"]) == 1
+            and clauses
+            and all(re.fullmatch(r"[LC]\d+", source) for source in clauses),
+            "Ambiguous source reference",
+        )
+        sources[pid] = clauses
+    rows = []
+    for i, row in enumerate(grid[1:], 1):
+        action, names, *tail = row
+        evidence = tail[-1]
+        heading, _, commitment = action.partition("\n")
+        pid, *fields = heading.split(maxsplit=1)
+        # For added rows, authors can enter the source immediately after the ID.
+        require(
+            re.fullmatch(r"P[1-9]\d*", pid) and fields,
+            "Use a promise ID and timing on the first line",
+        )
+        timing = fields[0]
+        clauses = sources.get(pid, [])
+        if match := re.fullmatch(r"((?:[LC]\d+ )+)(.+)", timing):
+            clauses = match[1].split()
+            timing = match[2]
+        require(clauses, f"Add a source after {pid}, for example {pid} L1 Before launch")
+        actors = names.split("\n")
+        if proofs is not None:
+            require(pid not in proofs, "Duplicate promise ID")
+            cells_in_row = table["tableRows"][i]["tableCells"]
+            signed = {}
+            for j, block in enumerate(cells_in_row[1]["content"]):
+                if url := link(block):
+                    signed[actors[j]] = url
+            results = {}
+            evidence, *lines = evidence.split("\n")
+            for line, block in zip(lines, cells_in_row[-1]["content"][1:], strict=True):
+                url = link(block)
+                require(
+                    url
+                    and line.startswith(("Result · ", "Review · ", "Evidence · "))
+                    and line not in results,
+                    "Review unexpected text in the result cell",
+                )
+                results[line] = url
+            if signed or results:
+                proofs[pid] = [signed, results]
+        if grid[0] == HEADER:
+            prefix = re.match(
+                r"^(?:\d+ of \d+ signed|External auditor needed|Signer needed)(?:\. |\.?$)",
+                evidence,
+            )
+            if prefix:
+                evidence = evidence[prefix.end() :] or "Signed decision"
+        require(
+            all(
+                x.strip() and not re.search(r"[|\r\n]", x)
+                for x in [timing, commitment, *actors, evidence]
+            )
+            and "+" not in names,
+            f"Review {pid}. Use two lines for the promise, one per signer and one for evidence.",
+        )
+        rows.append(
+            dict(
+                id=pid,
+                clauses=clauses,
+                commitment=commitment,
+                actors=actors,
+                applies=timing,
+                evidence=evidence,
+            )
+        )
+    return rows
+
+
+def link(block):
+    links = {
+        e["textRun"].get("textStyle", {}).get("link", {}).get("url")
+        for e in block["paragraph"]["elements"]
+        if e["textRun"]["content"].strip("\n")
+    }
+    require(len(links) <= 1, "Review partial signature link")
+    return next(iter(links), None)
+
+
+def format_requests(tab, start, end, rows, style):
+    width = style.get("pageSize", {}).get("width", {}).get("magnitude", 612)
+    width -= sum(style.get(k, {}).get("magnitude", 72) for k in ("marginLeft", "marginRight"))
+    require(width >= 200, "Insufficient space for the register")
+    grid = cells(rows)
+    legend = GUIDE if grid[0] == TIMED else LEGEND
+    batch = [
+        dict(deleteContentRange=dict(range=dict(tabId=tab, startIndex=start, endIndex=end))),
+        dict(insertText=dict(location=dict(tabId=tab, index=start), text=legend)),
+        dict(
+            updateTextStyle=dict(
+                range=dict(tabId=tab, startIndex=start, endIndex=start + len(legend)),
+                textStyle=dict(fontSize=dict(magnitude=10, unit="PT"), bold=False),
+                fields="fontSize,bold",
+            )
+        ),
+        *insert(tab, start + len(legend), grid, width - 4),
+    ]
+    # Each first-cell paragraph break moves with the author-editable promise.
+    offset = start + len(legend) + 4
+    for i, row in enumerate(grid):
+        if i:
+            item = rows[i - 1]
+            source = ".".join([item["id"], *item["clauses"]])
+            pos = offset + len(row[0].split("\n")[0].encode("utf-16-le")) // 2
+            batch.append(
+                dict(
+                    createNamedRange=dict(
+                        name="risk.sources." + source,
+                        range=dict(tabId=tab, startIndex=pos, endIndex=pos + 1),
+                    )
+                )
+            )
+        offset += 2 * len(row) + 1 + sum(len(x.encode("utf-16-le")) // 2 for x in row)
+    return batch
+
+
+def record_links(tab, grid, delta, proofs, rows):
+    """Update only name links and generated result lines. Never rewrite the authored cells."""
+    batch = []
+
+    def span(a, b):
+        return dict(tabId=tab, startIndex=a + delta, endIndex=b + delta)
+
+    def set_link(a, b, url):
+        style = dict(link=dict(url=url)) if url else {}
+        batch.append(dict(updateTextStyle=dict(range=span(a, b), textStyle=style, fields="link")))
+
+    header = grid["tableRows"][0]["tableCells"][2]
+    current = (
+        "".join(
+            e["textRun"]["content"] for e in header["content"][0]["paragraph"]["elements"]
+        ).strip()
+        == HEADER[2]
+    )
+    for row, item in reversed(list(zip(grid["tableRows"][1:], rows, strict=True))):
+        _, names, count, *rest = row["tableCells"]
+        results = rest[0] if rest else count
+        pid = item["id"]
+        signed, outcomes = proofs.get(pid, ({}, {}))
+        first, *prior = results["content"]
+        pos = first["endIndex"] - 1
+        if prior:
+            batch.append(dict(deleteContentRange=dict(range=span(pos, prior[-1]["endIndex"] - 1))))
+        for line, url in outcomes.items():
+            batch.append(
+                dict(insertText=dict(location=dict(tabId=tab, index=pos + delta), text="\n" + line))
+            )
+            end = pos + 1 + len(line.encode("utf-16-le")) // 2
+            set_link(pos + 1, end, url)
+            pos = end
+        if current or rest:
+            first = count["content"][0]
+            before = "".join(
+                e["textRun"]["content"] for e in first["paragraph"]["elements"]
+            ).removesuffix("\n")
+            after = status(
+                item["actors"], len(signed), "Signed decision" if rest else item["evidence"]
+            )
+            if before != after:
+                start = first["startIndex"]
+                batch.append(
+                    dict(deleteContentRange=dict(range=span(start, first["endIndex"] - 1)))
+                )
+                batch.append(
+                    dict(insertText=dict(location=dict(tabId=tab, index=start + delta), text=after))
+                )
+                set_link(start, start + len(after.encode("utf-16-le")) // 2, None)
+        for block in names["content"]:
+            name = "".join(e["textRun"]["content"] for e in block["paragraph"]["elements"]).strip()
+            url = signed.get(name)
+            if url != link(block):
+                set_link(block["startIndex"], block["endIndex"] - 1, url)
+    return batch

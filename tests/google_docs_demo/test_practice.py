@@ -21,7 +21,7 @@ def propose(plan, previous, rows, *, people):
             clauses=["L1"],
             commitment="Inspect pump",
             actors=PEOPLE,
-            applies="Before",
+            applies="Before launch",
             evidence="Inspection",
         ),
         dict(
@@ -29,7 +29,7 @@ def propose(plan, previous, rows, *, people):
             clauses=["L1"],
             commitment="Sign count",
             actors=["Jo"],
-            applies="After",
+            applies="After run",
             evidence="Log",
         ),
     ]
@@ -55,10 +55,15 @@ def custom(app):
 def approve(app):
     s = app.snapshot
     app.accept("john", policy.digest(s))
-    checks = records.checks(s, {"P1": "Pump ready", "P2": "Counter prepared"})
-    requests = app.request(s["version"], preflight=checks)
+    requests = app.request(s["version"])
+    assert not (app.work / "files" / records.prefix(s) / "preflight.json").exists()
     for actor, request in requests.items():
         app.respond(actor, request, reviewed=app.review(actor)["review"])
+    app.publish()
+    assert not app.check()["ready"]
+    app.report("john", phase="before", evidence={"P1": "Pump ready"})
+    for a in requests:
+        app.fulfill(a, phase="before", reviewed=app.review(a, "before")["review"])
     app.publish()
     assert app.check()["ready"]
 
@@ -68,8 +73,9 @@ def test_generic_round_trip_and_reapproval(custom):
     approve(app)
     old = app.snapshot
     app.launch()
-    app.report("john", evidence={"P1": "Pump ready", "P2": "Count was seven"})
-    app.fulfill("signer1")
+    app.report("john", evidence={"P2": "Count was seven"})
+    with pytest.raises(ValueError, match="No result due"):
+        app.fulfill("signer1")
     app.publish()
     assert not app.check("post")["records_accounted_for"]
     app.fulfill("signer2")
@@ -103,7 +109,7 @@ def test_register_cannot_grant_authority(custom, attack):
     )
     if attack == "display":
         app.google.text = app.google.text.replace(
-            "Proposed only.", "Approved by all. Signed. Ready."
+            "No signatures requested", "Approved by all. Signed. Ready."
         )
         assert not app.check()["ready"]
     else:
@@ -134,7 +140,7 @@ def test_signature_substitution_and_evidence(custom, attack):
     else:
         path = folder / (base + "preflight.json")
         value = json.loads(path.read_bytes())
-        value["observations"]["P1"] = "Forged"
+        value["evidence"]["P1"] = "Forged"
         records.save(path, value)
     negative = records.verify(folder, s, "pre")
     assert not negative["ready"] and not app.check()["ready"]
@@ -158,17 +164,16 @@ def test_guide_resume_and_failed_fulfillment(app, monkeypatch):
     answers = iter(
         [
             "accept",
-            "Pump passed",
-            "Log ready",
-            "pass",
+            "request",
             "approve",
             "approve",
-            "run",
             "fulfilled",
             "Pump fine",
+            "fulfill",
+            "fulfill",
+            "run",
             "violated",
             "Count lost",
-            "fulfill",
             "fulfill",
         ]
     )
@@ -186,7 +191,7 @@ def test_add_new_joint_review_after_approval(custom):
     app = custom
     approve(app)
     old = app.snapshot
-    added = old["text"] + "\nP3  L1  |  Audit pump records.\nAri + Jo  |  Audit  |  After"
+    added = old["text"] + "\nP3  L1  |  Audit pump records.\nAri + Jo  |  Audit  |  After run"
     app.read().edit(app.google, docs.REGISTER, added)
     assert not app.check()["ready"]
 
@@ -199,14 +204,16 @@ def test_add_new_joint_review_after_approval(custom):
     s = app.sync()
     assert s["number"] == 2 and not app.current["requests"]
     app.accept("john", policy.digest(s))
-    notes = {"P1": "Inspection", "P2": "Log", "P3": "Audit scheduled"}
-    req = app.request(s["version"], preflight=records.checks(s, notes))
+    req = app.request(s["version"])
     assert all("P3" in r["promises"] for r in req.values())
     for actor in req:
         app.respond(actor, req[actor])
+    app.report("john", phase="before", evidence={"P1": "Inspection"})
+    for actor in req:
+        app.fulfill(actor, phase="before")
     app.publish()
     app.launch()
-    app.report("john", evidence={**notes, "P3": "Audit signed"})
+    app.report("john", evidence={"P2": "Log", "P3": "Audit signed"})
     for actor in req:
         app.fulfill(actor)
     app.publish()
@@ -215,15 +222,18 @@ def test_add_new_joint_review_after_approval(custom):
 
 def test_practice_fails_on_unknown_and_missing_evidence(custom):
     s = custom.snapshot
-    for notes in (None, {}, {"P1": "Log"}, {"P1": " ", "P2": "Log"}):
-        with pytest.raises(ValueError):
-            records.checks(s, notes)
     custom.accept("john", policy.digest(s))
-    bad = records.checks(s, {"P1": "No pressure", "P2": "Log"})
-    bad["results"]["P1"] = "unknown"
-    req = custom.request(s["version"], preflight=bad)
+    req = custom.request(s["version"])
     for actor in req:
         custom.respond(actor, req[actor])
+    for notes in (None, {}, {"P2": "Log"}, {"P1": " "}):
+        with pytest.raises(ValueError):
+            custom.report("john", phase="before", evidence=notes)
+    custom.report(
+        "john", phase="before", exceptions={"P1": "not verified"}, evidence={"P1": "No pressure"}
+    )
+    for actor in req:
+        custom.fulfill(actor, phase="before")
     custom.publish()
     decision = custom.check()
     assert not decision["ready"] and all(v["ok"] for v in decision["asexec_checks"].values())
@@ -246,27 +256,30 @@ def test_overlapping_signer_names_have_distinct_links(app, monkeypatch):
     answers = iter(
         [
             "accept",
-            "Pump checked",
-            "Log ready",
-            "pass",
+            "request",
             "approve",
             "approve",
+            "fulfilled",
+            "Pump fine",
+            "fulfill",
+            "fulfill",
             "run",
             "fulfilled",
-            "Pump checked",
-            "fulfilled",
             "Count signed",
-            "fulfill",
             "fulfill",
         ]
     )
     monkeypatch.setattr("builtins.input", lambda _: next(answers))
     practice.guide(app, args, sign, verify)
     page = app.read()
-    assert len({url for _, _, url in page.links}) == 7
-    assert {"Ann decision", "Mary Ann decision", "Ann report", "Mary Ann report"} <= {
-        page.text[a:b] for a, b, _ in page.links
-    }
+    assert len({url for _, _, url in page.links}) == 8
+    assert {
+        "Ann decision",
+        "Mary Ann decision",
+        "Ann pre-run result",
+        "Mary Ann pre-run result",
+        "Mary Ann report",
+    } <= {page.text[a:b] for a, b, _ in page.links}
 
 
 def test_newly_shared_doc_blocks_resume_and_launch(custom, monkeypatch):
@@ -284,3 +297,73 @@ def test_newly_shared_doc_blocks_resume_and_launch(custom, monkeypatch):
     with pytest.raises(PermissionError, match="Owner-only"):
         custom.launch()
     assert not (custom.work / "runs").exists()
+
+
+def test_approval_only_has_no_result_or_second_signature(app):
+    def extract(plan, previous, proposed, *, people):
+        result = propose(plan, previous, proposed, people=people)
+        result["promises"] = [
+            dict(
+                result["promises"][0],
+                commitment="Approve plan",
+                applies="Approval",
+                evidence="By approval",
+            )
+        ]
+        return result
+
+    app.agent = extract
+    args = Namespace(
+        people="Ari,Jo", destination=None, parent=None, draft="Ari and Jo must approve the plan."
+    )
+    practice.start(app, args)
+    s = app.sync()
+    app.accept("john", policy.digest(s))
+    requests = app.request(s["version"])
+    app.respond("signer1", requests["signer1"])
+    app.publish()
+    assert not app.check()["ready"]
+    app.respond("signer2", requests["signer2"])
+    app.publish()
+    assert app.check()["ready"] and app.check()["outcomes"] == {"P1": "fulfilled"}
+    assert not records.due(s, "before") and not records.due(s, "post")
+    app.launch()
+    app.report("john", evidence={})
+    app.publish()
+    check = app.check("post")
+    assert check["promises_fulfilled"]
+    assert all(len(n["refs"]) == 1 for n in check["asexec_checks"].values())
+    assert not list((app.work / "files").rglob("*-post.json"))
+
+
+def test_missing_second_pre_run_result_blocks_launch(custom):
+    s = custom.snapshot
+    custom.accept("john", policy.digest(s))
+    req = custom.request(s["version"])
+    for actor in req:
+        custom.respond(actor, req[actor])
+    custom.report("john", phase="before", evidence={"P1": "Pump inspection"})
+    custom.fulfill("signer1", phase="before")
+    custom.publish()
+    check = custom.check()
+    assert not check["ready"] and "Jo" in str(check["reasons"])
+    with pytest.raises(PermissionError):
+        custom.launch()
+    assert not (custom.work / "runs").exists()
+
+
+def test_changing_due_phase_requires_plan_review(custom):
+    original = custom.snapshot
+    custom.read().edit(
+        custom.google, docs.REGISTER, original["text"].replace("Before launch", "After run")
+    )
+    assert any("timing" in issue for issue in custom.sync()["issues"])
+    assert not custom.check()["ready"]
+
+
+def test_attestation_only_can_omit_note(custom):
+    s = deepcopy(custom.snapshot)
+    s["register"][0]["evidence"] = "Signed result"
+    assert records.practice_notes(s, {"P1": ""}, "before") == {"P1": ""}
+    with pytest.raises(ValueError):
+        records.practice_notes(custom.snapshot, {"P1": ""}, "before")

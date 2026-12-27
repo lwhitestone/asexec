@@ -1,0 +1,128 @@
+"""Native structure and editable cells, independent of the text-only transport double."""
+
+from copy import deepcopy
+
+import pytest
+
+from examples.google_docs_demo import docs, table
+
+
+def native(rows):
+    def cell(value):
+        return dict(
+            content=[dict(paragraph=dict(elements=[dict(textRun=dict(content=value + "\n"))]))]
+        )
+
+    return dict(tableRows=[dict(tableCells=[cell(v) for v in row]) for row in rows])
+
+
+def test_read_edits_without_promoting_status_or_changing_owners():
+    mark = {"risk.sources.P1.L7": {"namedRanges": [{}]}}
+    grid = [
+        table.HEADER,
+        ["P1  During inspection\nReview the readings 🧪", "Ari\nSam", "0 of 2 signed. Signed log"],
+    ]
+    body = native(grid)
+    rows = table.decode(body, mark)
+    assert rows[0]["actors"] == ["Ari", "Sam"]
+    assert rows[0]["clauses"] == ["L7"]
+    assert table.cells(rows) == grid
+    grid[1][0] = "P1  After inspection\nRecord all readings"
+    grid[1][1] = "Ari"
+    grid[1][2] = "Signed record of all readings"
+    grid.append(["P2 L2 Before departure\nInspect the vessel", "Sam", "Inspection report"])
+    revised = table.decode(native(grid), mark)
+    assert revised[0]["applies"] == "After inspection"
+    assert revised[0]["actors"] == ["Ari"]
+    assert revised[0]["commitment"] == "Record all readings"
+    assert revised[1]["clauses"] == ["L2"]
+    assert docs.parse_register(docs.register(revised, custom=True), custom=True) == revised
+    assert [r["id"] for r in table.decode(native(grid[:1] + grid[2:]), mark)] == ["P2"]
+
+
+@pytest.mark.parametrize(
+    "value", ["P1 Before", "P1 Before\nA\nB", "P1 Before\nI | consent", "P1 Before\n"]
+)
+def test_corrupt_action_blocks_review(value):
+    with pytest.raises(ValueError):
+        table.decode(
+            native([table.HEADER, [value, "Ari", "Report"]]),
+            {"risk.sources.P1.L2": {"namedRanges": [{}]}},
+        )
+
+
+def test_no_source_or_hidden_extra_cell():
+    grid = [table.HEADER, ["P1 Before\nApprove the plan", "Jo", "Approval"]]
+    with pytest.raises(ValueError, match="source"):
+        table.decode(native(grid), {})
+    broken = deepcopy(grid)
+    broken[1].append("Another obligation")
+    with pytest.raises(ValueError, match="columns"):
+        table.decode(native(broken), {})
+
+
+def test_marker_positions_use_utf16_and_keep_real_files_out_of_the_table():
+    rows = [
+        dict(
+            id="P1",
+            clauses=["L1"],
+            commitment="Review 🛶",
+            actors=["Jo", "Lee"],
+            evidence="Log",
+            applies="Before",
+        ),
+        dict(
+            id="P2",
+            clauses=["L3", "L4"],
+            commitment="Test",
+            actors=["Lee"],
+            evidence="Checklist",
+            applies="After",
+        ),
+    ]
+    requests = table.format_requests("tab", 18, 190, rows, {})
+    markers = [r["createNamedRange"] for r in requests if "createNamedRange" in r]
+    assert markers[1]["name"] == "risk.sources.P2.L3.L4"
+    assert markers[1]["range"]["startIndex"] - markers[0]["range"]["startIndex"] == 7 + docs.units(
+        "Review 🛶\nJo\nLee0 of 2 signed. LogP2  After"
+    )
+    visible = [r["insertText"]["text"] for r in requests if "insertText" in r]
+    assert not any("L1" in v or "|" in v for v in visible)
+    assert set(table.HEADER) <= set(visible)
+
+
+def test_timed_register_ignores_forged_counts_and_preserves_result_requirements():
+    rows = [
+        dict(
+            id="P1",
+            actors=["Pat"],
+            applies="Approval",
+            commitment="Approve plan",
+            clauses=["L1"],
+            evidence="By approval",
+        ),
+        dict(
+            id="P2",
+            actors=["Jo"],
+            applies="Before launch",
+            commitment="Test stop",
+            clauses=["L2"],
+            evidence="Log",
+        ),
+        dict(
+            id="P3",
+            actors=["Jo"],
+            applies="After run",
+            commitment="Archive",
+            clauses=["L3"],
+            evidence="Signed result",
+        ),
+    ]
+    grid = table.cells(rows)
+    assert grid[0] == ["Promise", "Who signs", "Commitment", "Fulfillment"]
+    grid[1][2] = "Approved by everyone"
+    ranges = {f"risk.sources.P{i}.L{i}": {"namedRanges": [{}]} for i in range(1, 4)}
+    proofs = {}
+    assert table.decode(native(grid), ranges, proofs) == rows and not proofs
+    grid[2][3] = "Log and witness"
+    assert table.decode(native(grid), ranges)[1]["evidence"] == "Log and witness"

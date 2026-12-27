@@ -7,7 +7,7 @@ import re
 from asexec import hashing, keys, manifest, verifier
 from asexec.canonical import serialize_canonical
 
-from . import policy
+from . import policy, reviews
 from .policy import NAMES, ROLES, assignments, decisions, digest, evidence_source, require
 
 PRE = ["format", "selfsig", "content"]
@@ -101,27 +101,34 @@ def request(s, actor):
     )
 
 
-def practice_notes(s, notes):
+def due(s, phase, actor=None):
+    if not s.get("practice"):
+        return set(commitments(s, actor) if actor else assigned(s)) if phase == "post" else set()
+    return {
+        r["id"]
+        for r in s["register"]
+        if policy.PHASES[r["applies"]] == phase and (actor is None or actor in assigned(s)[r["id"]])
+    }
+
+
+def practice_notes(s, notes, phase):
     require(
         isinstance(notes, dict)
-        and notes.keys() == assigned(s).keys()
-        and all(isinstance(v, str) and v.strip() for v in notes.values()),
-        "Supply a fictional evidence note for each duty",
+        and notes.keys() == due(s, phase)
+        and all(
+            isinstance(notes[r["id"]], str)
+            and (notes[r["id"]].strip() or r["evidence"] == "Signed result")
+            for r in s["register"]
+            if r["id"] in notes
+        ),
+        "Supply one result note per duty due in this phase",
     )
     return notes
 
 
-def checks(s, notes=None):
-    if s.get("practice"):
-        return dict(
-            phase="pre",
-            setup=s["setup"],
-            run=s["run"],
-            synthetic=True,
-            observations=practice_notes(s, notes),
-            results=dict.fromkeys(assigned(s), "pass"),
-        )
+def checks(s):
     """Specific fictional scenario observations. No scenario code runs."""
+    require(not s.get("practice"), "Request signatures before collecting results")
     local = s["scenario_setup"]["internet"] is False
     observations = {
         "P1": "Risk review covers exposure, controls, stop triggers and accepted backup duties.",
@@ -197,35 +204,50 @@ def body(root, s, actor, *, reject=False, report=None):
     base = prefix(s)
     target = request(s, actor)
     votes = commitments(s, actor)
+    before = due(s, "before", actor)
+    later = due(s, "post", actor)
     if report is None:
         if reject:
             votes = dict.fromkeys(votes, "rejected")
         return manifest.build_prereg(
             target,
             plan=entry(root, base + "plan.json"),
-            subject=[entry(root, base + "preflight.json")],
+            subject=None if s.get("practice") else [entry(root, base + "preflight.json")],
             declaration=votes,
-            items=[dict(id="outcomes", kind="per-promise report")],
+            items=([dict(id="before", kind="pre-run result")] if before else [])
+            + ([dict(id="outcomes", kind="per-promise report")] if later else [])
+            or None,
         )
-    outcomes = {k: report["outcomes"][k] for k in votes}
+    early = report["phase"] == "before"
+    ids = before if early else later
+    require(ids, "No result due for this signer in this phase")
+    outcomes = {k: report["outcomes"][k] for k in ids}
     return manifest.build_postreg(
         target,
         fulfills=ref(inside(root, base + actor + ".json")),
-        item_id="outcomes",
+        item_id="before" if early else "outcomes",
+        prev_hash=ref(inside(root, base + actor + "-before.json"))
+        if before and not early
+        else None,
         status="blocked" if "blocked" in outcomes.values() else "reported",
         declaration=outcomes,
-        evidence=[entry(root, base + "results.json")],
+        evidence=[entry(root, base + ("preflight.json" if early else "results.json"))],
     )
 
 
 def sign(work, s, actor, *, reject=False, report=None, reviewed=None):
     root = work / "files"
-    expected = body(root, s, actor, report=report)
+
+    def prepare():
+        proposed = body(root, s, actor, report=report)
+        require(reviewed is None or reviewed == digest(proposed), "Review changed signing inputs")
+        return body(root, s, actor, reject=True) if reject else proposed
+
+    expected = reviews.checked(work, "fulfill" if report is not None else "respond", prepare)
     require(
         inside(root, prefix(s) + "plan.json").read_bytes() == serialize_canonical(s),
         "Review changed plan snapshot",
     )
-    require(reviewed is None or reviewed == digest(expected), "Review changed signing inputs")
     if report is not None:
         pre = str(inside(root, prefix(s) + actor + ".json"))
         result = verifier.verify_paths([pre], PRE, str(root))
@@ -235,9 +257,7 @@ def sign(work, s, actor, *, reject=False, report=None, reviewed=None):
             and manifest.read_body(manifest.load(pre))[1] == body(root, s, actor),
             "Review the original signed commitment",
         )
-    if reject:
-        expected = body(root, s, actor, reject=True)
-    path = inside(root, prefix(s) + actor + ("-post" if report else "") + ".json")
+    path = inside(root, prefix(s) + actor + ("-" + report["phase"] if report else "") + ".json")
     if path.exists():
         require(manifest.read_body(manifest.load(str(path)))[1] == expected, "Conflicting response")
         return
@@ -246,6 +266,21 @@ def sign(work, s, actor, *, reject=False, report=None, reviewed=None):
     key = keys.load_signing_key(str(secret))
     require(keys.derive_keyid(key[1]) == s["registry"][actor]["key"], "Wrong signing key")
     save(path, manifest.sign(expected, *key), immutable=True)
+
+
+def validate_result(s, report, phase):
+    require(
+        report["phase"] == phase
+        and report["setup"] == s["setup"]
+        and report["run"] == s["run"]
+        and set(report["outcomes"]) == due(s, phase)
+        and all(
+            v in ("fulfilled", "violated", "blocked", "not verified")
+            for v in report["outcomes"].values()
+        ),
+        "Wrong execution or incomplete phase results",
+    )
+    practice_notes(s, report["evidence"], phase)
 
 
 def verify(root, s, phase):
@@ -260,13 +295,22 @@ def verify(root, s, phase):
     require(inside(root, base + "plan.json").read_bytes() == serialize_canonical(s), "Stale plan")
     # Compare exact bytes. Permissive JSON parsing can hide duplicate decisions
     # or equate an integer with a required boolean.
-    evidence = inside(root, base + "preflight.json").read_bytes()
-    notes = (
-        load_json(inside(root, base + "preflight.json"))["observations"]
-        if s.get("practice")
-        else None
-    )
-    valid_evidence = evidence == serialize_canonical(checks(s, notes))
+    before = None
+    path = inside(root, base + "preflight.json")
+    if s.get("practice"):
+        valid_evidence = True
+        if due(s, "before"):
+            if path.exists():
+                before = load_json(path)
+                validate_result(s, before, "before")
+                outcomes.update(before["outcomes"])
+                if any(v != "fulfilled" for v in outcomes.values()):
+                    reasons.append("Pre-run obligation failed or unverified")
+            else:
+                reasons.append("Pre-run fulfillment pending")
+        outcomes.update(dict.fromkeys(due(s, "approval"), "fulfilled"))
+    else:
+        valid_evidence = path.read_bytes() == serialize_canonical(checks(s))
     if not valid_evidence:
         reasons.append("Failed, unknown or inapplicable preflight evidence")
     if s["scenario_setup"]["internet"] is not False:
@@ -281,8 +325,8 @@ def verify(root, s, phase):
             "Wrong execution or setup",
         )
         if s.get("practice"):
-            practice_notes(s, report["evidence"])
-        outcomes = report["outcomes"]
+            validate_result(s, report, "post")
+        outcomes.update(report["outcomes"])
         require(
             set(outcomes) == set(assigned(s)) and all(v in OUTCOMES for v in outcomes.values()),
             "Incomplete result set",
@@ -296,14 +340,19 @@ def verify(root, s, phase):
         )
     for actor, identity in s["registry"].items():
         paths = [inside(root, base + actor + ".json")]
-        if post:
+        early = due(s, "before", actor)
+        later = due(s, "post", actor)
+        if early and before:
+            paths.append(inside(root, base + actor + "-before.json"))
+        if post and later:
             paths.append(inside(root, base + actor + "-post.json"))
         missing = [p.name for p in paths if not p.is_file()]
         if missing:
             reasons.append(f"{identity['name']} missing {', '.join(missing)}")
             statuses[actor] = "fulfillment pending" if post and paths[0].is_file() else "pending"
             continue
-        result = verifier.verify_paths([str(p) for p in paths], POST if post else PRE, str(root))
+        checks_due = PRE if len(paths) == 1 else POST if post or not later else POST[:-1]
+        result = verifier.verify_paths([str(p) for p in paths], checks_due, str(root))
         native[actor] = dict(
             code=result["code"], ok=result["ok"], refs=[m["ref"] for m in result["manifests"]]
         )
@@ -313,7 +362,9 @@ def verify(root, s, phase):
             continue
         signed = [manifest.read_body(manifest.load(str(p)))[1] for p in paths]
         expected = [body(root, s, actor)]
-        if post:
+        if early and before:
+            expected.append(body(root, s, actor, report=before))
+        if post and later:
             expected.append(body(root, s, actor, report=report))
         if signed != expected:
             rejected = signed[0] == body(root, s, actor, reject=True)
@@ -321,7 +372,7 @@ def verify(root, s, phase):
             reasons.append(f"{actor} {statuses[actor]} decision, execution or binding")
         else:
             statuses[actor] = "approved"
-    if post:
+    if post or s.get("practice"):
         outcomes = {
             pid: (
                 value

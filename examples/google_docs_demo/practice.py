@@ -39,30 +39,26 @@ def start(app, args):
 def collect(app, phase, sign):
     base = app.work / "files" / records.prefix(app.snapshot)
     for actor in app.current["requests"]:
-        suffix = "-post.json" if phase == "post" else ".json"
+        if phase != "pre" and not records.due(app.snapshot, phase, actor):
+            continue
+        suffix = ".json" if phase == "pre" else f"-{phase}.json"
         if not (base / (actor + suffix)).exists():
             sign(app, actor, phase)
 
 
-def evidence(rows, *, post=False):
+def evidence(rows):
     notes, exceptions = {}, {}
     for row in rows:
         pid = row["id"]
         print(pid, row["commitment"], row["applies"], row["evidence"], sep=" / ")
-        if post:
-            outcome = input("Outcome (fulfilled, violated, blocked, not verified): ").strip()
-            require(
-                outcome in ("fulfilled", "violated", "blocked", "not verified"), "Invalid outcome"
-            )
-            if outcome != "fulfilled":
-                exceptions[pid] = outcome
-        note = input(
-            "Fictional result evidence: "
-            if post
-            else "Fictional evidence or preparation for a future duty: "
-        ).strip()
-        require(note, "Missing evidence")
-        notes[pid] = note
+        outcome = input("Outcome (fulfilled, violated, blocked, not verified): ").strip()
+        require(outcome in ("fulfilled", "violated", "blocked", "not verified"), "Invalid outcome")
+        if outcome != "fulfilled":
+            exceptions[pid] = outcome
+        optional = row["evidence"] == "Signed result"
+        prompt = "Optional note (Enter to skip): " if optional else "Fictional result evidence: "
+        notes[pid] = input(prompt).strip()
+        require(optional or notes[pid], "Missing evidence")
     return notes, exceptions
 
 
@@ -74,28 +70,36 @@ def guide(app, args, sign, verify):
     require(not s["issues"], "\n".join(s["issues"]))
     base = app.work / "files" / records.prefix(s)
     if not app.current["requests"]:
-        require(
-            input(
-                "Check coverage, names and scope. Type accept for fictional local practice only: "
-            ).strip()
-            == "accept",
-            "Paused. Edit and repeat practice.",
-        )
-        app.accept("john", digest(s))
-        if (base / "preflight.json").exists():
-            checks = records.load_json(base / "preflight.json")
-        else:
-            notes, _ = evidence(s["register"])
+        if app.current.get("review") != digest(s):
             require(
-                input("Type pass only if all fictional prerequisites are met: ").strip() == "pass",
-                "Preflight incomplete",
+                input("Check promises and signers. Type accept to confirm this list only: ").strip()
+                == "accept",
+                "Paused. Edit and repeat practice.",
             )
-            checks = records.checks(s, notes)
-        app.request(s["version"], preflight=checks)
+            app.accept("john", digest(s))
+        require(
+            input("Type request to ask the listed people to sign locally: ").strip() == "request",
+            "Paused before requests.",
+        )
+        app.request(s["version"])
     if not observed(app.work, s):
         if not any((base / f"{a}.json").exists() for a in s["registry"]):
             display(app, 3, checkpoint=False)
         collect(app, "pre", sign)
+        if records.due(s, "before"):
+            if not (base / "preflight.json").exists():
+                app.publish()
+                decision = app.check()
+                display(app, 6, decision, checkpoint=False)
+                require(
+                    decision["reasons"] == ["Pre-run fulfillment pending"],
+                    " ".join(decision["reasons"]),
+                )
+                notes, exceptions = evidence(
+                    [r for r in s["register"] if r["id"] in records.due(s, "before")]
+                )
+                app.report("john", phase="before", exceptions=exceptions, evidence=notes)
+            collect(app, "before", sign)
         verify(app, "pre", True)
         require(
             input("Type run to start the local sum fixture: ").strip() == "run",
@@ -105,8 +109,9 @@ def guide(app, args, sign, verify):
     print(completed(app.work, s))
     if not (base / "results.json").exists():
         observations = app.read().part(docs.OBS)
-        print("Proposed observations", observations)
-        notes, exceptions = evidence(s["register"], post=True)
+        notes, exceptions = evidence(
+            [r for r in s["register"] if r["id"] in records.due(s, "post")]
+        )
         app.report("john", exceptions=exceptions, reviewed=observations, evidence=notes)
     collect(app, "post", sign)
     verify(app, "post", True)
