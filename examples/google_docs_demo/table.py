@@ -174,6 +174,21 @@ def decode(table, ranges, proofs=None):
         and all(len(row) == len(grid[0]) for row in grid),
         "Restore the promise columns and header row",
     )
+    # Trust the location, never a URL match. One receipt link can be pasted
+    # into both a generated result and an author-controlled action.
+    for i, native_row in enumerate(physical):
+        cells_in_row = native_row["tableCells"]
+        for column, cell in enumerate(cells_in_row):
+            for line, block in enumerate(cell["content"]):
+                if i and (column == 1 or (column == len(cells_in_row) - 1 and line)):
+                    continue
+                require(
+                    not any(
+                        e["textRun"].get("textStyle", {}).get("link")
+                        for e in block["paragraph"]["elements"]
+                    ),
+                    "Review linked inputs in promise table",
+                )
     sources = {}
     for name, group in ranges.items():
         if not name.startswith("risk.sources."):

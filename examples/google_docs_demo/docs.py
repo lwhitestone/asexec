@@ -140,12 +140,9 @@ class Page:
             self.native_grid = blocks[i]["table"]
             rows = table.decode(self.native_grid, tab["namedRanges"], self.proofs)
             self.table_rows = rows
-            displayed = {
-                url for pair in self.proofs.values() for field in pair for url in field.values()
-            }
             require(
-                all(url in displayed for x, y, url in self.links if x < b and y > start),
-                "Review linked inputs in promise table",
+                not any(x < a and y > start for x, y, _ in self.links),
+                "Review links in the register instructions",
             )
             text = register(rows, custom=True)
             delta = len(text) - (b - start)

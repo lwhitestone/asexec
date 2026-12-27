@@ -219,3 +219,14 @@ def test_clear_native_row_keeps_later_signature_on_its_own_promise():
     rows["tableRows"][2]["tableCells"][1] = cells[1]
     with pytest.raises(ValueError, match="entire row"):
         table.decode(rows, {}, {})
+
+
+@pytest.mark.parametrize("column", [0, 2])
+def test_receipt_link_reused_on_an_input_requires_review(column):
+    grid = native([table.TIMED, ["P1 L1\nInspect", "Jo", "Before experiment starts"]])
+    cells = grid["tableRows"][1]["tableCells"]
+    for index in (1, column):
+        text = cells[index]["content"][0]["paragraph"]["elements"][0]["textRun"]
+        text["textStyle"] = {"link": {"url": "https://example.org/receipt"}}
+    with pytest.raises(ValueError, match="linked inputs"):
+        table.decode(grid, {}, {})
