@@ -1,7 +1,10 @@
 """Immutable, version-separated files. Drive is checked again on every decision."""
 
+import json
 import re
 from subprocess import SubprocessError
+
+from asexec import verifier
 
 from .policy import digest, require
 from .records import due, inside, load_json, prefix, record_files, save
@@ -9,6 +12,23 @@ from .records import due, inside, load_json, prefix, record_files, save
 
 def remote_name(rel):
     return rel.replace("/", "--")
+
+
+def check_upload(path, data, s, signed):
+    """Reject unrelated local files before staging any bytes for Drive."""
+    if path.name == "plan.json":
+        require(digest(data) == digest(s), "Plan snapshot changed")
+    elif signed:
+        check = verifier.verify_paths([str(path)], ["format", "selfsig"], None)
+        require(check["ok"], "Expected a signed AsExec record")
+    else:
+        report = json.loads(data)
+        require(
+            isinstance(report, dict)
+            and report.get("run") == s["run"]
+            and {"setup", "phase"} <= report.keys(),
+            "Expected this execution's evidence",
+        )
 
 
 def publish(google, folder, work, s, paths):
@@ -28,6 +48,7 @@ def publish(google, folder, work, s, paths):
                 f"Missing or replaced record {rel}",
             )
         elif name not in current:
+            check_upload(path, data, s, rel in signed)
             missing[name] = data
     # The uploader can return normally after delivering only part of a batch.
     # Reconcile even a timeout. Never send an observed file a second time.

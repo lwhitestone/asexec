@@ -123,12 +123,8 @@ def fulfillments(app, phase, accept=None):
         reasons.append("Plan or promises changed. Sync for review.")
     if not app.current["requests"]:
         reasons.append("Request and sign the promises first")
-    path = (
-        app.work
-        / "files"
-        / records.prefix(s)
-        / ("preflight.json" if phase == "before" else "results.json")
-    )
+    name = "preflight.json" if phase == "before" else "results.json"
+    path = records.inside(app.work / "files", records.prefix(s) + name)
     if not reasons and not missing:
         app._matches(s, page=page)
         if phase == "before":
@@ -261,6 +257,19 @@ def one_result(app, base, pid):
     )
 
 
+def run(app):
+    """Record completion before waiting for the next person to provide results."""
+    actual = app.launch()
+    s = app.snapshot
+    if s.get("practice") and records.due(s, "post"):
+        path = records.inside(app.work / "files", records.prefix(s) + "results.json")
+        if not path.exists():
+            decision = app.check("post")
+            require(decision.get("report_pending"), "Run finished. Verify post-run records.")
+            display(app, 7, decision, checkpoint=False)
+    return actual
+
+
 def guide(app, args, sign, verify):
     start(app, args)
     print(docs.PRACTICE)
@@ -313,7 +322,7 @@ def guide(app, args, sign, verify):
             history.answer("Type run to start the practice experiment: ").strip() == "run",
             "Paused before launch",
         )
-        app.launch()
+        run(app)
     print(completed(app.work, s))
     if not (base / "results.json").exists():
         report(app, "post")

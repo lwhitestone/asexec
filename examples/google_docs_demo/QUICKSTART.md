@@ -39,8 +39,9 @@ Describe what happened. The agent checks the entries before asking for
 
 **3. Run and close**
 
-> If still ready, run the experiment once. As Morgan, report “Count archived”
-> and sign that result. Verify closeout and show me the Doc.
+> If still ready, run the experiment once. As Morgan, report “Count 14
+> archived in the landing log” and sign that result. Verify closeout and
+> show me the Doc.
 
 Expect **14**, **Records accounted for** and **Promises fulfilled**.
 Allow several minutes for Google and model calls.

@@ -145,7 +145,7 @@ def verify(app, phase, update, *, run=None):
         if phase == "post":
             completed(app.work, s)
             report_file = app.work / "files" / records.prefix(s) / "results.json"
-            require(report_file.is_file(), "John must submit a report first")
+            require(s.get("practice") or report_file.is_file(), "John must submit a report first")
         else:
             require(observed(app.work, s) is None, "Execution already attempted. Use --phase post.")
         try:
@@ -254,7 +254,9 @@ def operate(app, args):
             if sign(app, args.actor, args.phase, getattr(args, "promise", None)) and args.update:
                 verify(app, "post" if args.phase == "post" else "pre", True)
         case "run":
-            show(app.launch())
+            from .practice import run
+
+            show(run(app))
         case "report":
             report(app)
         case "verify":

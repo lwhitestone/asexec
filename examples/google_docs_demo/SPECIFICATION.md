@@ -66,6 +66,8 @@ stays unverified until everyone signs. Save each complete draft answer
 privately with its version and promise ID. Drafts can be corrected or cleared
 until submission. Never carry a draft into a new version or execution.
 Freeze one report per stage. Each signer signs each assigned result separately.
+When the practice experiment finishes, show any pending post-run report.
+Keep the earlier signatures visible and closeout incomplete until results arrive.
 A signed statement can stand alone unless the promise calls for evidence.
 Require an explicit outcome. Where evidence is due, reject a blank, a bare
 URL, a repeated status or a common placeholder such as “pending” or
@@ -156,9 +158,10 @@ Keep raw answers, credentials, work paths and detailed errors out of it.
 
 One operator controls the fictional keys. Load a private key only to sign
 as that person. Verify with public keys. Keep keys, tokens and private data
-out of Git. Upload only approved artifacts to owner-only Drive. Retain the
-original paths, hashes, Drive IDs, actors, versions and runs. Restore and
-compare downloaded bytes before checking the signatures.
+out of Git. Reject linked files and unrelated data before staging uploads.
+Use owner-only Drive storage. Retain the original paths, hashes, Drive IDs,
+actors, versions and runs. Restore and compare downloaded bytes before
+checking the signatures.
 
 - `check_records(experiment_id, expected_setup, phase, run)` returns readiness,
   reasons, signer status, native checks and outcomes. Verify format, selfsig

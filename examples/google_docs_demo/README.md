@@ -74,7 +74,7 @@ river example, after inspecting the register, use these replies in order.
 | Casey and Morgan | Each types `approve` or `decline` |
 | Casey | `fulfilled`, `Tide checked at 08:00`, then `fulfill` |
 | Caller | Only if ready, `run` |
-| Morgan | `fulfilled`, `Count archived`, then `fulfill` |
+| Morgan | `fulfilled`, `Count 14 archived in the landing log`, then `fulfill` |
 
 Enter evidence when reporting a result. Skip optional notes with Enter.
 Use `violated`, `blocked` or `not verified` for an unsuccessful outcome.

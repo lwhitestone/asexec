@@ -72,7 +72,13 @@ def registry(work, *, people=None):
         if not path.exists():
             require(not (work / "session.json").exists(), "Missing actor key")
             keys.save(keys.generate()[0], str(path))
-        require(not path.is_symlink() and not path.stat().st_mode & 0o077, "Unsafe key")
+        require(
+            not path.is_symlink()
+            and path.is_file()
+            and path.stat().st_nlink == 1
+            and not path.stat().st_mode & 0o077,
+            "Unsafe key",
+        )
         trust[actor] = dict(role=role, key=public_id(work, actor), name=name)
     require(len({r["key"] for r in trust.values()}) == len(names), "Duplicate actor key")
     return trust
@@ -83,6 +89,10 @@ def inside(root, rel):
     require(not root.is_symlink(), "Unsafe artifact directory")
     path = root / rel
     require(path.resolve() == root.resolve() / rel, "Artifact outside workspace")
+    require(
+        not path.exists() or (path.is_file() and path.stat().st_nlink == 1),
+        "Unsafe artifact file",
+    )
     return path
 
 

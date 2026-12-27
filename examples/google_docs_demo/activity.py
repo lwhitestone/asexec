@@ -31,6 +31,8 @@ def checked(result):
         )
     if result.get("records_accounted_for"):
         return "All records verified. Some promises were unmet or unverified."
+    if result.get("report_pending") and len(result["reasons"]) == 1:
+        return result["reasons"][0]
     if "rejected" in result.get("statuses", {}).values():
         return "A signer declined. Launch blocked."
     if "Unreviewed register" in result["reasons"]:

@@ -121,7 +121,7 @@ class Workflow:
 
     @property
     def current(self):
-        return self.state["versions"][-1]
+        return self.select(None)
 
     @property
     def snapshot(self):
@@ -130,7 +130,7 @@ class Workflow:
     def select(self, run):
         require(self.state.get("versions"), "Draft. Register not proposed yet.")
         if run is None:
-            return self.current
+            return self.state["versions"][-1]
         matches = [v for v in self.state["versions"] if v["snapshot"]["run"] == run]
         require(len(matches) == 1, "Unknown execution")
         return matches[0]
@@ -820,17 +820,31 @@ class Workflow:
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 paths = storage.restore(self.google, s["folder"], self.work, s, phase, root)
+                # A practice run can finish before the participants submit their report.
+                # Verify only the records due before launch. Never infer closeout from them.
+                pending = (
+                    phase == "post"
+                    and s.get("practice")
+                    and prefix(s) + "results.json" not in paths
+                )
+                if pending:
+                    completed(self.work, s)
+                check_phase = "pre" if pending else phase
                 required = (["plan"] if s.get("practice") or archive else ["plan", "preflight"]) + (
-                    ["results"] if phase == "post" else []
+                    ["results"] if check_phase == "post" else []
                 )
                 for item in required:
                     require(
                         prefix(s) + item + ".json" in paths, f"Awaiting published {item} evidence"
                     )
                 result = reviews.checked(
-                    self.work, f"verify {phase}", lambda: records.verify(root, s, phase)
+                    self.work, f"verify {check_phase}", lambda: records.verify(root, s, check_phase)
                 )
-                if phase == "post":
+                if pending:
+                    result["report_pending"] = True
+                    result["ready"] = False
+                    result["reasons"].append("Post-run report pending.")
+                elif phase == "post":
                     report = load_json(inside(root, prefix(s) + "results.json"))
                     require(
                         digest(report["observed"]) == digest(completed(self.work, s)),

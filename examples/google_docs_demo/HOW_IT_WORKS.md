@@ -31,8 +31,9 @@ read. Someone may have edited the Doc since then.
 
 Ask **“Verify and refresh.”** The agent checks the current text and saved
 files, then updates the history and signature links. It groups repeated
-checks and batches of signatures. The [private log](README.md#inspect-history-offline)
-keeps individual actions and times.
+checks and batches of signatures. **Post-run report pending** means the
+experiment finished. Resume with the results. The
+[private log](README.md#inspect-history-offline) keeps individual actions and times.
 
 ## Where does evidence go?
 

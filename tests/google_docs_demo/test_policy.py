@@ -52,6 +52,12 @@ def test_u4_draft_verification(app, monkeypatch, capsys):
     assert exit_info.value.code == 2
     decision = json.loads(capsys.readouterr().out)
     assert not decision["ready"] and "Draft" in decision["reasons"][0]
+    monkeypatch.setattr(
+        sys, "argv", ["demo", "fulfillments", "--phase", "before", "--work", str(app.work)]
+    )
+    with pytest.raises(SystemExit) as exit_info:
+        __main__.main()
+    assert exit_info.value.code == 2 and "Draft" in capsys.readouterr().err
     with pytest.raises(PermissionError):
         app.launch()
     assert not (app.work / "runs").exists()
@@ -231,6 +237,22 @@ def test_u13_artifact_links_cannot_redirect_writes(tmp_path):
     (tmp_path / "record.tmp").symlink_to(protected)
     records.save(tmp_path / "record.json", {"result": 14})
     assert protected.read_text() == "retain"
+
+
+@pytest.mark.parametrize("slot", ["alias", "plan", "preflight", "pat-P1"])
+def test_u13_unrelated_artifact_blocks_the_whole_upload(app, tmp_path, slot):
+    replay(app, until=3)
+    marker = tmp_path / "unrelated.txt"
+    marker.write_text('{"private_key":"synthetic marker"}')
+    folder = app.work / "files" / records.prefix(app.snapshot)
+    if slot == "alias":
+        (folder / "pat-P1.json").hardlink_to(marker)
+    else:
+        (folder / f"{slot}.json").write_bytes(marker.read_bytes())
+    previous = dict(app.google.files)
+    with pytest.raises(ValueError, match="Unsafe artifact|Plan snapshot|Expected"):
+        app.publish()
+    assert app.google.files == previous
 
 
 def test_u13_no_secrets_or_commands(ready):

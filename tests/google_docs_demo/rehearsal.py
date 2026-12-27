@@ -209,7 +209,16 @@ def exercise(out):
         assert signed["evidence"]["P1"] == note
         assert decision("ready", "pre")["ready"] and not (work / "runs").exists()
         check_pasted_link(g, read("before-run"), decision, call)
-        call("finish", "practice", "--pause", *guard, answers=post)
+        actual = json.loads(call("run", "run"))
+        assert actual["run"] == first["run"] and actual["output"] == 14
+        halfway = read("ran")
+        assert "Post-run report pending" in halfway.part(docs.UPDATE).splitlines()[1]
+        assert "Sum 14, no incident" in halfway.part(docs.UPDATE)
+        assert "Result · Casey · fulfilled" in halfway.proofs["P1"][1]
+        assert not halfway.proofs["P2"][1]
+        waiting = decision("awaiting-report", "post", 2)
+        assert waiting["report_pending"] and not waiting["records_accounted_for"]
+        call("finish", "practice", "--pause", *guard, answers=post[1:])
         result = decision("first")
         assert result["promises_fulfilled"] and result["outcomes"] == {
             "P1": "fulfilled",

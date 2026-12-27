@@ -28,7 +28,7 @@ def sign_table(g, directory, meta, original):
     command = [sys.executable, "-m", "examples.google_docs_demo", "--work", str(work)]
     proc = subprocess.run(
         [*command, "practice", "--people", "Lee", "--destination", link],
-        input=("accept\nrequest\napprove\nfulfilled\nInspection filed\nfulfill\nrun\n"),
+        input="accept\nrequest\napprove\nfulfilled\nFan OK, 19 °C. Signed C-05.\nfulfill\nrun\n",
         text=True,
         capture_output=True,
         timeout=900,

@@ -85,6 +85,8 @@ Write short, natural table entries. Use the prescribed timing in applies,
 an action with its success criteria in commitment and only explicitly required
 supporting material in evidence. Never invent an attachment, report or log.
 For work without a required supporting record use exactly "Signed result".
+If the duty is to archive or file something, retain that item in the action.
+Do not invent a separate receipt, upload or copy in the register.
 The four columns are Promise, Promise signatures, Fulfillment and Fulfillment
 signatures. Give signer names only. The tool displays the verified signatures.
 Keep signature counts out of the table. State what must be true and any record

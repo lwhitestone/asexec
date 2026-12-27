@@ -99,7 +99,17 @@ def test_generic_round_trip_and_reapproval(custom, monkeypatch):
     app = custom
     approve(app)
     old = app.snapshot
-    app.launch()
+    actual = practice.run(app)
+    assert actual["output"] == 14
+    assert "Post-run report pending" in app.read().part(docs.UPDATE)
+    waiting = app.check("post")
+    assert waiting["report_pending"] and not waiting["records_accounted_for"]
+    assert not waiting["ready"] and not waiting["promises_fulfilled"]
+    assert waiting["outcomes"] == {"P1": "fulfilled"}
+    assert all(waiting["commitment_current"].values())
+    with pytest.raises(SystemExit) as refusal:
+        verify(app, "post", True)
+    assert refusal.value.code == 2 and practice.run(app) == actual
     app.report("john", evidence={"P2": "Count was seven"})
     with pytest.raises(ValueError, match="No result due"):
         app.fulfill("signer1")
