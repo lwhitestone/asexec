@@ -4,7 +4,7 @@ import re
 from subprocess import SubprocessError
 
 from .policy import digest, require
-from .records import commitments, due, inside, load_json, prefix, save
+from .records import due, inside, load_json, prefix, record_files, save
 
 
 def remote_name(rel):
@@ -14,6 +14,7 @@ def remote_name(rel):
 def publish(google, folder, work, s, paths):
     index = work / "manifest.json"
     files = load_json(index) if index.exists() else {}
+    signed = record_files(s)
     current = google.inventory(folder)
     missing = {}
     for rel in paths:
@@ -48,16 +49,10 @@ def publish(google, folder, work, s, paths):
         require(meta, f"Upload incomplete {rel}. Resume to reconcile.")
         data = path.read_bytes()
         require(digest(data) == paths[rel], "Changed publication inputs")
-        actor = path.stem.removesuffix("-post").removesuffix("-before")
         info = {**meta, "sha256": digest(data), "version": s["version"], "run": s["run"]}
-        if actor in s["registry"]:
-            phase = path.stem.removeprefix(actor + "-")
-            info.update(
-                actor=actor,
-                promises=sorted(due(s, phase, actor))
-                if phase in ("before", "post")
-                else list(commitments(s, actor)),
-            )
+        if rel in signed:
+            actor, pid, phase = signed[rel]
+            info.update(actor=actor, promises=[pid], phase=phase)
         elif s.get("practice") and path.stem in {"preflight", "results"}:
             phase = "before" if path.stem == "preflight" else "post"
             info.update(promises=sorted(due(s, phase)))

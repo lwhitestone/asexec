@@ -96,7 +96,10 @@ def view(app, step, decision, page):
         prior_votes = {
             a: records.commitments(prior, a)
             for a in prior["registry"]
-            if old + a + ".json" in files
+            if any(
+                info.get("run") == prior["run"] and info.get("actor") == a
+                for info in files.values()
+            )
         }
         if prior_votes:
             parts[docs.EVIDENCE] += "\n" + link("Earlier signed scope", old + "plan.json")
@@ -131,7 +134,14 @@ def view(app, step, decision, page):
                 "AsExec checks on supplied records   •   "
                 + (
                     ", ".join(
-                        t.split("=")[0] for t in next(iter(native.values()))["code"].split()[1:]
+                        sorted(
+                            {
+                                token.split("=")[0]
+                                for actor in native.values()
+                                for record in actor["records"].values()
+                                for token in record["code"].split()[1:]
+                            }
+                        )
                     )
                     + " passed"
                     if all(v["ok"] for v in native.values())
@@ -146,7 +156,7 @@ def view(app, step, decision, page):
             if actor == "external":
                 status = "missing"
             elif decision and actor in decision["statuses"]:
-                status = decision["statuses"][actor]
+                status = decision["promise_statuses"][pid][actor]
                 if status == "approved":
                     status = records.commitments(s, actor)[pid]
                     if not practice and pid == "P2" and not decision["exemption_verified"]:
@@ -169,15 +179,20 @@ def view(app, step, decision, page):
             else "P2 needs both reviews and verified evidence of no live routes."
         )
     if decision and decision["asexec_checks"]:
-        lines.append("Signed records by actor")
-        for a in decision["asexec_checks"]:
-            name = s["registry"][a]["name"]
-            entry = link(name + " decision", base + a + ".json")
-            if a in decision["verified_results"]["before"]:
-                entry += "   /   " + link(name + " pre-run result", base + a + "-before.json")
-            if a in decision["verified_results"]["post"]:
-                entry += "   /   " + link(name + " report", base + a + "-post.json")
-            lines.append(entry)
+        lines.append("Signed records by promise")
+        for pid, signers in decision["promise_statuses"].items():
+            for actor, status in signers.items():
+                if status not in ("approved", "rejected"):
+                    continue
+                name = s["registry"][actor]["name"]
+                label = f"{pid} · {name}"
+                entry = link(label + " decision", base + records.filename(actor, pid))
+                for phase, suffix in (("before", " pre-run result"), ("post", " report")):
+                    if pid in decision["verified_results"][phase].get(actor, {}):
+                        entry += "   /   " + link(
+                            label + suffix, base + records.filename(actor, pid, phase)
+                        )
+                lines.append(entry)
     if step == 7 and decision["records_accounted_for"]:
         report = load_json(inside(app.work / "files", base + "results.json"))
         require(
@@ -299,10 +314,10 @@ def row_links(s, decision, links):
         pid = row["id"]
         signed, results = {}, {}
         for actor in assigned[pid]:
-            if decision["statuses"].get(actor) != "approved":
+            if decision.get("promise_statuses", {}).get(pid, {}).get(actor) != "approved":
                 continue
             name = s["registry"][actor]["name"]
-            url = links[name + " decision"]
+            url = links[f"{pid} · {name} decision"]
             if actor in row["actors"] or name in row["actors"]:
                 signed[name] = url
             elif pid == "P2" and decision["exemption_verified"]:
@@ -310,7 +325,9 @@ def row_links(s, decision, links):
             for phase, suffix in (("before", " pre-run result"), ("post", " report")):
                 signed_outcomes = decision["verified_results"][phase].get(actor, {})
                 if pid in signed_outcomes:
-                    results[f"Result · {name} · {signed_outcomes[pid]}"] = links[name + suffix]
+                    results[f"Result · {name} · {signed_outcomes[pid]}"] = links[
+                        f"{pid} · {name}" + suffix
+                    ]
         for phase, label, source in (
             ("before", "Evidence · Pre-run", "Synthetic checks"),
             ("post", "Evidence · Post-run", "Inputs, output and local log"),
@@ -370,18 +387,20 @@ def register_status(work, s, decision, links):
         elif "pending" in decision["statuses"].values():
             status = "Signatures pending · Launch blocked"
             action = ""
-        details.extend(decision["reasons"])
+        if decision["reasons"] != ["Pre-run fulfillment pending"]:
+            details.extend(decision["reasons"])
     if not action:
-        duplicate = {
-            "Pre-run fulfillment pending",
-            *(f"Missing promise signature from {name}" for name in waiting),
-        }
-        details = [reason for reason in details if reason not in duplicate]
+        details = [
+            reason
+            for reason in details
+            if not reason.startswith("Missing promise signature from ")
+            and reason != "Pre-run fulfillment pending"
+        ]
         action = (
             f"Waiting for {', '.join(waiting)}.\n"
             "Ask the agent “Show me what I need to sign as [name].” "
             "Review your promises, then approve or decline.\n"
-            "One signature covers all your promises in this version. No notifications sent."
+            "Each promise gets a separate signature. No notifications sent."
         )
     if links:
         details.append("   •   ".join(links))

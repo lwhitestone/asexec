@@ -28,8 +28,7 @@ def request(app, token):
     requests = app.request(s["version"])
     # A prior process may have saved requests but failed to refresh the Doc.
     # Never rewind the display once any signer has already responded.
-    folder = app.work / "files" / records.prefix(s)
-    if not any((folder / f"{actor}.json").is_file() for actor in requests):
+    if not any((app.work / "files" / rel).is_file() for rel in records.record_files(s)):
         if changed:
             display(app, 5, app.check(), checkpoint=app.state["stage"] == 4)
         elif app.state["stage"] < 3:
@@ -37,14 +36,14 @@ def request(app, token):
     show(requests)
 
 
-def sign(app, actor, phase):
+def sign(app, actor, phase, promise=None):
     if app.snapshot.get("practice") and actor not in app.snapshot["registry"]:
         by_name = {
             name_key(person["name"]): key for key, person in app.snapshot["registry"].items()
         }
         require(name_key(actor) in by_name, "Use a listed signer’s full name")
         actor = by_name[name_key(actor)]
-    packet = app.review(actor, phase)
+    packet = app.review(actor, phase, promise=promise)
     req = packet["request"]
     practice = app.snapshot.get("practice")
     if practice:
@@ -72,12 +71,14 @@ def sign(app, actor, phase):
             else "Synthetic preflight evidence. No external consent has been granted."
         )
     else:
-        print(f"Fulfills {packet['fulfills']}. Review the proposed results before signing.")
+        print("Review each proposed result before signing.")
         if phase == "post":
             print(evidence["observations"])
             show(evidence["observed"])
     for row in packet["duties"]:
         pid = row["id"]
+        if phase != "pre":
+            print(f"Fulfills {packet['fulfills'][pid]} · {pid}")
         who = " + ".join(app.snapshot["registry"][a]["name"] for a in row["reviewers"])
         if practice:
             print(f"{pid} · {who} · {row['applies']} · {row['commitment']}")
@@ -101,11 +102,15 @@ def sign(app, actor, phase):
     if phase == "pre":
         require(action in ("approve", "decline"), "Expected approve or decline")
         app.respond(
-            actor, packet["request"], approve=action == "approve", reviewed=packet["review"]
+            actor,
+            packet["request"],
+            approve=action == "approve",
+            reviewed=packet["review"],
+            promise=promise,
         )
     else:
         require(action == "fulfill", "Expected fulfill")
-        app.fulfill(actor, reviewed=packet["review"], phase=phase)
+        app.fulfill(actor, reviewed=packet["review"], phase=phase, promise=promise)
     print(f"Signed locally for {packet['name'] if practice else actor}.")
     return True
 
@@ -229,7 +234,7 @@ def operate(app, args):
         case "sign":
             if args.accept:
                 require(args.accept == digest(app.snapshot), "Review the current register first")
-            if sign(app, args.actor, args.phase) and args.update:
+            if sign(app, args.actor, args.phase, getattr(args, "promise", None)) and args.update:
                 verify(app, "post" if args.phase == "post" else "pre", True)
         case "run":
             show(app.launch())
@@ -283,16 +288,18 @@ def main():
     parser.add_argument("--until", type=int, choices=range(1, 8), default=7)
     parser.add_argument("--phase", choices=["pre", "before", "post"], default="pre")
     parser.add_argument("--actor")
-    parser.add_argument("--promise", help="Draft or clear one unsigned result in practice")
+    parser.add_argument("--promise", help="Sign one promise or draft one practice result")
     parser.add_argument("--run-id", help="Verify one execution against its saved records")
     parser.add_argument("--accept", help="bind decisions to the reviewed snapshot")
     parser.add_argument("--update", action="store_true", help="publish and refresh on verify")
     parser.add_argument("--event", type=int, help="Read one full private history entry")
     args = parser.parse_args()
     if args.promise is not None and (
-        not args.promise or args.operation != "practice" or not args.accept
+        not args.promise
+        or args.operation not in ("practice", "sign")
+        or (args.operation == "practice" and not args.accept)
     ):
-        parser.error("Use practice --promise ID --accept TOKEN to draft one result")
+        parser.error("Use sign --promise ID or practice --promise ID --accept TOKEN")
     if args.actor and args.operation != "sign":
         parser.error("Use sign --actor for one person's decision")
     if args.accept and args.operation not in ("request", "sign", "practice"):

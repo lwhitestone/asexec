@@ -41,8 +41,12 @@ def collect(app, phase, sign):
     for actor in app.current["requests"]:
         if phase != "pre" and not records.due(app.snapshot, phase, actor):
             continue
-        suffix = ".json" if phase == "pre" else f"-{phase}.json"
-        if not (base / (actor + suffix)).exists():
+        assigned = (
+            records.commitments(app.snapshot, actor)
+            if phase == "pre"
+            else records.due(app.snapshot, phase, actor)
+        )
+        if not all((base / records.filename(actor, pid, phase)).exists() for pid in assigned):
             sign(app, actor, phase)
 
 
@@ -132,7 +136,7 @@ def guide(app, args, sign, verify):
         )
         app.request(s["version"])
     if not observed(app.work, s):
-        if not any((base / f"{a}.json").exists() for a in s["registry"]):
+        if not any((app.work / "files" / rel).exists() for rel in records.record_files(s)):
             display(app, 3, checkpoint=False)
         collect(app, "pre", sign)
         if records.due(s, "before"):

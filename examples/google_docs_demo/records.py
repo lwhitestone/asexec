@@ -4,6 +4,7 @@ import json
 import os
 import re
 import tempfile
+from datetime import UTC, datetime
 from pathlib import Path
 
 from asexec import hashing, keys, manifest, verifier
@@ -205,91 +206,168 @@ def ref(path):
     return manifest.derive_ref(manifest.read_body(manifest.load(str(path)))[0])
 
 
-def body(root, s, actor, *, reject=False, report=None):
+def filename(actor, pid, phase="pre"):
+    """One immutable file per signer, promise and phase, even on a bulk action."""
+    require(phase in ("pre", "before", "post"), "Unknown signing phase")
+    require(re.fullmatch(r"P[1-9]\d*", pid), "Invalid promise")
+    suffix = "" if phase == "pre" else "-" + phase
+    return f"{actor}-{pid}{suffix}.json"
+
+
+def record_files(s):
+    files = {}
+    for actor in s["registry"]:
+        for pid in commitments(s, actor):
+            for phase in ("pre", "before", "post"):
+                if phase == "pre" or pid in due(s, phase):
+                    files[prefix(s) + filename(actor, pid, phase)] = (actor, pid, phase)
+    return files
+
+
+def body(root, s, actor, pid, *, reject=False, report=None):
     base = prefix(s)
     target = request(s, actor)
-    votes = commitments(s, actor)
-    before = due(s, "before", actor)
-    later = due(s, "post", actor)
+    require(pid in target["promises"], "Promise not assigned to signer")
+    target["promises"] = [pid]
     if report is None:
-        if reject:
-            votes = dict.fromkeys(votes, "rejected")
+        decision = "rejected" if reject else commitments(s, actor)[pid]
+        items = None
+        if pid in due(s, "before"):
+            items = [dict(id="before", kind="pre-run result")]
+        elif pid in due(s, "post"):
+            items = [dict(id="outcomes", kind="per-promise report")]
         return manifest.build_prereg(
             target,
             plan=entry(root, base + "plan.json"),
             subject=None
             if s.get("practice") or s.get("review_only")
             else [entry(root, base + "preflight.json")],
-            declaration=votes,
-            items=([dict(id="before", kind="pre-run result")] if before else [])
-            + ([dict(id="outcomes", kind="per-promise report")] if later else [])
-            or None,
+            declaration={pid: decision},
+            items=items,
         )
+    require(pid in due(s, report["phase"], actor), "No result due for this signer in this phase")
     early = report["phase"] == "before"
-    ids = before if early else later
-    require(ids, "No result due for this signer in this phase")
-    outcomes = {k: report["outcomes"][k] for k in ids}
+    outcome = report["outcomes"][pid]
     return manifest.build_postreg(
         target,
-        fulfills=ref(inside(root, base + actor + ".json")),
+        fulfills=ref(inside(root, base + filename(actor, pid))),
         item_id="before" if early else "outcomes",
-        prev_hash=ref(inside(root, base + actor + "-before.json"))
-        if before and not early
-        else None,
-        status="blocked" if "blocked" in outcomes.values() else "reported",
-        declaration=outcomes,
+        status="blocked" if outcome == "blocked" else "reported",
+        declaration={pid: outcome},
         evidence=[entry(root, base + ("preflight.json" if early else "results.json"))],
     )
 
 
+def decisions_for_signing(root, s, actor, *, promise=None, report=None, reject=False):
+    ids = list(commitments(s, actor))
+    if report is not None:
+        ids = [pid for pid in ids if pid in due(s, report["phase"])]
+        require(ids, "No result due for this signer in this phase")
+    if promise is not None:
+        require(promise in ids, "Promise not assigned to this signer and phase")
+        ids = [promise]
+    require(ids, "No promises assigned to this signer")
+    return {pid: body(root, s, actor, pid, report=report, reject=reject) for pid in ids}
+
+
+def read_decision(path):
+    """Read only after native checks. The signed clock value is a local observation."""
+    data = manifest.read_body(manifest.load(str(path)))[1]
+    notes = data.pop("notes", None)
+    stamp = notes.get("signed_at") if isinstance(notes, dict) else None
+    valid = isinstance(stamp, str) and notes == {"signed_at": stamp, "clock": "local"}
+    try:
+        valid = (
+            valid
+            and datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S.%fZ").isoformat(timespec="microseconds")
+            + "Z"
+            == stamp
+        )
+    except ValueError:
+        valid = False
+    require(valid, f"Missing or invalid signed UTC time in {path.name}")
+    return data, stamp
+
+
 def confirm(root, path, key_id, expected):
-    """Check a single existing record before relying on it or acknowledging a retry."""
+    """Check one exact actor, promise and phase before acknowledging a retry."""
     result = verifier.verify_paths([str(path)], PRE, str(root))
     require(
         result["ok"]
         and result["manifests"][0]["keyid"] == key_id
-        and manifest.read_body(manifest.load(str(path)))[1] == expected,
+        and read_decision(path)[0] == expected,
         f"Review the original signed commitment or result in {path.name}",
     )
 
 
 def confirm_commitments(root, s):
     for actor, identity in s["registry"].items():
-        path = inside(root, prefix(s) + actor + ".json")
-        confirm(root, path, identity["key"], body(root, s, actor))
+        for pid in commitments(s, actor):
+            path = inside(root, prefix(s) + filename(actor, pid))
+            confirm(root, path, identity["key"], body(root, s, actor, pid))
 
 
-def sign(work, s, actor, *, reject=False, report=None, reviewed=None):
+def sign(work, s, actor, *, reject=False, report=None, reviewed=None, promise=None):
     root = work / "files"
 
     def prepare():
-        proposed = body(root, s, actor, report=report)
+        proposed = decisions_for_signing(root, s, actor, promise=promise, report=report)
         require(reviewed is None or reviewed == digest(proposed), "Review changed signing inputs")
-        return body(root, s, actor, reject=True) if reject else proposed
+        return (
+            decisions_for_signing(root, s, actor, promise=promise, reject=True)
+            if reject
+            else proposed
+        )
 
-    expected = reviews.checked(work, "fulfill" if report is not None else "respond", prepare)
+    batch = reviews.checked(work, "fulfill" if report is not None else "respond", prepare)
     require(
         inside(root, prefix(s) + "plan.json").read_bytes() == serialize_canonical(s),
         "Review changed plan snapshot",
     )
+    phase = report["phase"] if report else "pre"
     key_id = s["registry"][actor]["key"]
-    if report is not None:
-        pre = inside(root, prefix(s) + actor + ".json")
-        confirm(root, pre, key_id, body(root, s, actor))
-    path = inside(root, prefix(s) + actor + ("-" + report["phase"] if report else "") + ".json")
-    if path.exists():
-        confirm(root, path, key_id, expected)
+    missing = []
+    for pid, expected in batch.items():
+        if report is not None:
+            pre = inside(root, prefix(s) + filename(actor, pid))
+            confirm(root, pre, key_id, body(root, s, actor, pid))
+        rel = prefix(s) + filename(actor, pid, phase)
+        path = inside(root, rel)
+        if path.exists():
+            confirm(root, path, key_id, expected)
+        else:
+            missing.append((pid, rel, expected))
+    if not missing:
         return
     secret = work / "keys" / f"{actor}.key"
     require(secret.resolve() == secret and not secret.stat().st_mode & 0o077, "Unsafe key")
     key = keys.load_signing_key(str(secret))
-    require(keys.derive_keyid(key[1]) == s["registry"][actor]["key"], "Wrong signing key")
-    # Pin the reviewed body before signing. Losing an unpublished file must
-    # never allow an opposite decision for the same actor, run and phase.
-    intent = inside(work / "intents", path.relative_to(root).as_posix())
-    save(intent, {"body": digest(expected)}, immutable=True)
-    save(path, manifest.sign(expected, *key), immutable=True)
-    history.note("signed", actor=actor, path=str(path.relative_to(root)), record=load_json(path))
+    require(keys.derive_keyid(key[1]) == key_id, "Wrong signing key")
+    # Pin the decision before signing. Save the signed bytes privately before
+    # publication so an interrupted write never forces a replacement timestamp.
+    for pid, rel, expected in missing:
+        intent = inside(work / "intents", rel)
+        save(intent, {"body": digest(expected)}, immutable=True)
+        sealed = inside(work / "intents", rel.removesuffix(".json") + "-signed.json")
+        if sealed.exists():
+            confirm(root, sealed, key_id, expected)
+            history.note("restored signature", actor=actor, promise=pid, phase=phase, path=rel)
+        else:
+            stamp = datetime.now(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
+            record = manifest.sign(
+                dict(expected, notes={"clock": "local", "signed_at": stamp}), *key
+            )
+            save(sealed, record, immutable=True)
+            history.note(
+                "signed",
+                actor=actor,
+                promise=pid,
+                phase=phase,
+                signed_at=stamp,
+                path=rel,
+                record=record,
+            )
+        save(inside(root, rel), sealed.read_bytes(), immutable=True)
 
 
 def validate_result(s, report, phase):
@@ -369,63 +447,84 @@ def verify(root, s, phase):
             "Unreviewed exception",
         )
     verified_results = {"before": {}, "post": {}}
+    by_promise = {pid: {} for pid in assigned(s)}
+    signed_at = {}
     for actor, identity in s["registry"].items():
-        # Verify the available prefix. An unsigned later result cannot undo a
-        # verified earlier one, and cannot be skipped to verify a later link.
-        later = due(s, "post", actor)
-        steps = [("pre", "", None)]
-        if due(s, "before", actor) and before:
-            steps.append(("before", "-before", before))
-        if post and later:
-            steps.append(("post", "-post", report))
-        paths = []
-        expected = []
-        for stage, suffix, data in steps:
-            path = inside(root, base + actor + suffix + ".json")
-            if not path.is_file():
-                duty = {"pre": "promise", "before": "pre-run result", "post": "post-run result"}[
-                    stage
-                ]
-                reasons.append(f"Missing {duty} signature from {identity['name']}")
-                break
-            paths.append(path)
-            expected.append(body(root, s, actor, report=data))
-        if not paths:
-            statuses[actor] = "pending"
-            continue
-        complete = len(paths) == len(steps) and (post or not later)
-        checks_due = PRE if len(paths) == 1 else POST if complete else POST[:-1]
-        result = verifier.verify_paths([str(p) for p in paths], checks_due, str(root))
-        native[actor] = dict(
-            code=result["code"], ok=result["ok"], refs=[m["ref"] for m in result["manifests"]]
-        )
-        if not result["ok"] or any(m["keyid"] != identity["key"] for m in result["manifests"]):
-            reasons.append(f"{actor} invalid AsExec record or signer")
-            statuses[actor] = "unknown"
-            continue
-        signed = [manifest.read_body(manifest.load(str(p)))[1] for p in paths]
-        if signed != expected:
-            rejected = signed[0] == body(root, s, actor, reject=True)
-            statuses[actor] = "rejected" if rejected else "unknown"
-            reasons.append(f"{actor} {statuses[actor]} decision, execution or binding")
-        else:
-            statuses[actor] = "approved"
-            for index, record in enumerate(signed[1:], 1):
-                stage = steps[index][0]
-                verified_results[stage][actor] = record["declaration"]
-    if post or s.get("practice") or s.get("review_only"):
-        signed_by = {
-            pid: actors for stage, actors in verified_results.items() for pid in due(s, stage)
-        }
-        approved = {a for a, status in statuses.items() if status == "approved"}
-        outcomes = {
-            pid: (
-                value
-                if set(assigned(s)[pid]) <= set(signed_by.get(pid, approved))
-                else "not verified"
+        per_item = {}
+        for pid in commitments(s, actor):
+            pre = inside(root, base + filename(actor, pid))
+            if not pre.is_file():
+                reasons.append(f"Missing promise signature from {identity['name']} ({pid})")
+                by_promise[pid][actor] = "pending"
+                continue
+            paths = [pre]
+            expected = [body(root, s, actor, pid)]
+            stage = None
+            if before and pid in due(s, "before"):
+                stage, data = "before", before
+            elif report and pid in due(s, "post"):
+                stage, data = "post", report
+            if stage:
+                later = inside(root, base + filename(actor, pid, stage))
+                if later.is_file():
+                    paths.append(later)
+                    expected.append(body(root, s, actor, pid, report=data))
+                else:
+                    label = "pre-run" if stage == "before" else "post-run"
+                    reasons.append(
+                        f"Missing {label} result signature from {identity['name']} ({pid})"
+                    )
+            # Each commitment has at most one result. A future item is not due yet.
+            result = verifier.verify_paths(
+                [str(p) for p in paths], POST if len(paths) > 1 else PRE, str(root)
             )
-            for pid, value in outcomes.items()
-        }
+            per_item[pid] = dict(
+                code=result["code"], ok=result["ok"], refs=[m["ref"] for m in result["manifests"]]
+            )
+            if not result["ok"] or any(m["keyid"] != identity["key"] for m in result["manifests"]):
+                reasons.append(f"{identity['name']} {pid} invalid AsExec record or signer")
+                by_promise[pid][actor] = "unknown"
+                continue
+            try:
+                signed, times = zip(*(read_decision(p) for p in paths), strict=True)
+            except policy.RuleError as exc:
+                reasons.append(str(exc))
+                by_promise[pid][actor] = "unknown"
+                continue
+            if list(signed) != expected:
+                rejected = len(signed) == 1 and signed[0] == body(root, s, actor, pid, reject=True)
+                by_promise[pid][actor] = "rejected" if rejected else "unknown"
+                reasons.append(
+                    f"{identity['name']} {pid} {by_promise[pid][actor]} decision or binding"
+                )
+                if not rejected:
+                    continue
+            else:
+                by_promise[pid][actor] = "approved"
+                if len(signed) == 2:
+                    verified_results[stage].setdefault(actor, {})[pid] = signed[1]["declaration"][
+                        pid
+                    ]
+            stamps = signed_at.setdefault(actor, {}).setdefault(pid, {"pre": times[0]})
+            if len(times) == 2:
+                stamps[stage] = times[1]
+        if per_item:
+            native[actor] = dict(ok=all(c["ok"] for c in per_item.values()), records=per_item)
+        individual = {v[actor] for v in by_promise.values() if actor in v}
+        statuses[actor] = next(
+            (x for x in ("rejected", "unknown", "pending", "approved") if x in individual),
+            "unknown",
+        )
+    if post or s.get("practice") or s.get("review_only"):
+        for pid in outcomes:
+            needed = assigned(s)[pid]
+            stage = "before" if pid in due(s, "before") else "post"
+            if not all(
+                by_promise[pid].get(actor) == "approved"
+                and (pid in due(s, "approval") or pid in verified_results[stage].get(actor, {}))
+                for actor in needed
+            ):
+                outcomes[pid] = "not verified"
     accounted = post and not reasons
     fulfilled = accounted and all(
         v == ("reviewed not applicable" if not s.get("practice") and k == "P2" else "fulfilled")
@@ -439,7 +538,7 @@ def verify(root, s, phase):
         and not s.get("practice")
         and valid_evidence
         and s["scenario_setup"]["internet"] is False
-        and all(statuses.get(a) == "approved" for a in assigned(s)["P2"]),
+        and all(by_promise["P2"].get(a) == "approved" for a in assigned(s)["P2"]),
         reasons=reasons,
         asexec_checks=native,
         verified_results=verified_results,
@@ -449,6 +548,8 @@ def verify(root, s, phase):
             if data and s.get("practice")
         },
         statuses=statuses,
+        promise_statuses=by_promise,
+        signed_at=signed_at,
         records_accounted_for=accounted,
         promises_fulfilled=fulfilled,
         outcomes=outcomes,

@@ -401,7 +401,26 @@ class Workflow:
             original = previous["register"]
             if rows == [r for r in original if r["id"] in kept]:
                 removed = [r["id"] for r in original if r["id"] not in kept]
-        if removed:
+        if (
+            people
+            and approved is prior
+            and prior
+            and page.matches(prior)
+            and not prior["issues"]
+            and runtime() != prior["demo_runtime"]
+        ):
+            # A runtime-only change needs new signatures, not new author wording.
+            response = reviews.checked(
+                self.work,
+                "runtime change",
+                lambda: dict(
+                    prior["proposal"],
+                    summary="Runtime changed. Review and sign again.",
+                    affected=[r["id"] for r in rows],
+                    covered_edits=[],
+                ),
+            )
+        elif removed:
             # The author removed rows but left their duties in the plan. This
             # can only block. A revised plan still needs fresh language review.
             response = reviews.checked(
@@ -669,7 +688,7 @@ class Workflow:
         return self.current["requests"]
 
     @history.operation
-    def review(self, actor, phase="pre", *, run=None):
+    def review(self, actor, phase="pre", *, run=None, promise=None):
         """Show one actor what their own key would sign, including the actual evidence."""
         version = self.select(run)
         s = version["snapshot"]
@@ -687,8 +706,10 @@ class Workflow:
             self._matches(s, public_only=True)
             if phase == "before":
                 report = self._before(s)
-        body = reviews.checked(
-            self.work, f"inspect {phase}", lambda: records.body(root, s, actor, report=report)
+        batch = reviews.checked(
+            self.work,
+            f"inspect {phase}",
+            lambda: records.decisions_for_signing(root, s, actor, report=report, promise=promise),
         )
         evidence = report or (
             {} if s.get("practice") else load_json(inside(root, base + "preflight.json"))
@@ -706,16 +727,16 @@ class Workflow:
             duties=[
                 dict(r, reviewers=records.assigned(s)[r["id"]])
                 for r in s["register"]
-                if r["id"] in body["declaration"]
+                if r["id"] in batch
             ],
             evidence=evidence,
-            declaration=body["declaration"],
-            fulfills=body.get("fulfills"),
-            review=digest(body),
+            declaration={pid: item["declaration"][pid] for pid, item in batch.items()},
+            fulfills={pid: item["fulfills"] for pid, item in batch.items() if "fulfills" in item},
+            review=digest(batch),
         )
 
     @history.operation
-    def respond(self, actor, request, *, approve=True, reviewed=None):
+    def respond(self, actor, request, *, approve=True, reviewed=None, promise=None):
         s = self.snapshot
         require(
             request == self.current["requests"].get(actor) == records.request(s, actor),
@@ -723,19 +744,13 @@ class Workflow:
         )
         require(type(approve) is bool, "Expected explicit approval or refusal")
         self._matches(s, public_only=True)
-        records.sign(self.work, s, actor, reject=not approve, reviewed=reviewed)
+        records.sign(self.work, s, actor, reject=not approve, reviewed=reviewed, promise=promise)
 
     @history.operation
     def publish(self, *, run=None):
         s = self.select(run)["snapshot"]
-        names = [
-            "plan",
-            "preflight",
-            *s["registry"],
-            "results",
-            *(a + suffix for a in s["registry"] for suffix in ("-before", "-post")),
-        ]
-        paths = [prefix(s) + name + ".json" for name in names]
+        paths = [prefix(s) + name + ".json" for name in ("plan", "preflight", "results")]
+        paths.extend(records.record_files(s))
 
         def inventory():
             return {
@@ -846,6 +861,10 @@ class Workflow:
                             a: "stale" if status == "approved" else status
                             for a, status in result["statuses"].items()
                         }
+                        for decisions in result["promise_statuses"].values():
+                            for actor, status in decisions.items():
+                                if status == "approved":
+                                    decisions[actor] = "stale"
                         result.update(ready=False, exemption_verified=False, outcomes={})
                     elif not archive:
                         self._matches(s, page=page)
@@ -1012,7 +1031,7 @@ class Workflow:
         return report
 
     @history.operation
-    def fulfill(self, actor, *, run=None, reviewed=None, phase="post"):
+    def fulfill(self, actor, *, run=None, reviewed=None, phase="post", promise=None):
         s = self.select(run)["snapshot"]
         require(phase in ("before", "post"), "Wrong fulfillment phase")
         if phase == "before":
@@ -1021,4 +1040,4 @@ class Workflow:
             report = self._before(s)
         else:
             report = self._report_for_signing(s)
-        records.sign(self.work, s, actor, report=report, reviewed=reviewed)
+        records.sign(self.work, s, actor, report=report, reviewed=reviewed, promise=promise)
