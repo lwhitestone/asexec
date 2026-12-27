@@ -39,6 +39,9 @@ def test_agent_reviews_unsigned_statements_and_unsuccessful_checks(tmp_path):
             note="Falta el registro. Se entregará mañana.",
         ),
     }
+    claims["P4"] = dict(
+        claims["P2"], outcome="fulfilled", note="Fictional inspection: bulbs checked. Both lit."
+    )
     assert reviews.missing_evidence(tmp_path, claims) == ["P3"]
 
 
