@@ -302,11 +302,12 @@ def test_recover_review_only_request_from_journal(app):
     replay(app, until=1)
     source = app.sync()
     row = dict(source["register"][0], applies="Approval")
+    consent = dict(source["register"][1], applies="Approval", actors=["external"])
     s = dict(
         source,
         review_only=True,
-        register=[row],
-        text=docs.register([row]),
+        register=[row, consent],
+        text=docs.register([row, consent]),
         number=5,
         run="1" * 32,
         version="review-5",
@@ -331,13 +332,18 @@ def test_recover_review_only_request_from_journal(app):
     app.recover_review(packet)
     assert len(app.state["versions"]) == 2
     app.read().edit(app.google, docs.REGISTER, s["text"])
-    for a in s["registry"]:
-        records.sign(app.work, s, a)
+    records.sign(app.work, s, "pat")
+    app.publish()
+    partial = app.check(run=s["run"])
+    assert partial["outcomes"] == {"P1": "not verified", "P2": "not verified"}
+    records.sign(app.work, s, "taylor")
     app.publish()
     reopened = Workflow(app.work, app.google)
     result = reopened.check(run=s["run"])
     assert not result["ready"] and result["commitment_current"]["pat"]
     assert "Review only" in str(result["reasons"])
+    assert result["outcomes"] == {"P1": "fulfilled", "P2": "not verified"}
+    assert records.MISSING_CONSENT in result["reasons"]
     app.read().edit(
         app.google, docs.REGISTER, s["text"].replace(row["commitment"], "Changed approval")
     )

@@ -383,7 +383,7 @@ def verify(root, s, phase):
             reasons.append(f"{actor} {statuses[actor]} decision, execution or binding")
         else:
             statuses[actor] = "approved"
-    if post or s.get("practice"):
+    if post or s.get("practice") or s.get("review_only"):
         outcomes = {
             pid: (
                 value
