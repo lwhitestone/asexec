@@ -802,24 +802,24 @@ class Workflow:
         except reviews.ReviewFailed:
             raise
         except Exception as exc:
-            out.update(reasons=[str(exc) or type(exc).__name__])
+            out.update(reasons=[policy.explanation(exc)])
         return out
 
     @history.operation
     def launch(self, *, stop=False):
         require(type(stop) is bool, "Expected a controlled stop flag")
         if not self.state.get("versions"):
-            raise PermissionError("Draft. Register not proposed yet.")
+            raise policy.Refusal("Draft. Register not proposed yet.")
         s = self.snapshot
         previous = observed(self.work, s)
         if previous:
             if previous.get("unknown") or previous["finish"]["stop"]:
-                raise PermissionError("Stopped or unknown attempt. Review before restart.")
+                raise policy.Refusal("Stopped or unknown attempt. Review before restart.")
             return previous
         decision = self.check()
         if not decision["ready"]:
             self.log("refused", decision=decision)
-            raise PermissionError(str(decision["reasons"]))
+            raise policy.Refusal(str(decision["reasons"]))
         directory = execution(self.work, s)
 
         def prepare_launch():

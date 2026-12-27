@@ -12,7 +12,7 @@ from subprocess import SubprocessError
 from . import docs, history, records
 from .acceptance import display, export_pdf, replay
 from .google import Google
-from .policy import digest, name_key, require
+from .policy import digest, explanation, name_key, require
 from .workflow import Workflow, completed, observed
 
 
@@ -70,7 +70,7 @@ def sign(app, actor, phase):
             else "Synthetic preflight evidence. No external consent has been granted."
         )
     else:
-        print("Review the proposed results before signing.")
+        print(f"Fulfills {packet['fulfills']}. Review the proposed results before signing.")
         if phase == "post":
             print(evidence["observations"])
             show(evidence["observed"])
@@ -144,7 +144,7 @@ def verify(app, phase, update, *, run=None):
                     run=s["run"],
                     error="publication",
                     asexec_checks={},
-                    reasons=[str(exc) or type(exc).__name__],
+                    reasons=[explanation(exc)],
                 )
             )
             raise SystemExit(1) from exc
@@ -298,7 +298,7 @@ def main():
             if entry is not None:
                 show(entry)
         except (OSError, ValueError) as exc:
-            parser.error(str(exc))
+            parser.error(explanation(exc) if isinstance(exc, OSError) else str(exc))
         return
     if args.event is not None:
         parser.error("--event requires history")
@@ -339,7 +339,7 @@ def main():
                     parser.error("Use sync to propose promises first")
             command(app, {k: v for k, v in vars(args).items() if k != "work"})
         except (ValueError, OSError, EOFError, SubprocessError) as exc:
-            print(str(exc) or "No decision received", file=sys.stderr)
+            print(explanation(exc), file=sys.stderr)
             raise SystemExit(2) from exc
 
 

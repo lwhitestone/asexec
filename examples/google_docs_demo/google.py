@@ -77,7 +77,7 @@ class Google:
                 raise ConnectionError("Codex app server stopped")
             if response.get("id") == self.counter and "method" not in response:
                 if "error" in response:
-                    raise OSError(response["error"]["message"][:220])
+                    raise OSError(f"Codex request failed during {method}")
                 return response["result"]
 
     def call(self, method, **args):
@@ -104,7 +104,7 @@ class Google:
             arguments=args,
         )
         if result.get("isError") or not result.get("structuredContent"):
-            raise OSError(f"Drive {method} failed: {result['content'][0]['text'][:180]}")
+            raise OSError(f"Drive {method} failed")
         return result["structuredContent"]
 
     def private(self, file_id):

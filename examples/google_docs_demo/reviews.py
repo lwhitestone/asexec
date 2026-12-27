@@ -10,7 +10,7 @@ from . import history, policy
 from .policy import digest, require
 
 
-class ReviewFailed(ValueError):
+class ReviewFailed(policy.RuleError):
     """The caller must not publish or act on this candidate."""
 
 

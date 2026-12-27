@@ -236,11 +236,16 @@ def decode(table, ranges, proofs=None):
             for line, block in zip(lines, cells_in_row[-1]["content"][1:], strict=True):
                 url = link(block)
                 require(
-                    url
-                    and line.startswith(("Result · ", "Review · ", "Evidence · "))
+                    re.fullmatch(
+                        r"Evidence · (?:Pre|Post)-run|Review · [^·]+|Result · [^·]+ · "
+                        r"(?:fulfilled|violated|blocked|not verified|reviewed not applicable)",
+                        line,
+                    )
                     and line not in results,
                     "Review unexpected text in the result cell",
                 )
+                # Docs can remove the hyperlink while leaving its caption.
+                # Preserve the mismatch so verify --update repairs it from records.
                 results[line] = url
             if signed or results:
                 proofs[pid] = [signed, results]

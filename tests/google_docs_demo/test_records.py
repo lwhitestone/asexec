@@ -259,15 +259,27 @@ def test_observations_need_outcome_review(ready):
     assert page.part(docs.OBS) == "P7 failed (synthetic)"
 
 
-def test_unreadable_document_or_evidence(ready, monkeypatch):
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (PermissionError, "Access denied"),
+        (FileNotFoundError, "Missing file"),
+        (OSError, "Cannot access"),
+        (ValueError, "Unable to verify"),
+    ],
+)
+def test_unreadable_document_or_evidence(ready, monkeypatch, error, reason):
     def denied(*args):
-        raise PermissionError("Access denied")
+        raise error("private-provider-data")
 
     monkeypatch.setattr(ready.google, "download", denied)
     d = ready.check()
-    assert not d["ready"] and "Access denied" in str(d["reasons"])
+    assert not d["ready"] and reason in str(d["reasons"])
     with pytest.raises(PermissionError):
         ready.launch()
+    parts, _ = view(ready, 6, d, ready.read())
+    assert "private-provider-data" not in str(parts)
+    assert "private-provider-data" not in (ready.work / "history.jsonl").read_text()
 
 
 def test_u9_stopped_report_cannot_be_signed_or_close_the_run(ready):

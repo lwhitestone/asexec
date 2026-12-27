@@ -83,9 +83,32 @@ def digest(obj):
     return hashlib.sha256(obj if isinstance(obj, bytes) else serialize_canonical(obj)).hexdigest()
 
 
+class RuleError(ValueError):
+    """A workflow validation message suitable for the operator and the Doc."""
+
+
+class Refusal(PermissionError):
+    """A caller refusal with an already checked explanation."""
+
+
+def explanation(error):
+    """Keep raw provider errors, subprocess output and file paths private."""
+    if isinstance(error, (RuleError, Refusal)):
+        return str(error)
+    if isinstance(error, PermissionError):
+        return "Access denied. Owner-only access required."
+    if isinstance(error, FileNotFoundError):
+        return "Missing file. Check local copies and Drive evidence."
+    if isinstance(error, OSError):
+        return "Cannot access the workspace or Drive. Check the connection and file access."
+    if isinstance(error, EOFError):
+        return "No decision received"
+    return "Unable to verify inputs. Check the document and saved records."
+
+
 def require(condition, reason):
     if not condition:
-        raise ValueError(reason)
+        raise RuleError(reason)
 
 
 def initial(text):

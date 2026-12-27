@@ -1,6 +1,6 @@
 # Risk Plan Signing
 
-[Seven-step quickstart](QUICKSTART.md) · [Workflow specification](SPECIFICATION.md)
+[Three-message quickstart](QUICKSTART.md) · [Workflow specification](SPECIFICATION.md)
 
 Turn an editable Google Doc into proposed responsibilities, collect local AsExec
 signatures and check the exact setup before and after a harmless fixture run.

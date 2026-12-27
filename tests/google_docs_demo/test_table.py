@@ -158,6 +158,22 @@ def test_timed_register_ignores_forged_counts_and_preserves_result_requirements(
     assert table.decode(native(grid), ranges)[1]["evidence"] == "Log and witness"
 
 
+def test_result_without_hyperlink_can_be_repaired_but_extra_text_needs_review():
+    grid = native([table.TIMED, ["P1 L1\nReport", "Lee", "After experiment completes"]])
+    cells = grid["tableRows"][1]["tableCells"]
+    block = deepcopy(cells[2]["content"][0])
+    cells[2]["content"].append(block)
+    text = block["paragraph"]["elements"][0]["textRun"]
+    label = "Result · Lee · fulfilled"
+    text["content"] = label + "\n"
+    proofs = {}
+    assert table.decode(grid, {}, proofs)[0]["applies"] == "After run"
+    assert proofs["P1"][1] == {label: None}
+    text["content"] = "Result · Lee must archive the tally\n"
+    with pytest.raises(ValueError, match="unexpected text"):
+        table.decode(grid, {}, {})
+
+
 def test_native_trailing_obligation_requires_review():
     plan = "Check weather"
     header = plan + "\nPromise register\nVersion 1 · Proposed\n"

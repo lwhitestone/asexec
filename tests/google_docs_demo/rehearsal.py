@@ -144,8 +144,23 @@ def exercise(out):
         span = dict(
             tabId=complete.tab, startIndex=block["startIndex"] - 1, endIndex=block["endIndex"] - 1
         )
-        g.batch(complete.doc, complete.rev, [dict(deleteContentRange=dict(range=span))])
+        # Remove only the hyperlink on the other result, retaining its visible caption.
+        first_result = complete.native_grid["tableRows"][1]["tableCells"][2]["content"][1]
+        unlink = dict(
+            tabId=complete.tab,
+            startIndex=first_result["startIndex"],
+            endIndex=first_result["endIndex"] - 1,
+        )
+        g.batch(
+            complete.doc,
+            complete.rev,
+            [
+                dict(deleteContentRange=dict(range=span)),
+                dict(updateTextStyle=dict(range=unlink, textStyle={}, fields="link")),
+            ],
+        )
         cleared = read("without-link")
+        assert None in cleared.proofs["P1"][1].values()
         assert cleared.inputs() == complete.inputs() and cleared.proofs != complete.proofs
         call("repair", "verify", "--phase", "post", "--update")
         restored = read("repaired")

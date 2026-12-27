@@ -116,7 +116,8 @@ compare downloaded bytes before checking the signatures.
   violated, blocked, not verified and reviewed not applicable as distinct outcomes.
 - Append workflow calls, reviews, structured model responses, prompt replies,
   readbacks, signatures, reports and decisions to private `history.jsonl`.
-  Record failures by exception type. Replay offline in recorded order. Never
+  Record failures by exception type. Omit raw provider errors and local paths
+  from verification reasons. Replay offline in recorded order. Never
   execute replayed text or use history to authorize actions. The operator can
   edit local files. History covers only interactions observed through the tool.
 

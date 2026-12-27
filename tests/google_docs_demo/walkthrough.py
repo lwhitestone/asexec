@@ -116,7 +116,8 @@ def exercise(out, variant, google):
         shown = set(re.findall(r"(?m)^(P[1-9]\d*) / C\d+\b", text))
         assert set(request["promises"]) == shown and f"Signed locally for {actor}" in text
         if phase == "post":
-            assert "Fulfills " in text and '"output": 14' in text
+            commitment = work / "files" / records.prefix(request) / f"{actor}.json"
+            assert f"Fulfills {records.ref(commitment)}" in text and '"output": 14' in text
         if "P2" in shown:
             assert actor in ("jane", "alex") and "reviewed not applicable" in text
 
