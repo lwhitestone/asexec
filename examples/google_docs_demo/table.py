@@ -2,7 +2,7 @@
 
 import re
 
-from .policy import require
+from .policy import PHASES, require
 
 TIMED = ["Promise", "Who signs", "Commitment", "Fulfillment"]
 GUIDE = (
@@ -26,7 +26,7 @@ def status(names, count, evidence):
 
 
 def cells(promises):
-    timed = all(row["applies"] in ("Approval", "Before launch", "After run") for row in promises)
+    timed = all(row["applies"] in PHASES for row in promises)
     matrix = [TIMED if timed else HEADER]
     for row in promises:
         names = row["actors"]

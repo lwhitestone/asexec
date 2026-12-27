@@ -317,9 +317,13 @@ def register_status(s, decision, parts, links):
         status = "Blocked"
         action = "Resolve the outstanding items before continuing."
         if decision["phase"] == "post":
-            status = "Results signed" if decision["records_accounted_for"] else "Results incomplete"
+            status = "Results incomplete"
+            if decision["records_accounted_for"]:
+                status = (
+                    "Results signed" if records.due(s, "post") else "All required records verified"
+                )
             action = (
-                "Review the signed outcomes in Status."
+                "Review each outcome in Fulfillment."
                 if decision["records_accounted_for"]
                 else "Collect the missing result signatures."
             )
