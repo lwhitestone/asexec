@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict
 
-from . import policy
+from . import history, policy
 from .policy import digest, require
 
 
@@ -121,6 +121,14 @@ def _loop(work, step, candidate, review):
         before = digest(candidate)
         revised, clean = review(candidate)
         changed = before != digest(revised)
+        history.note(
+            "review",
+            step=step,
+            attempt=attempt,
+            changed=changed,
+            clean=clean,
+            output=digest(revised),
+        )
         if changed:
             changes.append(attempt)
             candidate = deepcopy(revised)

@@ -9,7 +9,7 @@ from pathlib import Path
 
 import asexec
 
-from . import docs, fixture, policy, records, reviews, storage
+from . import docs, fixture, history, policy, records, reviews, storage
 from .google import DOC
 from .policy import BASE, HERE, digest, require
 from .records import inside, load_json, prefix, save
@@ -110,6 +110,7 @@ class Workflow:
     def log(self, event, **info):
         self.state.setdefault("events", []).append(dict(event=event, at=fixture.now(), **info))
         save(self.file, self.state)
+        history.note("milestone", detail=self.state["events"][-1])
 
     @property
     def current(self):
@@ -127,6 +128,7 @@ class Workflow:
         require(len(matches) == 1, "Unknown execution")
         return matches[0]
 
+    @history.operation
     def recover_review(self, packet):
         """Re-index a journaled, review-only request without changing any signed bytes."""
         s = packet["snapshot"]
@@ -158,10 +160,16 @@ class Workflow:
         self.state["versions"].append(packet)
         self.log("Recovered reviewed requests", run=s["run"], version=s["number"])
 
+    @history.operation
     def read(self):
         # The destination can be outside the private record folder. Recheck on resume.
         self.google.private(self.state["doc"])
-        page = docs.Page(self.google.read(self.state["doc"]))
+        raw = self.google.read(self.state["doc"])
+        try:
+            page = docs.Page(raw)
+        except (ValueError, KeyError, TypeError, IndexError):
+            history.note("rejected document", document=raw)
+            raise
         require(page.doc == self.state["doc"], "Wrong destination document")
         return page
 
@@ -175,6 +183,7 @@ class Workflow:
             self.log("private folder")
         return d["folder"]
 
+    @history.operation
     def initialize(
         self,
         source=None,
@@ -240,6 +249,7 @@ class Workflow:
             self.log("document")
         return d["doc_url"]
 
+    @history.operation
     def sync(self, *, clone=False, reextract=False):
         """Stage the entire proposal against one revision, then publish once."""
         page = self.read()
@@ -547,6 +557,7 @@ class Workflow:
             trust = {a: v for a, v in trust.items() if a in active}
         return trust
 
+    @history.operation
     def accept(self, actor, token):
         s = self.snapshot
         require(actor == "john" and token == digest(s) and not s["issues"], "Review required")
@@ -576,6 +587,7 @@ class Workflow:
         )
         page.update_status(self.google, header, proofs={})
 
+    @history.operation
     def request(self, version, *, preflight=None):
         s = self.snapshot
         require(
@@ -609,6 +621,7 @@ class Workflow:
             self.log("requested", run=s["run"])
         return self.current["requests"]
 
+    @history.operation
     def review(self, actor, phase="pre", *, run=None):
         """Show one actor what their own key would sign, including the actual evidence."""
         version = self.select(run)
@@ -653,6 +666,7 @@ class Workflow:
             review=digest(body),
         )
 
+    @history.operation
     def respond(self, actor, request, *, approve=True, reviewed=None):
         s = self.snapshot
         require(
@@ -663,6 +677,7 @@ class Workflow:
         self._matches(s, public_only=True)
         records.sign(self.work, s, actor, reject=not approve, reviewed=reviewed)
 
+    @history.operation
     def publish(self, *, run=None):
         s = self.select(run)["snapshot"]
         names = [
@@ -687,6 +702,7 @@ class Workflow:
     def check_records(self, experiment_id, expected_setup, phase, run=None):
         return self.check(phase, run=run, expected=(experiment_id, expected_setup))
 
+    @history.operation
     def check(self, phase="pre", *, run=None, expected=None):
         out = dict(
             phase=phase,
@@ -766,11 +782,11 @@ class Workflow:
                     stale = (plan, text) != (s["plan"], s["text"]) or version is not self.current
                     if stale:
                         details = ", ".join(changed) or "plan or version"
-                        result["reasons"].insert(
-                            0,
+                        result["prior_reasons"] = result["reasons"]
+                        result["reasons"] = [
                             f"Material Doc change ({details}). Earlier signatures are stale."
-                            " Sync for review.",
-                        )
+                            " Sync for review."
+                        ]
                         result["statuses"] = {
                             a: "stale" if status == "approved" else status
                             for a, status in result["statuses"].items()
@@ -792,6 +808,7 @@ class Workflow:
             out.update(reasons=[str(exc) or type(exc).__name__])
         return out
 
+    @history.operation
     def launch(self, *, stop=False):
         require(type(stop) is bool, "Expected a controlled stop flag")
         if not self.state.get("versions"):
@@ -826,6 +843,7 @@ class Workflow:
         self.log("fixture finished", run=s["run"], stop=stop)
         return observed(self.work, s)
 
+    @history.operation
     def restart_review(self, actor, correction):
         old = self.snapshot
         prior = observed(self.work, old)
@@ -861,6 +879,7 @@ class Workflow:
         records.validate_result(s, report, "before")
         return report
 
+    @history.operation
     def report(
         self, actor, *, exceptions=None, run=None, reviewed=None, evidence=None, phase="post"
     ):
@@ -942,6 +961,7 @@ class Workflow:
         require(self.read().part(docs.OBS) == report["observations"], "Review changed observations")
         return report
 
+    @history.operation
     def fulfill(self, actor, *, run=None, reviewed=None, phase="post"):
         s = self.select(run)["snapshot"]
         require(phase in ("before", "post"), "Wrong fulfillment phase")

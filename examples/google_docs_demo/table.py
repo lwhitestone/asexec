@@ -147,17 +147,26 @@ def insert(tab, at, matrix, width):
     return batch
 
 
+def value(cell):
+    return "".join(
+        e["textRun"]["content"] for block in cell["content"] for e in block["paragraph"]["elements"]
+    ).removesuffix("\n")
+
+
+def populated(table):
+    """Clearing every cell in Docs leaves a blank native row. Keep the physical indexes aligned."""
+    return [
+        r
+        for i, r in enumerate(table["tableRows"])
+        if not i or any(value(c).strip() for c in r["tableCells"])
+    ]
+
+
 def decode(table, ranges, proofs=None):
     """Named ranges keep clause IDs out of the visible cells. Never grant authority here."""
 
-    def value(cell):
-        return "".join(
-            e["textRun"]["content"]
-            for block in cell["content"]
-            for e in block["paragraph"]["elements"]
-        ).removesuffix("\n")
-
-    grid = [[value(c) for c in row["tableCells"]] for row in table["tableRows"]]
+    physical = populated(table)
+    grid = [[value(c) for c in row["tableCells"]] for row in physical]
     require(
         grid
         and grid[0] in (TIMED, LEGACY_TIMED, HEADER, [*HEADER[:2], "Required evidence"])
@@ -182,6 +191,7 @@ def decode(table, ranges, proofs=None):
         action, names, *tail = row
         evidence = tail[-1]
         heading, _, commitment = action.partition("\n")
+        require(heading.strip(), "Restore the promise ID or clear the entire row for review")
         pid, *fields = heading.split(maxsplit=1)
         # For added rows, authors can enter the source immediately after the ID.
         require(
@@ -200,7 +210,7 @@ def decode(table, ranges, proofs=None):
         actors = [name.strip() for name in names.split("\n")]
         if proofs is not None:
             require(pid not in proofs, "Duplicate promise ID")
-            cells_in_row = table["tableRows"][i]["tableCells"]
+            cells_in_row = physical[i]["tableCells"]
             signed = {}
             for j, block in enumerate(cells_in_row[1]["content"]):
                 if url := link(block):
@@ -320,7 +330,7 @@ def record_links(tab, grid, delta, proofs, rows):
         ).strip()
         == HEADER[2]
     )
-    for row, item in reversed(list(zip(grid["tableRows"][1:], rows, strict=True))):
+    for row, item in reversed(list(zip(populated(grid)[1:], rows, strict=True))):
         _, names, count, *rest = row["tableCells"]
         results = rest[0] if rest else count
         pid = item["id"]

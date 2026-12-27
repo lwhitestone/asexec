@@ -205,7 +205,7 @@ refuse changed inputs even before sync.
   Changes require fresh review, requests and signatures. The two signing profiles cover the original
   live and clone plans, including rearranged paragraphs. An unfamiliar target, changed
   authority, unknown evidence requirement or ambiguous duty blocks approval.
-- Keep the timing and action on separate lines in the first cell. A clarification within an existing evidence
+- In the fixed Epoch example, keep the timing above the action in the first cell. A clarification within an existing evidence
   rule can be reviewed. Deleting a required row leaves it absent and names it
   in the Doc. Restore it and sync. Even an exact restoration requires a new
   review. A later version can have the same content fingerprint.
@@ -223,6 +223,31 @@ refuse changed inputs even before sync.
   or links in author inputs. Observations are signed separately for the run.
 
 ## Record handling
+
+### Inspect history offline
+
+Keep the entire work directory on private persistent storage. A temporary
+directory can disappear on reboot. Use the original path to resume. To replay
+past actions without contacting Google, run the following commands separately.
+
+```sh
+uv run python -m examples.google_docs_demo history --work "$work"
+uv run python -m examples.google_docs_demo history --work "$work" --event 1
+```
+
+The first command lists entries in order. Replace 1 with an entry number to see
+the complete input, response or readback. Match start and finish by `call`.
+A start without a finish or error means the outcome is unknown. Never infer
+success from history. Use `verify` to check the records again. Use
+`--run-id ID` with `verify` for a saved execution. When a plan has changed,
+`prior_reasons` describes the earlier version.
+
+`history.jsonl` contains sensitive plan text, replies and evidence. Keep it
+private. It is local and editable by the operator. It cannot reconstruct
+changes between reads, conversations outside the tool or old unrecorded steps.
+Use only fictional material. Never enter credentials at a workflow prompt.
+
+### Verification and storage
 
 - [Workflow](workflow.py) exposes the same operations to agents. See
   [acceptance.py](acceptance.py) for their order. `check_records(experiment,

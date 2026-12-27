@@ -193,3 +193,25 @@ def test_native_trailing_obligation_requires_review():
     tab["body"]["content"][-1] = paragraph("Also get Pat's approval.\n")
     with pytest.raises(ValueError, match="below the register"):
         docs.Page(raw)
+
+
+def test_clear_native_row_keeps_later_signature_on_its_own_promise():
+    rows = native(
+        [
+            table.TIMED,
+            ["P1 L1\nInspect", "Jo", "Before experiment starts"],
+            ["", "", ""],
+            ["P3 L3\nReport", "Lee", "After experiment completes"],
+        ]
+    )
+    cells = rows["tableRows"][3]["tableCells"]
+    cells[1]["content"][0]["paragraph"]["elements"][0]["textRun"]["textStyle"] = {
+        "link": {"url": "https://example.org/lee"}
+    }
+    proofs = {}
+    parsed = table.decode(rows, {}, proofs)
+    assert [r["id"] for r in parsed] == ["P1", "P3"]
+    assert proofs == {"P3": [{"Lee": "https://example.org/lee"}, {}]}
+    rows["tableRows"][2]["tableCells"][1] = cells[1]
+    with pytest.raises(ValueError, match="entire row"):
+        table.decode(rows, {}, {})

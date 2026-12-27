@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from subprocess import SubprocessError
 
-from . import docs, records
+from . import docs, history, records
 from .acceptance import display, export_pdf, replay
 from .google import Google
 from .policy import digest, require
@@ -74,7 +74,7 @@ def sign(app, actor, phase):
             observation = evidence["observations"].get(pid)
             print(observation if isinstance(observation, str) else json.dumps(observation))
     options = "approve or decline" if phase == "pre" else "fulfill"
-    action = input(f"{packet['name']}, type {options}. Enter alone cancels. ").strip()
+    action = history.answer(f"{packet['name']}, type {options}. Enter alone cancels. ").strip()
     if not action:
         print("Cancelled. No signature written.")
         return
@@ -93,7 +93,7 @@ def report(app):
     actual = completed(app.work, app.snapshot)
     observations = app.read().part(docs.OBS)
     show(dict(observations=observations, execution=actual))
-    answer = input(
+    answer = history.answer(
         "John, type confirm if duties were met with P2 exempt, or enter outcome exceptions "
         'as JSON (for example {"P7":"violated"}). Enter alone cancels. '
     ).strip()
@@ -154,6 +154,11 @@ def verify(app, phase, update, *, run=None):
         raise SystemExit(2)
 
 
+@history.operation
+def command(app, options):
+    operate(app, argparse.Namespace(**options))
+
+
 def operate(app, args):
     match args.operation:
         case "practice":
@@ -210,7 +215,18 @@ def main():
     parser = argparse.ArgumentParser(description="Risk Plan Signing")
     parser.add_argument(
         "operation",
-        choices=["practice", "demo", "sync", "clone", "request", "sign", "verify", "run", "report"],
+        choices=[
+            "history",
+            "practice",
+            "demo",
+            "sync",
+            "clone",
+            "request",
+            "sign",
+            "verify",
+            "run",
+            "report",
+        ],
     )
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--people", help="Comma-separated fictional signers")
@@ -232,7 +248,18 @@ def main():
     parser.add_argument("--run-id", help="Verify one execution against its saved records")
     parser.add_argument("--accept", help="review token from sync or clone")
     parser.add_argument("--update", action="store_true", help="publish and refresh on verify")
+    parser.add_argument("--event", type=int, help="Read one full private history entry")
     args = parser.parse_args()
+    if args.operation == "history":
+        try:
+            entry = history.replay(args.work, args.event)
+            if entry is not None:
+                show(entry)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        return
+    if args.event is not None:
+        parser.error("--event requires history")
     if args.run_id and (args.operation != "verify" or args.update):
         parser.error("--run-id requires read-only verify")
     if args.phase == "before" and args.operation != "sign":
@@ -268,7 +295,7 @@ def main():
             ):
                 if not app.state["versions"]:
                     parser.error("Use sync to propose promises first")
-            operate(app, args)
+            command(app, {k: v for k, v in vars(args).items() if k != "work"})
         except (ValueError, OSError, EOFError, SubprocessError) as exc:
             print(str(exc) or "No decision received", file=sys.stderr)
             raise SystemExit(2) from exc

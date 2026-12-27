@@ -7,7 +7,7 @@ import re
 from asexec import hashing, keys, manifest, verifier
 from asexec.canonical import serialize_canonical
 
-from . import policy, reviews
+from . import history, policy, reviews
 from .policy import NAMES, ROLES, assignments, decisions, digest, evidence_source, require
 
 PRE = ["format", "selfsig", "content"]
@@ -274,6 +274,7 @@ def sign(work, s, actor, *, reject=False, report=None, reviewed=None):
     key = keys.load_signing_key(str(secret))
     require(keys.derive_keyid(key[1]) == s["registry"][actor]["key"], "Wrong signing key")
     save(path, manifest.sign(expected, *key), immutable=True)
+    history.note("signed", actor=actor, path=str(path.relative_to(root)), record=load_json(path))
 
 
 def validate_result(s, report, phase):

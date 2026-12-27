@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from examples.google_docs_demo import docs, records  # noqa: E402
+from examples.google_docs_demo import docs, records, table  # noqa: E402
 from examples.google_docs_demo.google import Google  # noqa: E402
 
 DRAFT = (
@@ -95,8 +95,32 @@ def exercise(out):
                     + ("-before.json" if pid == "P1" else "-post.json")
                 ]["url"]
             )
+            phase, artifact = ("Pre-run", "preflight") if pid == "P1" else ("Post-run", "results")
+            assert (
+                results[f"Evidence · {phase}"]
+                == manifest[records.prefix(first) + artifact + ".json"]["url"]
+            )
+        header = complete.native_grid["tableRows"][0]["tableCells"]
+        assert [table.value(cell) for cell in header] == ["Promise", "Who signs", "Fulfillment"]
         text = complete.part(docs.REGISTER)
-        complete.edit(g, docs.REGISTER, "\n".join(text.splitlines()[:2]))
+        # Clear a native row as an author would, leaving the empty row in place.
+        cells = complete.native_grid["tableRows"][2]["tableCells"]
+        g.batch(
+            complete.doc,
+            complete.rev,
+            [
+                dict(
+                    deleteContentRange=dict(
+                        range=dict(
+                            tabId=complete.tab,
+                            startIndex=c["content"][0]["startIndex"],
+                            endIndex=c["content"][-1]["endIndex"] - 1,
+                        )
+                    )
+                )
+                for c in reversed(cells)
+            ],
+        )
         call("removed", "practice", code=2)
         assert not decision("refused", "pre", 2)["ready"]
         page = read("deletion")
@@ -107,7 +131,9 @@ def exercise(out):
         ).replace(
             first["register"][0]["evidence"],
             "Two separately timestamped tide checks recorded in the departure log.",
+            1,
         )
+        assert edited.splitlines()[2:] == text.splitlines()[2:]
         pre[1] = "Two clear tide checks logged before departure at 09:10 and 09:20."
         page.edit(g, docs.REGISTER, edited)
         call(
@@ -123,6 +149,18 @@ def exercise(out):
         assert len(records.load_json(work / "manifest.json")) == 14
         assert len(final.links) == 8 and "true" in final.part(docs.RECORDS).lower()
         assert final.proofs.keys() == complete.proofs.keys() and final.proofs != complete.proofs
+        events = [json.loads(line) for line in call("history", "history").splitlines()]
+        checks = [e for e in events if e.get("operation") == "check" and e["event"] == "finish"]
+        assert any(e["ready"] is False for e in checks)
+        assert checks[-1]["run"] == result["run"] and checks[-1]["promises_fulfilled"]
+        saved = json.loads(call("event", "history", "--event", str(checks[-1]["number"])))
+        assert saved["result"] == result
+        assert {e["event"] for e in events} >= {
+            "answer",
+            "agent response",
+            "signed",
+            "Doc readback",
+        }
         g.private(state()["folder"])
         records.save(
             out / "result.json", dict(doc=state()["doc_url"], runs=2, files=14, complete=True)

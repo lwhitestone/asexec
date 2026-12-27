@@ -55,6 +55,9 @@ def test_delete_and_restore_requires_new_reviews(ready, pid):
     old_requests = app.current["requests"]
     deleted = edit(app, [r for r in old["register"] if r["id"] != pid])
     page = app.read()
+    with pytest.raises(ValueError, match="Unreviewed"):
+        app.request(deleted["version"])
+    assert deleted["diff"] and deleted["previous"] and "Review required" in page.part(docs.UPDATE)
     assert deleted["number"] == 3 and deleted["content"] != old["content"]
     assert f"Restore missing required promises {pid}" in page.part(docs.RECORDS)
     assert not any(r["id"] == pid for r in docs.parse_register(page.part(docs.REGISTER)))

@@ -349,3 +349,5 @@ def test_recover_review_only_request_from_journal(app):
     )
     stale = reopened.check(run=s["run"])
     assert stale["statuses"]["pat"] == "stale" and stale["changed_promises"] == ["P1"]
+    assert records.MISSING_CONSENT in stale["prior_reasons"]
+    assert records.MISSING_CONSENT not in stale["reasons"]

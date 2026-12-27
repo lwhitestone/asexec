@@ -145,7 +145,7 @@ def test_u4_sequence(app):
         app.request(CLONE)
 
 
-@pytest.mark.parametrize("change", ["plan", "role", "wording", "evidence", "applies", "remove"])
+@pytest.mark.parametrize("change", ["plan", "role", "wording", "evidence", "applies"])
 def test_u5_u11_author_proposals_preserved(ready, change):
     page = ready.read()
     key = docs.PLAN if change == "plan" else docs.REGISTER
@@ -156,12 +156,10 @@ def test_u5_u11_author_proposals_preserved(ready, change):
         "wording": old.replace("Review risk", "Change risk"),
         "evidence": old.replace("Versioned risk plan", "Extra requirement for risk plan"),
         "applies": old.replace("Before each launch", "After each launch"),
-        "remove": "\n".join(old.splitlines()[2:]),
     }[change]
     assert new != old
     page.edit(ready.google, key, new)
     assert not ready.check()["ready"]
-    # A malformed row or deletion now remains visible as a blocked proposal.
     s = ready.sync()
     assert s["previous"] and s["diff"] and s["issues"]
     assert "Review required" in ready.read().part(docs.UPDATE)

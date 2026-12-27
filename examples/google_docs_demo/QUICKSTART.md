@@ -1,76 +1,90 @@
 # Risk Plan Signing
 
-Try your own fictional risk plan. One person plays the author and each coworker.
-The signatures and Google files are real. Only a local sum runs.
+Use a fictional plan. One operator plays the author and each signer. The Doc,
+Drive files and AsExec signatures are real. Only a local sum runs.
 
-1. **Connect once.** Follow [setup](README.md#connect-once). Open a terminal at the checkout root.
-2. **Start.** Change the two names and draft below, or try them as written.
+## Try it in seven steps
+
+1. **Connect once.** Follow [setup](README.md#connect-once). Open the checkout in a terminal.
+2. **Start a draft.** Run the command below. Save the printed work path for later.
 
 ```sh
 work="$(mktemp -d)"
+echo "$work"
 uv run python -m examples.google_docs_demo practice --work "$work" \
   --people "Casey,Morgan" \
   --draft "River survey. Casey must check the tide before departure. Morgan must archive the sample counts after landing."
 ```
 
-3. **Review.** Open the printed link. Check the **Promise register** at the
-   end. Confirm every signer and deadline. Type `accept` to accept the list.
-4. **Request.** Type `request`. Each listed coworker gets a local request.
-   No email goes out. No evidence is due yet.
-5. **Sign.** Play each coworker. Read their promises. Type `approve` or
-   `decline`. A missing signature or a decline blocks launch.
-6. **Before launch.** Enter `fulfilled` and a fictional result such as
-   “Tide checked at 08:00”. As Casey, type `fulfill` to sign the result.
-   When verification succeeds, type `run`. The local sum should be 14.
+For your own private, single-tab draft, replace `--draft "..."` with
+`--destination "DOC_LINK"` and list your fictional signers in `--people`.
+Start with no existing register. Headings are optional.
+
+3. **Review the list.** Open the printed link. Check the **Promise register**
+   at the end for missing or extra duties, owners, timing and evidence.
+   Type `accept` in the terminal to accept the list only.
+4. **Request signatures.** Type `request`. Requests stay local. No email goes out.
+5. **Sign as each coworker.** Read the listed duties. Type `approve` or
+   `decline`. Each person signs their own set. A missing signature or decline blocks launch.
+6. **Before launch.** Enter `fulfilled` and “Tide checked at 08:00”.
+   As Casey, check the report and type `fulfill` to sign. Wait for a positive
+   readiness check. Type `run`. The fixture should return 14.
 7. **After the run.** Enter `fulfilled` and “Counts archived”. As Morgan,
-   type `fulfill`. Check **Records accounted for** and **Promises fulfilled**.
-   Open signed promises via the names and signed results via **Fulfillment**.
+   review and type `fulfill`. Check **Records accounted for** and **Promises fulfilled**.
 
-| Promise type | What each signer does |
+## What do I sign?
+
+Use the terminal prompts. In the Doc, click a name to inspect a signed promise.
+Open the signed result and any evidence under **Fulfillment**. Find your promise
+ID in the linked report. Typing “signed” in the Doc has no effect.
+
+| Fulfillment | What to do |
 | --- | --- |
-| Approval | Sign once. That signature completes the approval. |
-| Before launch | Sign the promise, then sign the result before starting. |
-| After run | Sign the promise before starting, then sign the result afterward. |
+| Fulfilled when everyone listed has signed. | Approve once. Everyone listed must sign. |
+| Before experiment starts | Sign the promise first. Then report and sign the check before launch. |
+| After experiment completes | Sign the promise first. Report and sign the outcome after the run. |
 
-For an approval, try adding “Casey must approve the plan.” to the draft.
-When a signed result alone is enough, press Enter at the optional note prompt.
-Report failures as `violated`, `blocked` or `not verified`. Signing a failure
-records it accurately and leaves the duty unmet.
+One operator enters the proposed outcomes for each stage. Each signer checks
+their own entries and signs them together. Supply the evidence requested in
+**Promise**. Skip an optional note with Enter. Use `violated`, `blocked` or
+`not verified` when appropriate. Signing a failed result records the failure.
 
-**Already have a draft?** Replace `--draft "..."` with `--destination "DOC_LINK"`.
-Use a private, single-tab Doc with fictional data and no existing register.
-Resume a marked Doc using its original work directory.
+For example, on a local replica, Jane and Alex review the isolation results
+before deciding whether external consent applies. Record both checks and cite
+the isolation evidence in the decision. John and Jane compare the actual setup
+with the approved target, permissions and network rules. Each signs their own
+results. If evidence is missing, stop. A replica label alone proves nothing.
 
-### If you edit the plan or a promise
+## Edit, resume or check
 
-1. Edit the Google Doc. Keep the ID and timing above the action and each signer
-   on a separate line. The version updates on sync. No manual renumbering is needed.
-2. Ask the agent **“Sync my edits and show what changed before requesting signatures.”**
-   Or use the same work directory in your terminal.
+Keep the same work directory. Set `work` to the saved path in a new shell.
+
+| Situation | Action |
+| --- | --- |
+| Paused or interrupted | Repeat `practice` below. Recheck who has signed. |
+| Changed a promise, owner, timing or evidence | Edit the Doc. Keep the ID above the action and one signer per line. Reconcile conflicts with the plan. |
+| Deleted a duty | Restore it if required. To retire it, revise the plan too and explain the change on review. |
+| Added a duty | Add it to the plan and register. Use a fresh ID and source, such as `P3 L1` for line 1. [Example](README.md#practice-with-your-own-plan). |
+| Changed the target | Update scope, network rules and affected checks together. Real external access stays blocked. |
+
+After an edit, sync. Review the new version, then repeat steps 3–7.
+The tool updates the version automatically. Old signatures stay with the old text.
 
 ```sh
 uv run python -m examples.google_docs_demo sync --work "$work"
-```
-
-3. Review the new version in the Doc. An old signature still verifies the old
-   text. It cannot approve an edit. If a promise now exempts something the plan
-   requires, restore the promise or revise the plan to describe the exception.
-   Sync again. No one signs automatically.
-4. Resume practice. Repeat steps 3–7 for the new version.
-
-```sh
 uv run python -m examples.google_docs_demo practice --work "$work"
 ```
 
-**To check without editing**, ask the agent “Verify the current plan” or run
-`uv run python -m examples.google_docs_demo verify --work "$work" --phase pre`.
-Use `ready` and `reasons` for the decision. A link alone cannot show that the
-signature still covers today's text. The register has no signature count.
+Run these separately as needed. The history command works offline.
 
-The tool reviews each step privately. Three consecutive unchanged reviews are
-required before publication. After 50 unsuccessful passes it stops without
-publishing the step. You still decide whether to accept and sign.
+```sh
+uv run python -m examples.google_docs_demo verify --work "$work" --phase pre
+uv run python -m examples.google_docs_demo verify --work "$work" --phase post
+uv run python -m examples.google_docs_demo history --work "$work"
+uv run python -m examples.google_docs_demo history --work "$work" --event 1
+```
 
-A material edit updates the version and requires fresh signatures. Restore any
-missing duty. Resolve unclear owners before signing. The rehearsal cannot grant
-external consent. [More examples and troubleshooting](README.md#practice-with-your-own-plan).
+If `ready` is false, read `reasons` and stop. A review-only session cannot
+launch. For a full practice run, start with a fresh draft and directory.
+See [history and recovery](README.md#record-handling) and the
+[separate Epoch walkthrough](README.md#play-john-and-the-signers).

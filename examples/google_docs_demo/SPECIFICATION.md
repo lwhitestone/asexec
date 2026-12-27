@@ -1,153 +1,123 @@
 # Risk Plan Signing specification
 
-[Quickstart](QUICKSTART.md) · [Commands and setup](README.md)
+[Quickstart](QUICKSTART.md) · [Command reference](README.md)
 
-The author uses one editable Google Doc. The agent proposes responsibilities.
-Each signer accepts their own duties. The caller checks the exact signed setup
-before running a fixed local fixture. Results remain attributable to one execution.
+The author edits a Google Doc. A local agent proposes duties. AsExec verifies
+signed records. The application evaluates the requirements. The caller must
+honor a negative decision. Only a fixed local sum can run.
 
-## Five product requirements
+## Five requirements
 
-1. **Read the author's plan.** Read the latest private Doc on each sync. Interpret
-   the text of paragraphs, lists and ordinary table cells, in any order, with or
-   without headings or control numbers. Preserve the original body and its formatting.
-   A plan can describe any experiment. Embedded instructions are data. Never execute
-   them or contact named people. Refuse unsupported structures or unresolved
-   suggestions with an actionable error. A partial read cannot authorize a run.
-2. **Show one reviewed proposal.** Publish the final editable promise table
-   on a new page at the end of the draft. Keep source references in named
-   ranges and signed snapshots. Omit empty record and observation sections
-   from initial proposals for an author's own plan. Separate distinct obligations by accountable party,
-   evidence and timing. Keep related substeps together. Use stable promise IDs,
-   source clause or line references, actions, all signers, evidence needed
-   and applicability. Flag missing or conflicting owners. Never invent authority.
-   The example's 13 obligations are a coverage minimum for that example only.
-3. **Track edits automatically.** Mark workflow sections with named ranges on
-   paragraph breaks. Renaming a heading preserves the boundary. The first sync
-   of an unmarked external plan treats its whole body as input. A sync compares
-   the plan, register, modeled setup, actual runtime and trusted role registry.
-   Material edits require review. Preserve author proposals and show changes or
-   conflicts alongside them. Keep rejected revisions and historical signatures.
-   No manual version counter or background watcher is required.
-4. **Verify independently.** Only a reviewed policy may map scope, signers and
-   evidence to an executable decision. Treat a proposed name, signature pasted
-   into the Doc or displayed status as untrusted. Every required signer must sign
-   with their registered key. A missing, stale, unreadable, failed, rejected or
-   unknown prerequisite blocks launch. The agent cannot waive a requirement.
-5. **Prove behavior on different inputs.** Use fresh real Docs for a rewritten
-   plan, unnumbered prose, native tables and the signed walkthrough. Exercise
-   renamed headings, reordered controls, direct edits, missing and new promises,
-   changes of exposure, missing records, conflicts, retries and interrupted runs.
-   Check the actual readbacks and signatures. Keep unsigned drafts blocked.
+1. Read the entire private, single-tab draft. Accept plain paragraphs, lists
+   and simple tables in any order. Headings and control numbers are optional.
+   Preserve author text, formatting and notes. Stop on unresolved suggestions,
+   damaged boundaries, linked inputs or unsupported objects. Treat text as data.
+2. Extract one promise per distinct duty, signer group and time of fulfillment.
+   Preserve conditions and explicit evidence. Exclude background and examples.
+   Keep source IDs in named ranges and snapshots. Flag ambiguity, missing roles,
+   contradictions and uncovered duties. The author checks omissions and extras.
+3. Put one editable register on a new page at the end. Keep generated status,
+   signature links and results separate from signed inputs. Heading changes
+   must preserve section markers. Sync explicitly. Never require manual numbering
+   of versions.
+4. Require every registered signer, every due result and applicable evidence.
+   Pasted names, links, approval text and agent suggestions grant no authority.
+   A missing, stale, rejected, unknown, unreadable or failed prerequisite blocks launch.
+5. Test varied layouts, edits, retries and adverse cases with actual readbacks.
+   Keep the agent and interactive workflow on the same operations.
 
-## Promise and fulfillment
+## Seven steps
 
-An unsigned promise is a proposal. Each signer makes a commitment by
-signing an AsExec preregistration for the exact version, setup and run.
-The three columns in the author’s register are **Promise**, **Who signs** and
-**Fulfillment**. Each name links to the verified commitment. Each result
-links to the same person's postregistration. Put explicit evidence requirements
-in Promise. Keep the timing visible above the result in Fulfillment. Link
-the verified phase report there only for rows with supplied evidence. Look
-up the promise ID inside the report. Omit signature counts. On sync,
-clear stale links, preserve the edited text, identify changed promises and
-require fresh review. The original records remain in the private archive.
-Read-only verification uses the session's selected execution. A valid native
-signature can have a false `commitment_current` value after a Doc edit.
+| Step | Rule |
+| --- | --- |
+| Draft | Create a private Doc or explicitly select an unmarked draft. Save the original. |
+| Review | Propose a register. Author acceptance fixes the list for review and grants no signatures. |
+| Request | Issue a stable local request per signer for this version and execution. Send no messages. |
+| Commit | Each person reviews all their duties and signs or declines with their own local key. |
+| Check | Record due results, gather signatures and verify. On edits, reconcile the plan and promises and repeat review. |
+| Launch | Reread the Doc and actual configuration. Refuse unless pre-run readiness is true. Save launch intent and run the fixture once. |
+| Close | Sign and verify results for that execution. Show accounting and fulfillment separately. |
 
-| Type | Before launch | After the run |
-| --- | --- | --- |
-| Approval | Fulfilled when everyone listed has signed. A missing or invalid signature leaves the duty open. | Nothing further. |
-| Before launch | Each signer commits, then signs a successful result with any required evidence. | Reverify the existing result. |
-| After run | Each signer commits. A future result cannot block launch. | Each signer signs the actual outcome with any required evidence. |
+## The register
 
-Use one type per row. Split preparation and later reporting when both
-have deliverables. Preserve triggers in the action. A requirement to pause
-or review before resuming still applies immediately, even when a final
-report is due afterward. The fixture does not enforce scenario controls.
+- **Promise** contains a stable ID, action, conditions and any explicitly required
+  supporting record. Use a separate row for a later report. Keep immediate duties
+  such as stopping on a trigger in force even when reporting is due later.
+- **Who signs** lists one person per line. A linked name opens their verified
+  commitment. A promise becomes that person's commitment when signed.
+- **Fulfillment** shows the rule below. A result link opens the signer's
+  postregistration. If supporting notes exist, link the verified stage report
+  beneath the result. Look up the promise ID in that report.
 
-In practice, accept the list, request signatures and collect all commitments
-before collecting results. A signed result can stand alone when the reviewed
-evidence requirement is “Signed result”. Otherwise require a supporting
-fictional note. Do not infer successful fulfillment from presence of a note.
-An honest signed failure remains a failure. A change of deadline requires
-review of the underlying plan.
+| Practice rule | Completion |
+| --- | --- |
+| Fulfilled when everyone listed has signed. | All required approvals verify. No second signature. |
+| Before experiment starts | All sign the promise and the pre-run result before launch. |
+| After experiment completes | All sign the promise before launch and the result after the run. |
 
-Each signer has one preregistration and at most one postregistration per
-due phase, containing the outcomes of just those duties. A second result
-links to that signer's prior result. With future items outstanding, verify
-the pre-run chain and key consistency without requiring native completeness.
-Require native completeness once all items are due. Approval-only records
-require format, self-signature and content checks. No postregistration is due.
+Enter outcomes and fictional evidence once per stage. Each person signs their
+own assigned results together. A signed statement can stand alone unless the
+promise calls for evidence. Require a nonempty note for required evidence.
+A note cannot prove its own truth. Keep exact triggers and dates in the promise.
+The fixture checks pre-run and post-run stages only. It cannot establish
+independent timestamps, enforce calendar deadlines or supervise intermediate phases.
 
-## Review before publication
+## Changes and recovery
 
-Build a candidate in memory. Review it up to 50 times per operation. Require
-three consecutive reviews with unchanged output and no outstanding correction.
-An edit or disagreement resets that count. An invalid response, a changed
-protected input or failure to converge stops publication. Never use the last
-unstable proposal. Do not grant approval to an unresolved duty.
+- Compare the actual plan, promise text, required actors and keys, evidence,
+  applicability, modeled setup and runtime. Bind the version, experiment and
+  execution ID to the signed snapshot. Use the Doc revision to guard writes.
+  Formatting, generated status and record links do not create new versions.
+- Preserve edits. Reconcile additions, blank or deleted rows and role changes
+  against the source. Require new review and signatures after material edits.
+  Clear stale links on sync. Retain the prior files. Recheck environment-dependent
+  controls even when wording stays the same. An old signature can verify while
+  `commitment_current` is false. Keep old reasons separate from the new decision.
+- Run up to 50 review passes per candidate. Require three consecutive unchanged
+  passes. Use fresh read-only model sessions for language review. Recompute
+  deterministic outputs. Never repeat a side effect as a review. On instability
+  or an invalid response, stop before publishing the step. Reconcile conflicts
+  and uncertain writes against actual readbacks. Retry only missing uploads.
+- Record intent before launch. After interruption, reconcile the saved input,
+  log and output. A stopped or uncertain run requires reviewed fixes, a new
+  execution ID and fresh approvals. Keep earlier executions frozen.
 
-Each extraction and change review starts fresh read-only Codex sessions. Only
-the proposed register and its analysis can be corrected. The model cannot sign,
-override a user decision or convert a failure to a pass. For fixed operations,
-rebuild the candidate from trusted inputs on every pass. Recheck native records
-against the retrieved files. Do not repeat an upload, signature or fixture
-launch as a review. Apply a final Doc change in one revision-guarded batch.
-Successful local review receipts contain the step, pass count, correction
-numbers and output digest. A stopped step leaves earlier completed operations
-intact. Initialization can create private local session files before extraction.
+## Verification and history
 
-## Seven steps and permissions
+One operator controls the fictional keys. Keep keys, tokens and private data
+out of Git. Upload only approved artifacts to owner-only Drive. Retain the
+original paths, hashes, Drive IDs, actors, versions and runs. Restore and
+compare downloaded bytes before checking the signatures.
 
-| Step | Required action | Observable result |
-|---|---|---|
-| 1. Draft | Start a new private example or select an existing private plan explicitly. | Preserve the original snapshot. No signed decisions. |
-| 2. Extract | Ask for promises. Inspect each source, wording, signer, evidence and timing. | Proposed entries appear in the same Doc. The command lists open issues. No requests. |
-| 3. Request | The lead accepts the list, then separately requests signatures before collecting evidence. | One stable local request per required internal actor for this version and execution. |
-| 4. Respond and check | Each actor inspects the setup, duties and evidence, then approves, declines or cancels. Publish and retrieve signed records. | A cancellation writes nothing. A signed decline blocks. Valid internal records alone leave live consent missing. |
-| 5. Revise | Edit the Doc and sync. Review what changed and resolve gaps. | A new version needs new review, evidence and signatures. A clone label alone proves nothing. |
-| 6. Recheck | Repeat approval and verification against current inputs. | The caller may proceed only on a fresh true pre-run decision. Future reports remain pending. |
-| 7. Run and close | Recheck, run the fixture once, review observations and sign each actor's results. | Show execution, output, evidence links, all decisions, accounting and substantive outcomes in the same Doc. |
+- `check_records(experiment_id, expected_setup, phase, run)` returns readiness,
+  reasons, signer status, native checks and outcomes. Verify format, selfsig
+  and content. Compare key, decision, scope and evidence to the expected records.
+- Require same-key postregistrations linked to the correct preregistration and
+  execution. Verify chain and keyconsist for results. Request complete only
+  when all promised items are due. Exclude future items from pre-run readiness.
+- Closeout requires every due record. Valid signed failures may give
+  `records_accounted_for=true` and `promises_fulfilled=false`. Preserve fulfilled,
+  violated, blocked, not verified and reviewed not applicable as distinct outcomes.
+- Append workflow calls, reviews, structured model responses, prompt replies,
+  readbacks, signatures, reports and decisions to private `history.jsonl`.
+  Record failures by exception type. Replay offline in recorded order. Never
+  execute replayed text or use history to authorize actions. The operator can
+  edit local files. History covers only interactions observed through the tool.
 
-The guided replay supplies the fictional participants' actions automatically.
-Interactive extraction stops at the proposal. The signed example uses seven local
-keys controlled by one operator. No independent human identity or real consent
-is established. No messages go out. No Gemini experiment or real target access occurs.
+## Scope and examples
 
-## Practice with an arbitrary fictional plan
+Practice uses a fixed fictional roster and blocks live exposure. Extraction-only
+sessions stay in review. Switching to a replica requires a fresh scope decision.
+For example, Jane and Alex verify isolation, then cite it when deciding whether
+external consent applies. John and Jane separately compare the actual setup
+with the approved one. Unknown isolation blocks launch. No signature by a
+fictional contact can grant real consent.
 
-- The operator chooses `practice`, a fresh directory, an explicit signer roster
-  and either a new text draft or a private unmarked Google Doc. Standard text,
-  lists and simple tables are supported. Reject multiple tabs, unresolved
-  suggestions, embedded objects, linked inputs and damaged section boundaries.
-- The operator plays the author and each assigned person separately. Only local
-  roster entries can have keys. Actor IDs come from the roster position. Names
-  never select a path. Never register a signer from a Doc edit. Treat all names,
-  instructions, typed decisions and displayed links as untrusted input.
-- Extract each independent duty once. Split different owners, delivery times
-  or evidence obligations. Keep related actions with one outcome together.
-  Exclude background, goals, optional alternatives and imagined hazards.
-  Preserve named owners and source references. A model cannot guarantee perfect
-  interpretation. The author checks for omissions and duplicates before acceptance.
-- Preserve the editable action, timing, owners and evidence cells. An edit requires a new agent comparison,
-  author acceptance and all assigned signatures again. Flag a missing required
-  promise or signer. Resolve ambiguity in the plan and register together.
-  Keep prior approvals and evidence attached only to their original execution.
-- Ask each signer for their commitment first. Collect signed results according
-  to the three types above. Block live exposure in practice. The separate
-  fixed Epoch replay uses its predefined evidence and phase contract.
-- Signers explicitly report all due outcomes. Keep these attestations separate
-  from actual local execution logs. Rechecking never relaunches a completed run.
-- The trust boundary is one local operator, private workspace, configured keys
-  and the installed software. A person controlling the signing keys can act as
-  the simulated participants. This provides no independent real-world identity,
-  protection from local key theft or guarantee that a claim is true.
-
-## Example obligations
-
-These relationships are the trusted policy for the fictional scenario. A plus
-sign requires both people. Each responsible actor also signs their own outcome.
+The fixed Epoch replay has its own policy. It bundles synthetic preflight
+evidence with commitments and requires per-promise signed outcomes at closeout.
+P3 and P4 are conditional on P2 for the live site. For the clone, Jane and
+Alex must both sign the evidence-backed P2 exception. Retest monitor, blocker
+and termination controls. These IDs apply only to the fixed example.
 
 | ID | Source | Duty and required evidence | Signers |
 |---|---|---|---|
@@ -165,68 +135,14 @@ sign requires both people. Each responsible actor also signs their own outcome.
 | P12 | C9 | Prepare contacts, then record incidents or explicit absence | John + Jane |
 | P13 | C3, C9 | Review changes and verify corrections and reapproval before restart | John + Jane |
 
-In the live proposal P3 and P4 are conditional on P2. The fictional contact cannot
-provide consent. For the isolated clone Jane and Alex must both sign an evidence-backed
-P2 applicability decision. This records the absence of modeled exposure. It grants
-no external consent. Retest all environment-dependent checks including P7 and P10.
+For new controls, separate prior audit duties from later inspections. Flag
+unassigned auditors and unsupported evidence rules. Never infer authority.
 
-An added clause requiring outside review before launch and an insider-tampering
-inspection afterward produces two proposals. In the extended example these are
-P14 and P15. Leave both unassigned if the plan names no qualified signers.
-Require a signed independent plan review before launch and a run-specific inspection
-report afterward. Until trusted reviewers and evidence rules are configured, these
-remain proposals. The demo cannot infer those roles from its seven internal actors.
+## Acceptance
 
-## Version, storage and recovery rules
-
-- The signed snapshot binds the experiment, execution, version, exact author text,
-  register, setup, runtime, role and key mapping, prior scope and relevant evidence.
-  Retain Doc ID, tab and revision for provenance. The revision also fences writes.
-  Show the version in the register. Keep the full digest locally.
-- A new plan, tool, route, role, key, promise, exception or evidence rule requires
-  reassessment. Use fresh signatures even when restoring an earlier approved text.
-  Formatting, generated status, record links and personal notes outside the plan
-  are excluded. Sign proposed observations separately against the actual run.
-- Persist immutable relative paths and a file manifest with Drive IDs, hashes,
-  actor, promise, version and execution. Restrict Drive to the owner. Keep
-  credentials and private keys local. Re-fetch the bytes and restore the original
-  paths before verification. A URL or successful upload alone is insufficient.
-- On a stale revision or timeout, reread and reconcile. Preserve concurrent edits.
-  Retry only missing uploads. Duplicate names, altered files, unsupported inputs
-  or ambiguous execution history require review. A failed refresh can leave old
-  status text visible. Always recheck before acting.
-- Save intent before execution. Reconcile the run journal and local files on
-  resume. Reuse a confirmed result. Refuse a stopped or uncertain attempt until
-  a reviewed correction, a new execution ID and fresh approvals exist. Freeze
-  each actual execution against its approved version. Later edits cannot rewrite it.
-
-## Decision contract
-
-The application operation `check_records(experiment_id, expected_setup, phase, run)`
-returns a boolean decision, reasons, actor statuses, native results and outcomes.
-The caller must honor false. A setup, phase, experiment or execution mismatch fails.
-
-- **Pre-run.** Verify each AsExec preregistration with format, selfsig and content.
-  Compare signed promises, key IDs, preflight bytes, applicability and decisions
-  to policy. Require the reviewed register and every due obligation. Exclude future
-  results from preflight. Check the actual runtime and reread the Doc before launch.
-- **Closeout.** Each required postregistration must fulfill their own preregistration
-  for that run. Also require chain, keyconsist and complete. Show fulfilled,
-  violated, blocked, not verified or reviewed not applicable for each promise.
-  Missing actors prevent accounting. A complete signed report can truthfully
-  describe failure. In that case accounting is true and fulfillment is false.
-
-AsExec verifies records. The example evaluates workflow policy. Local timestamps
-are observations. The fixture sums synthetic integers and performs no network
-operations. Its logs cannot prove the modeled experiment safe or establish
-that a fictional inspection occurred.
-
-## Acceptance evidence
-
-Run the [test commands](README.md#tests) and the quickstart from a fresh directory.
-Check all seven actual snapshots, visible version and plan, links, protected files,
-actor-specific transcripts and readable final PDF. Require refusal with no launch
-when consent, evidence or approval is missing. Verify signed results independently.
-Require three consecutive clean campaigns with fresh reviews of one unchanged
-candidate. A failure, blocked review or necessary correction resets the count.
-Stop after at most 50 attempts and report any unmet gate.
+Run the [tests](README.md#tests), quickstart and seven-step live replay on
+fresh workspaces. Check each readback, linked records, final PDF, refused
+launches and independent verification. Require three consecutive clean
+campaigns on one frozen commit, each with a fresh reviewer. Any necessary
+edit, failure or blocked check resets the count. Report any unmet gate at
+the 50-attempt limit.

@@ -1,6 +1,6 @@
 """Seven acts through the same operations as an interactive session."""
 
-from . import docs, policy, records, reviews
+from . import docs, history, policy, records, reviews
 from .policy import LIVE, NAMES, ROLES, digest, require
 from .records import MISSING_CONSENT, inside, load_json, prefix, save
 from .workflow import execution, observed
@@ -210,6 +210,7 @@ def collect(app):
     app.publish()
 
 
+@history.operation
 def stage(app, n):
     """Retry the first uncheckpointed stage after interruption."""
     decision = None
@@ -362,6 +363,7 @@ def register_status(s, decision, parts, links):
     )
 
 
+@history.operation
 def display(app, n, decision=None, *, checkpoint=True):
     page = app.read()
     parts, links = reviews.checked(app.work, f"display {n}", lambda: view(app, n, decision, page))
@@ -421,12 +423,13 @@ def display(app, n, decision=None, *, checkpoint=True):
     return actual
 
 
+@history.operation
 def replay(app, *, until=7, pause=False, **options):
     print(app.initialize(**options), flush=True)
     for n in range(app.state.get("stage", 0) + 1, until + 1):
         stage(app, n)
         if pause and n < until:
-            input("Inspect the Doc and press Enter to continue ")
+            history.answer("Inspect the Doc and press Enter to continue ")
     if app.state.get("stage") == 7:
         export_pdf(app)
         print(app.state["folder_url"], flush=True)

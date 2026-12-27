@@ -3,7 +3,7 @@
 import re
 from dataclasses import dataclass
 
-from . import table
+from . import history, table
 from .policy import NAMES, require
 
 UPDATE = "Risk Plan Signing"
@@ -623,6 +623,7 @@ class Page:
                 )
         try:
             if requests:
+                history.note("Doc write", doc=self.doc, revision=self.rev, requests=requests)
                 google.batch(self.doc, self.rev, requests)
         except Exception as error:
             # A timeout may have committed. Never replay at a newer revision.
@@ -631,6 +632,7 @@ class Page:
                 raise ValueError("Write uncertain or revision changed. Sync again.") from error
         else:
             actual = Page(google.read(self.doc))
+        history.note("Doc readback", document=actual.raw)
         require(
             actual.text == expected and actual.tab == self.tab and actual.doc == self.doc,
             "Unexpected readback. Sync again.",

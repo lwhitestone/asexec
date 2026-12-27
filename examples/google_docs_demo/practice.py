@@ -1,6 +1,6 @@
 """Interactive rehearsal for an operator's own fictional plan and signer roster."""
 
-from . import docs, records
+from . import docs, history, records
 from .acceptance import display
 from .policy import digest, require, roster
 from .workflow import completed, observed
@@ -51,13 +51,13 @@ def evidence(rows):
     for row in rows:
         pid = row["id"]
         print(pid, row["commitment"], row["applies"], row["evidence"], sep=" / ")
-        outcome = input("Outcome (fulfilled, violated, blocked, not verified): ").strip()
+        outcome = history.answer("Outcome (fulfilled, violated, blocked, not verified): ").strip()
         require(outcome in ("fulfilled", "violated", "blocked", "not verified"), "Invalid outcome")
         if outcome != "fulfilled":
             exceptions[pid] = outcome
         optional = row["evidence"] == "Signed result"
         prompt = "Optional note (Enter to skip): " if optional else "Fictional result evidence: "
-        notes[pid] = input(prompt).strip()
+        notes[pid] = history.answer(prompt).strip()
         require(optional or notes[pid], "Missing evidence")
     return notes, exceptions
 
@@ -72,13 +72,16 @@ def guide(app, args, sign, verify):
     if not app.current["requests"]:
         if app.current.get("review") != digest(s):
             require(
-                input("Check promises and signers. Type accept to confirm this list only: ").strip()
+                history.answer(
+                    "Check promises and signers. Type accept to confirm this list only: "
+                ).strip()
                 == "accept",
                 "Paused. Edit and repeat practice.",
             )
             app.accept("john", digest(s))
         require(
-            input("Type request to ask the listed people to sign locally: ").strip() == "request",
+            history.answer("Type request to ask the listed people to sign locally: ").strip()
+            == "request",
             "Paused before requests.",
         )
         app.request(s["version"])
@@ -102,7 +105,7 @@ def guide(app, args, sign, verify):
             collect(app, "before", sign)
         verify(app, "pre", True)
         require(
-            input("Type run to start the local sum fixture: ").strip() == "run",
+            history.answer("Type run to start the local sum fixture: ").strip() == "run",
             "Paused before launch",
         )
         app.launch()

@@ -11,6 +11,8 @@ from pydantic import BaseModel, ConfigDict
 
 from asexec.canonical import serialize_canonical
 
+from . import history
+
 HERE = Path(__file__).parent
 LIVE = "epoch-live-v1"
 CLONE = "epoch-clone-v2"
@@ -312,6 +314,7 @@ def ask(prompt, job, schema_type):
         schema = Path(tmp) / "schema.json"
         output = Path(tmp) / "proposal.json"
         schema.write_text(json.dumps(schema_type.model_json_schema()))
+        history.note("agent request", prompt=prompt, job=job, schema=schema_type.__name__)
         subprocess.run(
             [
                 "codex",
@@ -342,7 +345,9 @@ def ask(prompt, job, schema_type):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
         )
-        return schema_type.model_validate_json(output.read_bytes())
+        raw = output.read_text()
+        history.note("agent response", output=raw)
+        return schema_type.model_validate_json(raw)
 
 
 def review_candidates(plan, response, people=None):
