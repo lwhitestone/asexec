@@ -88,6 +88,9 @@ def test_generic_round_trip_and_reapproval(custom, monkeypatch):
     app.publish()
     result = app.check("post")
     assert result["promises_fulfilled"] and result["outcomes"]["P2"] == "fulfilled"
+    assert set(result["signed_at"]["signer1"]["P1"]) == {"pre", "before"}
+    assert set(result["signed_at"]["signer2"]["P1"]) == {"pre", "before"}
+    assert set(result["signed_at"]["signer2"]["P2"]) == {"pre", "post"}
     assert result["document_matches"] and all(result["commitment_current"].values())
     with monkeypatch.context() as m:
 
@@ -159,8 +162,8 @@ def test_signature_substitution_and_evidence(custom, attack):
     s = app.snapshot
     folder = app.work / "files"
     base = records.prefix(s)
-    first = folder / (base + "signer1.json")
-    second = folder / (base + "signer2.json")
+    first = folder / (base + "signer1-P1.json")
+    second = folder / (base + "signer2-P1.json")
     if attack == "copy":
         second.write_bytes(first.read_bytes())
     elif attack == "swap":
@@ -339,23 +342,24 @@ def test_overlapping_signer_names_have_distinct_links(app, monkeypatch):
     with pytest.raises(SystemExit) as blocked:
         operate(app, single)
     assert blocked.value.code == 2
-    assert "Missing promise signature from Ann" in app.check()["reasons"]
+    assert "Missing promise signature from Ann (P1)" in app.check()["reasons"]
     notice = app.read().part(docs.UPDATE)
     assert "Waiting for Ann." in notice and "Waiting for Ann, Mary Ann." not in notice
     base = app.work / "files" / records.prefix(app.snapshot)
-    assert (base / "signer2.json").exists() and not (base / "signer1.json").exists()
+    assert (base / "signer2-P1.json").exists() and not (base / "signer1-P1.json").exists()
     turn("approve", "fulfilled", "Pump fine", "fulfill", "fulfill")
     assert app.check()["ready"] and not (app.work / "runs").exists()
     assert "Waiting for" not in app.read().part(docs.UPDATE)
     turn("run", "fulfilled", "Count signed", "fulfill")
     page = app.read()
-    assert len({url for _, _, url in page.links}) == 8
+    assert len({url for _, _, url in page.links}) == 9
     assert {
-        "Ann decision",
-        "Mary Ann decision",
-        "Ann pre-run result",
-        "Mary Ann pre-run result",
-        "Mary Ann report",
+        "P1 · Ann decision",
+        "P1 · Mary Ann decision",
+        "P2 · Mary Ann decision",
+        "P1 · Ann pre-run result",
+        "P1 · Mary Ann pre-run result",
+        "P2 · Mary Ann report",
     } <= {page.text[a:b] for a, b, _ in page.links}
 
 
@@ -411,7 +415,7 @@ def test_approval_only_has_no_result_or_second_signature(app):
     app.publish()
     check = app.check("post")
     assert check["promises_fulfilled"]
-    assert all(len(n["refs"]) == 1 for n in check["asexec_checks"].values())
+    assert all(len(n["records"]["P1"]["refs"]) == 1 for n in check["asexec_checks"].values())
     assert not list((app.work / "files").rglob("*-post.json"))
 
 
@@ -429,7 +433,7 @@ def test_missing_second_pre_run_result_blocks_launch(custom):
     assert check["outcomes"]["P1"] == "not verified"
     _, links = acceptance.view(custom, 6, check, custom.read())
     _, results = acceptance.row_links(s, check, links)["P1"]
-    assert results["Result · Ari · fulfilled"] == links["Ari pre-run result"]
+    assert results["Result · Ari · fulfilled"] == links["P1 · Ari pre-run result"]
     assert not any("Jo" in label for label in results)
     with pytest.raises(PermissionError):
         custom.launch()

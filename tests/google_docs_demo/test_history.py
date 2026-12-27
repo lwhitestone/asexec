@@ -29,6 +29,7 @@ def test_replay_without_keys_or_google(ready):
     assert alex and all(datetime.fromisoformat(r["at"]).tzinfo == UTC for r in alex)
     for event in alex:
         assert event["record"] == records.load_json(app.work / "files" / event["path"])
+        assert event["signed_at"] == result["signed_at"]["alex"][event["promise"]]["pre"]
     assert not path.stat().st_mode & 0o077
     original = path.read_bytes()
     for key in (app.work / "keys").glob("*.key"):

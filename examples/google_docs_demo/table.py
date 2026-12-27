@@ -41,6 +41,10 @@ LEGEND = (
 
 
 GUIDES = (GUIDE, LEGACY_GUIDE, OLD_GUIDE, DIRECT, LEGEND)
+RECEIPT = re.compile(
+    r"Evidence · (?:Pre|Post)-run|Review · [^·]+|Result · [^·]+ · "
+    r"(?:fulfilled|violated|blocked|not verified|reviewed not applicable)"
+)
 
 
 def status(names, count, evidence):
@@ -203,7 +207,48 @@ def author_links(grid):
     return result
 
 
-def decode(table, ranges, proofs=None):
+def moved_sources(grid, previous, plan, rows):
+    """Rebase hidden line numbers only when the same unique paragraph moved."""
+    old, new = previous["plan"].splitlines(), plan.splitlines()
+    before = {r["id"]: r["clauses"] for r in previous["register"]}
+    moved = {
+        f"L{i}": f"L{new.index(line) + 1}"
+        for i, line in enumerate(old, 1)
+        if line.strip() and old.count(line) == new.count(line) == 1
+    }
+    revised = []
+    for row, physical in zip(rows, populated(grid)[1:], strict=True):
+        first = value(physical["tableCells"][0]).split("\n", 1)[0]
+        if first.strip() == row["id"] and row["clauses"] == before.get(row["id"]):
+            row = dict(row, clauses=[moved.get(c, c) for c in row["clauses"]])
+        revised.append(row)
+    return revised
+
+
+def source_requests(tab, before, after):
+    """Change only generated source labels, leaving the entire native table in place."""
+    batch = []
+    for old, new in zip(before, after, strict=True):
+        if old == new:
+            continue
+        require(dict(old, clauses=new["clauses"]) == new, "Review edited row")
+        key = "risk.sources." + old["id"] + "."
+        group = tab["namedRanges"][key + ".".join(old["clauses"])]
+        (marker,) = group["namedRanges"]
+        (span,) = marker["ranges"]
+        batch.append(dict(deleteNamedRange=dict(namedRangeId=marker["namedRangeId"])))
+        batch.append(
+            dict(
+                createNamedRange=dict(
+                    name=key + ".".join(new["clauses"]),
+                    range=dict(span, tabId=tab["tabId"]),
+                )
+            )
+        )
+    return batch
+
+
+def decode(table, ranges, proofs=None, notes=None):
     """Named ranges keep clause IDs out of the visible cells. Never grant authority here."""
 
     physical = populated(table)
@@ -257,21 +302,28 @@ def decode(table, ranges, proofs=None):
                 if (url := link(block)) is not None:
                     signed[actors[j]] = url
             results = {}
+            draft = []
+            links = []
             evidence, *lines = evidence.split("\n")
             for line, block in zip(lines, cells_in_row[-1]["content"][1:], strict=True):
-                url = link(block)
-                require(
-                    re.fullmatch(
-                        r"Evidence · (?:Pre|Post)-run|Review · [^·]+|Result · [^·]+ · "
-                        r"(?:fulfilled|violated|blocked|not verified|reviewed not applicable)",
-                        line,
+                if not RECEIPT.fullmatch(line):
+                    require(
+                        not line.startswith(("Result ·", "Evidence ·", "Review ·")),
+                        "Review unexpected text in the result cell",
                     )
-                    and line not in results,
-                    "Review unexpected text in the result cell",
-                )
+                    draft.append(line)
+                    for e in block["paragraph"]["elements"]:
+                        run = e["textRun"]
+                        target = run.get("textStyle", {}).get("link")
+                        if target and run["content"].strip("\n"):
+                            links.append(target.get("url") or target)
+                    continue
+                require(line not in results, "Duplicate result entry")
                 # Docs can remove the hyperlink while leaving its caption.
                 # Preserve the mismatch so verify --update repairs it from records.
-                results[line] = url
+                results[line] = link(block)
+            if notes is not None and (any(x.strip() for x in draft) or links):
+                notes[pid] = dict(text="\n".join(draft).strip(), links=links)
             if signed or results:
                 proofs[pid] = [signed, results]
         if not timing:
@@ -381,10 +433,13 @@ def record_links(tab, grid, delta, proofs, rows):
         results = rest[0] if rest else count
         pid = item["id"]
         signed, outcomes = proofs.get(pid, ({}, {}))
-        first, *prior = results["content"]
-        pos = first["endIndex"] - 1
-        if prior:
-            batch.append(dict(deleteContentRange=dict(range=span(pos, prior[-1]["endIndex"] - 1))))
+        pos = results["content"][-1]["endIndex"] - 1
+        # The first line is the rule. Only generated receipts below it belong to us.
+        for block in reversed(results["content"][1:]):
+            if RECEIPT.fullmatch(value({"content": [block]})):
+                a, b = block["startIndex"] - 1, block["endIndex"] - 1
+                batch.append(dict(deleteContentRange=dict(range=span(a, b))))
+                pos -= b - a
         for line, url in outcomes.items():
             batch.append(
                 dict(insertText=dict(location=dict(tabId=tab, index=pos + delta), text="\n" + line))

@@ -1,5 +1,7 @@
 """Interactive rehearsal for an operator's own fictional plan and signer roster."""
 
+import json
+
 from . import docs, history, records, reviews
 from .acceptance import display
 from .policy import digest, require, roster
@@ -50,11 +52,15 @@ def collect(app, phase, sign):
             sign(app, actor, phase)
 
 
-def draft_result(app, row):
+def draft_result(app, row, notes):
     """Keep one complete answer per promise in this version until the report is frozen."""
     pid = row["id"]
     drafts = app.current.setdefault("drafts", {})
     print(pid, row["commitment"], row["applies"], row["evidence"], sep=" / ")
+    proposed = notes.get(pid)
+    if proposed:
+        print("Unsigned Doc note", json.dumps(proposed, ensure_ascii=False))
+        print("To copy this note into the draft, enter @doc at the evidence prompt.")
     if pid in drafts:
         print("Current draft", drafts[pid], "Type clear to remove it.")
     outcome = history.answer("Outcome (fulfilled, violated, blocked, not verified): ").strip()
@@ -66,6 +72,12 @@ def draft_result(app, row):
     optional = row["evidence"] == "Signed result"
     prompt = "Optional note (Enter to skip): " if optional else "Fictional result evidence: "
     note = history.answer(prompt).strip()
+    if note == "@doc":
+        require(proposed and proposed["text"], "Add a result note before using @doc")
+        require(app.read().result_notes.get(pid) == proposed, "Doc note changed. Review it again.")
+        note = proposed["text"]
+        if proposed["links"]:
+            note += " · Unverified links " + json.dumps(proposed["links"], ensure_ascii=False)
     require(optional or note, "Missing evidence")
     drafts[pid] = reviews.checked(app.work, "draft result", lambda: [outcome, note])
     app.log("drafted result", promise=pid)
@@ -73,7 +85,8 @@ def draft_result(app, row):
 
 
 def report(app, phase):
-    observations = app.read().part(docs.OBS) if phase == "post" else None
+    page = app.read()
+    observations = page.part(docs.OBS) if phase == "post" else None
     notes, exceptions = {}, {}
     due = records.due(app.snapshot, phase)
     for row in app.snapshot["register"]:
@@ -81,7 +94,7 @@ def report(app, phase):
         if pid not in due:
             continue
         if pid not in app.current.get("drafts", {}):
-            draft_result(app, row)
+            draft_result(app, row, page.result_notes)
         outcome, notes[pid] = app.current["drafts"][pid]
         if outcome != "fulfilled":
             exceptions[pid] = outcome
@@ -102,7 +115,9 @@ def one_result(app, base, pid):
         completed(app.work, s)
         path = base / "results.json"
     require(not path.exists(), "The report is frozen for signing. Review a correction separately.")
-    draft_result(app, next(row for row in s["register"] if row["id"] == pid))
+    draft_result(
+        app, next(row for row in s["register"] if row["id"] == pid), app.read().result_notes
+    )
 
 
 def guide(app, args, sign, verify):
@@ -110,6 +125,7 @@ def guide(app, args, sign, verify):
     print(docs.PRACTICE)
     s = app.sync()
     print(docs.badge(s), s["plan"], s["text"], sep="\n")
+    print("Actual fixture", s["demo_runtime"]["fixture"], s["demo_runtime"]["input"])
     require(not s["issues"], "\n".join(s["issues"]))
     if getattr(args, "pause", False):
         print("Review token", digest(s), flush=True)

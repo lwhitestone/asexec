@@ -356,6 +356,8 @@ def register_status(work, s, decision, links):
     if decision:
         status = "Blocked"
         action = "Resolve the outstanding items before continuing."
+        if notes := decision.get("unsigned_doc_notes"):
+            details.append("Unsigned Doc notes on " + ", ".join(notes) + ". Check linked results.")
         if decision["phase"] == "post":
             status = "Results incomplete"
             if decision["records_accounted_for"]:

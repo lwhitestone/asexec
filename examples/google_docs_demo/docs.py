@@ -139,6 +139,7 @@ class Page:
 
         self.grid = None
         self.proofs = {}
+        self.result_notes = {}
         self.standalone = list(self.anchors) == [REGISTER] or (
             not self.anchors
             and "\n" + REGISTER + "\nVersion " in self.text
@@ -160,7 +161,9 @@ class Page:
                 "Review unexpected text in the register",
             )
             self.native_grid = blocks[i]["table"]
-            rows = table.decode(self.native_grid, tab["namedRanges"], self.proofs)
+            rows = table.decode(
+                self.native_grid, tab["namedRanges"], self.proofs, self.result_notes
+            )
             self.table_rows = rows
             text = register(rows, custom=True)
             delta = len(text) - (b - start)
@@ -406,14 +409,30 @@ class Page:
             if not self.standalone and s.get("suggestions"):
                 fields[UPDATE] += "\n" + "\n".join(s["suggestions"])
         changes = [(*self.regions()[k], v) for k, v in fields.items() if v != self.part(k)]
-        if changes or self.proofs:
+        sources = None
+        if self.grid and not reextract and s.get("practice") and self.part(REGISTER) != s["text"]:
+            sources = s["register"]
+        if changes or self.proofs or sources:
             actual = self.replace(
-                google, changes, grid_text=s["text"] if reextract else None, proofs={}
+                google,
+                changes,
+                grid_text=s["text"] if reextract else None,
+                proofs={},
+                sources=sources,
             )
             require(actual.matches(s), "Author inputs changed. Sync for review.")
 
     def replace(
-        self, google, changes, *, headings=(), links=None, wrap=False, grid_text=None, proofs=None
+        self,
+        google,
+        changes,
+        *,
+        headings=(),
+        links=None,
+        wrap=False,
+        grid_text=None,
+        proofs=None,
+        sources=None,
     ):
         """Offsets in changes refer to the exact read. Preserve everything outside them."""
         requests = []
@@ -615,6 +634,13 @@ class Page:
             start = self.grid[0]
             at = start + sum(len(v) - (b - a) for a, b, v in changes if b <= start)
             delta = index(at) - self.index(start)
+            if sources is not None:
+                requests[:0] = table.source_requests(self.raw["tabs"][0], self.table_rows, sources)
+                expected = (
+                    expected[:at]
+                    + register(sources, custom=True)
+                    + expected[at + self.grid[1] - start :]
+                )
             if self.proofs != proofs:
                 requests.extend(
                     table.record_links(self.tab, self.native_grid, delta, proofs, self.table_rows)
@@ -677,6 +703,7 @@ class Page:
         )
         if self.grid and not replaced and proofs is not None:
             require(actual.proofs == proofs, "Mismatched promise or fulfillment links")
+            require(actual.result_notes == self.result_notes, "Result notes changed. Read again.")
         for start, end, url in spans:
             require(
                 any(a <= start and b >= end and u == url for a, b, u in actual.links),

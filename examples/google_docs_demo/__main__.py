@@ -49,6 +49,7 @@ def sign(app, actor, phase, promise=None):
     if practice:
         task = {"pre": "promises", "before": "before launch", "post": "after run"}[phase]
         print(f"{packet['name']} · {app.snapshot['version']} · {task}")
+        print("Actual fixture", packet["runtime"]["fixture"], packet["runtime"]["input"])
     else:
         print(f"{packet['name']} / {packet['role']} / {phase}")
         print(docs.badge(app.snapshot))

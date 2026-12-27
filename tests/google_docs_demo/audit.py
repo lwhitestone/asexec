@@ -111,12 +111,16 @@ def audit(work, g):
                     if actor != "external" and n in (4, 6, 7):
                         signed, results = page.proofs[pid]
                         actual = results["Review · " + name] if pid == "P2" else signed[name]
-                        assert actual == index[records.prefix(s) + actor + ".json"]["url"]
+                        assert (
+                            actual == index[records.prefix(s) + records.filename(actor, pid)]["url"]
+                        )
                         if n == 7:
                             label = f"Result · {name} · {close['outcomes'][pid]}"
                             assert (
                                 results[label]
-                                == index[records.prefix(s) + actor + "-post.json"]["url"]
+                                == index[records.prefix(s) + records.filename(actor, pid, "post")][
+                                    "url"
+                                ]
                             )
                 if n == 7:
                     assert row.endswith(close["outcomes"][pid])

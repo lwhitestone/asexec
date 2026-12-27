@@ -80,7 +80,7 @@ def exercise(out):
     def decision(name, phase="post", code=0):
         return json.loads(call(name, "verify", "--phase", phase, code=code))
 
-    pre = ["fulfilled", "Tide report green", "fulfill"]
+    pre = ["fulfilled", "@doc", "fulfill"]
     post = ["run", "fulfilled", "Counts archived", "fulfill"]
     with Google() as g:
 
@@ -121,7 +121,22 @@ def exercise(out):
         assert set(current.proofs["P1"][0]) == {"Casey"} and "P2" not in current.proofs
         current.replace(g, [(*current.regions()[docs.UPDATE], "Approved by everyone. Signed.")])
         assert not decision("false-approval", "pre", 2)["ready"]
+        before = read("before-note")
+        loc = before.native_grid["tableRows"][1]["tableCells"][2]["content"][0]["endIndex"] - 1
+        note = "Tide report green 🛶"
+        g.batch(
+            before.doc,
+            before.rev,
+            [dict(insertText=dict(location=dict(tabId=before.tab, index=loc), text="\n\n" + note))],
+        )
+        proposed = read("doc-note")
+        assert proposed.result_notes["P1"]["text"] == note and proposed.matches(first)
+        unsigned = decision("draft-only", "pre", 2)
+        assert unsigned["unsigned_doc_notes"] == proposed.result_notes
+        assert not unsigned["ready"] and "P1" not in unsigned["outcomes"]
         call("resume", "practice", "--pause", *guard, answers=["approve", *pre])
+        signed = records.load_json(work / "files" / records.prefix(first) / "preflight.json")
+        assert signed["evidence"]["P1"] == note
         assert decision("ready", "pre")["ready"] and not (work / "runs").exists()
         check_pasted_link(g, read("before-run"), decision, call)
         call("finish", "practice", "--pause", *guard, answers=post)
@@ -138,13 +153,15 @@ def exercise(out):
         for pid, actor in (("P1", "signer1"), ("P2", "signer2")):
             name = first["registry"][actor]["name"]
             signed, results = complete.proofs[pid]
-            assert signed[name] == manifest[records.prefix(first) + actor + ".json"]["url"]
+            assert (
+                signed[name]
+                == manifest[records.prefix(first) + records.filename(actor, pid)]["url"]
+            )
             assert (
                 results[f"Result · {name} · fulfilled"]
                 == manifest[
                     records.prefix(first)
-                    + actor
-                    + ("-before.json" if pid == "P1" else "-post.json")
+                    + records.filename(actor, pid, "before" if pid == "P1" else "post")
                 ]["url"]
             )
             phase, artifact = ("Pre-run", "preflight") if pid == "P1" else ("Post-run", "results")
@@ -160,7 +177,8 @@ def exercise(out):
             tabId=complete.tab, startIndex=block["startIndex"] - 1, endIndex=block["endIndex"] - 1
         )
         # Remove only the hyperlink on the other result, retaining its visible caption.
-        first_result = complete.native_grid["tableRows"][1]["tableCells"][2]["content"][1]
+        assert complete.result_notes == proposed.result_notes
+        first_result = complete.native_grid["tableRows"][1]["tableCells"][2]["content"][-2]
         unlink = dict(
             tabId=complete.tab,
             startIndex=first_result["startIndex"],
@@ -180,6 +198,7 @@ def exercise(out):
         call("repair", "verify", "--phase", "post", "--update")
         restored = read("repaired")
         assert restored.proofs == complete.proofs and restored.inputs() == complete.inputs()
+        assert restored.result_notes == proposed.result_notes
         assert records.load_json(work / "manifest.json") == manifest
         # Clear a native row as an author would, leaving the empty row in place.
         cells = restored.native_grid["tableRows"][2]["tableCells"]

@@ -136,7 +136,7 @@ def test_all_stages_reviewed_once_before_side_effects(app):
     }
     assert steps.count("launch") == steps.count("report") == 1
     assert steps.count("respond") == 14 and steps.count("fulfill") == 7
-    assert len(app.google.files) == 26
+    assert len(app.google.files) == 63
     assert len([e for e in app.state["events"] if e["event"] == "launch intent"]) == 1
 
 
@@ -165,4 +165,4 @@ def test_blocked_signature_cannot_create_file(pending, monkeypatch):
     monkeypatch.setattr(records, "body", change)
     with pytest.raises(reviews.ReviewFailed):
         app.respond("jane", request)
-    assert not (app.work / "files" / records.prefix(app.snapshot) / "jane.json").exists()
+    assert not (app.work / "files" / records.prefix(app.snapshot) / "jane-P3.json").exists()

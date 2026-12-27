@@ -1,8 +1,10 @@
 """Real AsExec writer/reader, independent of Google and model credentials."""
 
+import base64
 import shutil
 import subprocess
 import sys
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -40,13 +42,24 @@ def test_i1_real_round_trip_fresh_process(ready):
     root = app.work / "files"
     directory = root / records.prefix(s)
     signers = set()
-    for actor in ROLES:
-        pre, post = [directory / (actor + suffix) for suffix in (".json", "-post.json")]
-        signers.add(manifest.load(str(pre))["pubkey"])
-        report = verifier.verify_paths([str(pre)], records.PRE, str(root))
-        assert report["ok"] and report["commitments"][0]["state"] != "fulfilled"
-        assert not verifier.verify_paths([str(pre)], [*records.PRE, "complete"], str(root))["ok"]
-        assert manifest.read_body(manifest.load(str(post)))[1]["fulfills"] == records.ref(pre)
+    verified = app.check("post")["signed_at"]
+    for pid, actors in records.assigned(s).items():
+        for actor in actors:
+            pre, post = [
+                directory / (actor + "-" + pid + suffix) for suffix in (".json", "-post.json")
+            ]
+            signers.add(manifest.load(str(pre))["pubkey"])
+            report = verifier.verify_paths([str(pre)], records.PRE, str(root))
+            assert report["ok"] and report["commitments"][0]["state"] != "fulfilled"
+            assert not verifier.verify_paths([str(pre)], [*records.PRE, "complete"], str(root))[
+                "ok"
+            ]
+            assert manifest.read_body(manifest.load(str(post)))[1]["fulfills"] == records.ref(pre)
+            for phase, path in (("pre", pre), ("post", post)):
+                notes = manifest.read_body(manifest.load(str(path)))[1]["notes"]
+                stamp = verified[actor][pid][phase]
+                assert notes == {"clock": "local", "signed_at": stamp}
+                assert stamp.endswith("Z") and datetime.fromisoformat(stamp).tzinfo == UTC
     assert len(signers) == 7
     result = subprocess.run(
         [
@@ -85,6 +98,7 @@ def test_i2_signed_decline(pending):
     result = pending.check()
     assert result["asexec_checks"]["alex"]["ok"]
     assert result["statuses"]["alex"] == "rejected" and not result["ready"]
+    assert result["signed_at"]["alex"]["P5"]["pre"].endswith("Z")
     parts, _ = view(pending, 6, result, pending.read())
     assert "Ready" not in parts[docs.UPDATE] and "Alex Sample · rejected" in parts[docs.RECORDS]
 
@@ -131,7 +145,10 @@ def test_i2_u8_altered_or_missing_evidence(ready):
     path = app.work / "files" / rel
     path.write_bytes(payload + b" ")
     native = records.verify(app.work / "files", s, "pre")
-    assert not native["ready"] and "content=FAIL" in native["asexec_checks"]["john"]["code"]
+    assert (
+        not native["ready"]
+        and "content=FAIL" in native["asexec_checks"]["john"]["records"]["P3"]["code"]
+    )
     path.unlink()
     assert not app.check()["ready"]
 
@@ -142,10 +159,10 @@ def test_i2_wrong_actor_and_misassociation(ready):
     root = app.work / "files"
     s = app.snapshot
     directory = root / records.prefix(s)
-    shutil.copy(directory / "alex-post.json", directory / "john-post.json")
+    shutil.copy(directory / "alex-P5-post.json", directory / "john-P3-post.json")
     r = records.verify(root, s, "post")
     assert not r["records_accounted_for"] and r["statuses"]["john"] == "unknown"
-    shutil.copy(directory / "alex.json", directory / "john.json")
+    shutil.copy(directory / "alex-P5.json", directory / "john-P3.json")
     r = records.verify(root, s, "pre")
     assert not r["ready"] and r["asexec_checks"]["john"]["ok"]
 
@@ -156,10 +173,10 @@ def test_u9_complete_separate_from_fulfilled(ready, outcome):
     assert result["records_accounted_for"] and not result["promises_fulfilled"]
     assert result["outcomes"]["P7"] == outcome
     if outcome == "blocked":
-        f = ready.work / "files" / records.prefix(ready.snapshot) / "jane-post.json"
+        f = ready.work / "files" / records.prefix(ready.snapshot) / "jane-P7-post.json"
         assert manifest.read_body(manifest.load(str(f)))[1]["status"] == "blocked"
     assert result["outcomes"]["P2"] == "reviewed not applicable"
-    assert "complete=PASS" in result["asexec_checks"]["jane"]["code"]
+    assert "complete=PASS" in result["asexec_checks"]["jane"]["records"]["P7"]["code"]
 
 
 def test_u9_missing_result(ready):
@@ -211,8 +228,8 @@ def test_i2_other_execution(ready, tmp_path):
     assert s["setup"] == old["setup"] and s["run"] != old["run"]
     assert not other.check_records(s["experiment"], s["setup"], "post", old["run"])["ready"]
     # Supply a valid, same-key fulfillment of the old prereg in the new slot.
-    path = records.prefix(s) + "john-post.json"
-    oldfile = app.work / "files" / records.prefix(old) / "john-post.json"
+    path = records.prefix(s) + "john-P3-post.json"
+    oldfile = app.work / "files" / records.prefix(old) / "john-P3-post.json"
     shutil.copy(oldfile, work / "files" / path)
     other.publish()
     assert not other.check("post")["records_accounted_for"]
@@ -372,26 +389,49 @@ def test_recover_review_only_request_from_journal(app):
 def test_retry_does_not_acknowledge_another_signers_record(pending):
     req = pending.request(CLONE)["pat"]
     pending.respond("pat", req)
-    path = pending.work / "files" / records.prefix(pending.snapshot) / "pat.json"
+    path = pending.work / "files" / records.prefix(pending.snapshot) / "pat-P1.json"
     data = manifest.read_body(manifest.load(str(path)))[1]
     wrong = keys.load_signing_key(str(pending.work / "keys" / "jane.key"))
     records.save(path, manifest.sign(data, *wrong))
-    with pytest.raises(ValueError, match=r"original signed commitment .*pat\.json"):
+    with pytest.raises(ValueError, match=r"original signed commitment .*pat-P1\.json"):
         pending.respond("pat", req)
 
 
 def test_lost_unpublished_refusal_cannot_be_changed_on_retry(pending):
     request = pending.request(CLONE)["alex"]
-    pending.respond("alex", request, approve=False)
-    path = pending.work / "files" / records.prefix(pending.snapshot) / "alex.json"
+    pending.respond("alex", request, approve=False, promise="P5")
+    path = pending.work / "files" / records.prefix(pending.snapshot) / "alex-P5.json"
     original = path.read_bytes()
     path.unlink()
     resumed = Workflow(pending.work, pending.google, pending.agent)
     with pytest.raises(ValueError, match="Conflicting record"):
-        resumed.respond("alex", request)
+        resumed.respond("alex", request, promise="P5")
     assert not path.exists()
-    resumed.respond("alex", request, approve=False)
+    resumed.respond("alex", request, approve=False, promise="P5")
     assert path.read_bytes() == original
     resumed.publish()
     result = resumed.check()
     assert result["statuses"]["alex"] == "rejected" and not result["ready"]
+
+
+@pytest.mark.parametrize("change", ["edit", "missing", "invalid"])
+def test_signed_time_is_bound_and_required(ready, change):
+    root = ready.work / "files"
+    s = ready.snapshot
+    path = root / records.prefix(s) / "alex-P5.json"
+    envelope = manifest.load(str(path))
+    signed = manifest.read_body(envelope)[1]
+    if change == "edit":
+        signed["notes"]["signed_at"] = "2001-01-01T00:00:00.000000Z"
+        envelope["dsse"]["payload"] = base64.b64encode(records.serialize_canonical(signed)).decode()
+    else:
+        if change == "missing":
+            del signed["notes"]
+        else:
+            signed["notes"]["signed_at"] = "2026-02-30T12:00:00.000000Z"
+        key = keys.load_signing_key(str(ready.work / "keys" / "alex.key"))
+        envelope = manifest.sign(signed, *key)
+    records.save(path, envelope)
+    check = records.verify(root, s, "pre")
+    assert not check["ready"] and "P5" not in check["signed_at"]["alex"]
+    assert check["asexec_checks"]["alex"]["ok"] == (change != "edit")

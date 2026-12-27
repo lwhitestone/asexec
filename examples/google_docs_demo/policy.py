@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict
 
 from asexec.canonical import serialize_canonical
 
-from . import history
+from . import fixture, history
 
 HERE = Path(__file__).parent
 LIVE = "epoch-live-v1"
@@ -338,6 +338,7 @@ def task(plan, previous=None, proposed=None, *, people=None):
             del job["topics"], job["roles"]
             if people:
                 job["fictional_signers"] = people
+                job["demo_runtime"] = fixture.configuration()
             else:
                 job["source_names_only"] = True
     else:
@@ -391,7 +392,7 @@ def ask(prompt, job, schema_type):
         return schema_type.model_validate_json(raw)
 
 
-def review_candidates(plan, response, people=None):
+def review_candidates(plan, response, people=None, *, authored=False):
     """Validate provenance and display text without conferring authority."""
     parsed = Proposal.model_validate(response)
     require(
@@ -412,7 +413,9 @@ def review_candidates(plan, response, people=None):
             "Duplicate or invalid proposal ID",
         )
         ids.add(row.id)
-        require(row.clauses and set(row.clauses) <= sources, "Review unknown source reference")
+        if not row.clauses or not set(row.clauses) <= sources:
+            require(authored, f"Review unknown source reference for {row.id}")
+            issues.append(f"Check the source for {row.id}.")
         covered.update(row.clauses)
         for field in [row.commitment, row.evidence, row.applies, *row.actors]:
             require(
@@ -567,7 +570,11 @@ def practice_issues(plan, rows, proposal, people, previous):
     expected = {r["id"]: r for r in proposal["promises"]}
     actual = {r["id"]: r for r in rows}
     if rows != proposal["promises"]:
-        issues.extend(review_candidates(plan, {**proposal, "issues": [], "promises": rows}, people))
+        issues.extend(
+            review_candidates(
+                plan, {**proposal, "issues": [], "promises": rows}, people, authored=True
+            )
+        )
     missing = set(expected) - set(actual)
     unchanged = previous and previous["plan"] == plan
     if unchanged:
@@ -582,6 +589,11 @@ def practice_issues(plan, rows, proposal, people, previous):
     if missing:
         issues.append("Review missing duties " + ", ".join(sorted(missing)))
     for pid, row in actual.items():
+        if pid in expected and set(row["clauses"]) != set(expected[pid]["clauses"]):
+            label = " ".join([pid, *expected[pid]["clauses"]])
+            issues.append(
+                f"Check the source for {pid}. If correct, put {label} above the action and sync."
+            )
         if (row["applies"] == "Approval") != (row["evidence"] == "By approval"):
             issues.append(f"{pid} must separate approval from checks and supporting evidence")
         if row["applies"] not in PHASES:

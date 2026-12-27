@@ -44,7 +44,12 @@ A placeholder or a suggested name is not an assigned signer.
 
 When fictional_signers is supplied this is a standalone practice plan. Ignore
 example mappings. Use exact names from that roster. Apply the same owner
-default and explicit signer rule above. A sole designated signer signs both
+and signer rules. Compare explicit claims about the actual local test to
+demo_runtime. The fixture sums the listed inputs once. Flag any mismatch in
+input count, values, tools, permissions or computation in issues. Keep the
+author's wording. Do not apply these limits to the fictional scenario, infer
+missing requirements from the fixture or add promises about the runtime.
+A sole designated signer signs both
 the promise and the result for that duty. Do not add a second signer or a
 duplicate duty. Flag a genuinely ambiguous or missing owner. Do not flag
 merely absent real authority, future evidence or lack of an experiment target.
@@ -63,6 +68,8 @@ Use contact live for exposure to external systems or a need for real consent.
 For change review compare proposed entries with the plan. Keep proposed wording,
 IDs, signers, evidence and sources exactly if adequate. Retain added duties
 consistent with the plan. Mark each adequate proposed entry in covered_edits.
+Use current source labels. Correct a citation when its paragraph has moved.
+Never reuse an old line number that now points to different text.
 Do not omit obligations missing from proposed entries. Flag contradictions,
 lost obligations and weakened controls in issues. Distinguish context from
 duties. Combine actions that produce a single piece of evidence at one time.

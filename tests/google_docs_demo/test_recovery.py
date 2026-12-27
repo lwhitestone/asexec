@@ -116,7 +116,9 @@ def test_u12_partial_batch_retries_only_unconfirmed_files(pending, monkeypatch, 
         if len(batches) == 1:
             # Reproduce a live delivery that omitted a signer and the evidence.
             saved = {
-                k: v for k, v in files.items() if not k.endswith(("--pat.json", "--preflight.json"))
+                k: v
+                for k, v in files.items()
+                if not k.endswith(("--pat-P1.json", "--preflight.json"))
             }
             upload(folder, saved)
             if timeout:
@@ -127,7 +129,7 @@ def test_u12_partial_batch_retries_only_unconfirmed_files(pending, monkeypatch, 
     monkeypatch.setattr(pending.google, "upload", deliver)
     collect(pending)
     assert len(batches) == 2
-    assert {name.split("--")[-1] for name in batches[1]} == {"pat.json", "preflight.json"}
+    assert {name.split("--")[-1] for name in batches[1]} == {"pat-P1.json", "preflight.json"}
     assert batches[1] < batches[0]
     assert pending.check()["ready"]
     pending.publish()
@@ -224,7 +226,7 @@ def test_u12_partial_delivery(pending, monkeypatch, fault):
     replay(resumed, until=6)
     before = dict(resumed.google.files)
     collect(resumed)
-    assert before == resumed.google.files and len(before) == 18
+    assert before == resumed.google.files and len(before) == 42
     assert resumed.check()["ready"]
 
 

@@ -176,7 +176,7 @@ def test_change_recheck_and_new_check_signed_by_both(ready):
     close = app.check("post")
     assert close["promises_fulfilled"] and close["outcomes"]["P14"] == "fulfilled"
     for actor in ["jane", "alex"]:
-        path = app.work / "files" / records.prefix(changed) / f"{actor}-post.json"
+        path = app.work / "files" / records.prefix(changed) / f"{actor}-P14-post.json"
         assert manifest.read_body(manifest.load(str(path)))[1]["declaration"]["P14"] == "fulfilled"
 
 
@@ -205,7 +205,7 @@ def test_edit_between_review_and_signature(pending):
     page.edit(app.google, docs.PLAN, s["plan"] + "\nRequire an extra audit")
     with pytest.raises(ValueError, match="Material Doc change"):
         app.respond("jane", req, reviewed=packet["review"])
-    assert not (app.work / "files" / records.prefix(s) / "jane.json").exists()
+    assert not (app.work / "files" / records.prefix(s) / "jane-P3.json").exists()
     app.read().edit(app.google, docs.PLAN, s["plan"])
     path = app.work / "files" / records.prefix(s) / "preflight.json"
     data = json.loads(path.read_bytes())
@@ -213,7 +213,7 @@ def test_edit_between_review_and_signature(pending):
     records.save(path, data)
     with pytest.raises(ValueError, match="changed signing inputs"):
         app.respond("jane", req, reviewed=packet["review"])
-    assert not (path.parent / "jane.json").exists()
+    assert not (path.parent / "jane-P3.json").exists()
 
 
 def test_signer_cannot_confirm_superseded_observations(ready):
@@ -240,7 +240,7 @@ def test_each_actor_sees_own_request_and_can_cancel_or_decline(app, monkeypatch,
     monkeypatch.setattr("builtins.input", lambda _: "")
     cli.sign(app, "pat", "pre")
     assert "Cancelled" in capsys.readouterr().out
-    assert not (app.work / "files" / records.prefix(app.snapshot) / "pat.json").exists()
+    assert not (app.work / "files" / records.prefix(app.snapshot) / "pat-P1.json").exists()
     monkeypatch.setattr("builtins.input", lambda _: "decline")
     cli.sign(app, "taylor", "pre")
     assert "conditional on P2" in capsys.readouterr().out
@@ -316,7 +316,7 @@ def test_observation_can_quote_a_generated_link(ready):
     assert actual.part(docs.OBS) == note
     start, end = actual.regions()[docs.OBS]
     assert all(b <= start or a >= end for a, b, _ in actual.links)
-    assert len(actual.links) == 18
+    assert len(actual.links) == 44
 
 
 def test_refuse_to_fulfill_a_coworkers_record(ready):
@@ -324,10 +324,10 @@ def test_refuse_to_fulfill_a_coworkers_record(ready):
     app.launch()
     app.report("john")
     folder = app.work / "files" / records.prefix(app.snapshot)
-    (folder / "john.json").write_bytes((folder / "jane.json").read_bytes())
+    (folder / "john-P3.json").write_bytes((folder / "jane-P3.json").read_bytes())
     with pytest.raises(ValueError, match="original signed commitment"):
         app.fulfill("john")
-    assert not (folder / "john-post.json").exists()
+    assert not (folder / "john-P3-post.json").exists()
 
 
 def test_runtime_ignores_readme_but_binds_agent_and_template(tmp_path, monkeypatch):

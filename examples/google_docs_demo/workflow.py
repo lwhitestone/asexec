@@ -9,7 +9,7 @@ from pathlib import Path
 
 import asexec
 
-from . import docs, fixture, history, policy, records, reviews, storage
+from . import docs, fixture, history, policy, records, reviews, storage, table
 from .google import DOC
 from .policy import BASE, HERE, digest, require
 from .records import inside, load_json, prefix, save
@@ -22,8 +22,7 @@ def runtime():
         if p.suffix == ".py" or p.name in ("agent.md", "extract.md", "plan.txt")
     }
     return dict(
-        fixture="integer sum v1",
-        input=list(fixture.INPUT),
+        **fixture.configuration(),
         python=platform.python_version(),
         asexec=asexec.__version__,
         native_code=digest(
@@ -32,7 +31,6 @@ def runtime():
         implementation=digest(code),
         agent="Codex CLI via codex exec",
         tools="Google Drive and Docs via Codex app",
-        fixture_permissions="local file I/O only by construction, no OS sandbox",
         orchestration="Google services, Codex, local AsExec, demo keys and run files",
     )
 
@@ -377,6 +375,10 @@ class Workflow:
         if not draft:
             try:
                 rows = docs.parse_register(text, custom=literal_names)
+                if people and page.grid and previous and plan != previous["plan"]:
+                    rows = table.moved_sources(page.native_grid, previous, plan, rows)
+                    text = docs.register(rows, custom=True)
+                    comparison = docs.compare_inputs(baseline, plan, text, author_links)
                 if not flexible:
                     policy.validate(plan, rows)
             except ValueError as exc:
@@ -408,6 +410,7 @@ class Workflow:
             and page.matches(prior)
             and not prior["issues"]
             and runtime() != prior["demo_runtime"]
+            and fixture.configuration().items() <= prior["demo_runtime"].items()
         ):
             # A runtime-only change needs new signatures, not new author wording.
             response = reviews.checked(
@@ -839,6 +842,8 @@ class Workflow:
                 try:
                     page = self.read()
                     out.update(page.compare(s))
+                    if page.result_notes:
+                        out["unsigned_doc_notes"] = page.result_notes
                 except Exception as exc:
                     if phase != "post":
                         raise

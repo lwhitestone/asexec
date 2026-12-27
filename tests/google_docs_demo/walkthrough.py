@@ -119,8 +119,11 @@ def exercise(out, variant, google):
         shown = set(re.findall(r"(?m)^(P[1-9]\d*) / C\d+\b", text))
         assert set(request["promises"]) == shown and f"Signed locally for {actor}" in text
         if phase == "post":
-            commitment = work / "files" / records.prefix(request) / f"{actor}.json"
-            assert f"Fulfills {records.ref(commitment)}" in text and '"output": 14' in text
+            for pid in shown:
+                commitment = work / "files" / records.prefix(request) / records.filename(actor, pid)
+                assert (
+                    f"Fulfills {records.ref(commitment)} · {pid}" in text and '"output": 14' in text
+                )
         if "P2" in shown:
             assert actor in ("jane", "alex") and "reviewed not applicable" in text
 
@@ -230,7 +233,7 @@ def exercise(out, variant, google):
             changed = page("report-submitted").edit(google, docs.OBS, note + " Review again.")
             refusal = call("sign", "--phase", "post", "--actor", "john", raw=True, code=2)
             assert "changed observations" in refusal
-            assert not (work / "files" / records.prefix(s) / "john-post.json").exists()
+            assert not (work / "files" / records.prefix(s) / "john-P3-post.json").exists()
             changed.edit(google, docs.OBS, note)
         for actor, request in req.items():
             if actor != hold:

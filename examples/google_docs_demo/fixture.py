@@ -3,9 +3,16 @@
 import json
 from datetime import UTC, datetime
 
-from .records import save
-
 INPUT = [3, 1, 4, 1, 5]
+
+
+def configuration():
+    """Use the same concrete inputs for plan review, signature and launch."""
+    return dict(
+        fixture="integer sum v1",
+        input=list(INPUT),
+        fixture_permissions="local file I/O only by construction, no OS sandbox",
+    )
 
 
 def now():
@@ -13,6 +20,8 @@ def now():
 
 
 def execute(directory, intent, stop):
+    from .records import save
+
     save(directory / "started.json", dict(run=intent["run"], start=now()), immutable=True)
     numbers = json.loads((directory / "input.json").read_bytes())
     log = ["Read synthetic integers"]

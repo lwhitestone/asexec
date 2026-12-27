@@ -97,7 +97,7 @@ def check_actor_requests(app):
     with pytest.raises(ValueError, match="stale request") as wrong_actor:
         app.respond("pat", req["taylor"])
     folder = work / "files" / records.prefix(s)
-    assert not (folder / "pat.json").exists()
+    assert not (folder / "pat-P1.json").exists()
     records.save(
         work / "integration-wrong-actor.json",
         dict(
@@ -111,7 +111,7 @@ def check_actor_requests(app):
     modified = app.read().edit(g, docs.PLAN, s["plan"] + "\nNew audit before launch.")
     with pytest.raises(ValueError, match="Material Doc change"):
         app.respond("jane", req["jane"], reviewed=reviewed["review"])
-    assert not (work / "files" / records.prefix(s) / "jane.json").exists()
+    assert not (work / "files" / records.prefix(s) / "jane-P3.json").exists()
     records.save(work / "integration-stale-request.json", modified.raw)
     modified.edit(g, docs.PLAN, s["plan"])
     for actor in ("pat", "taylor"):
@@ -131,7 +131,7 @@ def check_private_upload(app, monkeypatch):
             else {
                 name: data
                 for name, data in batch.items()
-                if not name.endswith(("--pat.json", "--preflight.json"))
+                if not name.endswith(("--pat-P1.json", "--preflight.json"))
             }
         )
         upload(folder_id, sent)
@@ -149,12 +149,12 @@ def check_private_upload(app, monkeypatch):
     assert first["saved"] | retry["saved"] == {
         storage.remote_name(k): v["id"] for k, v in files.items()
     }
-    assert files == app.publish() and len(files) == 4
+    assert files == app.publish() and len(files) == 5
     records.save(work / "integration-retry.json", batches)
     result = app.check()
     records.save(work / "check.json", result)
     assert not result["ready"] and result["statuses"]["taylor"] == "rejected"
-    assert result["statuses"]["pat"] == "approved" and len(result["restored"]) == 4
+    assert result["statuses"]["pat"] == "approved" and len(result["restored"]) == 5
     assert all(r["ok"] for r in result["asexec_checks"].values())
     assert len(g.private(d["folder"])["permissions"]) == 1
     return files
@@ -165,7 +165,7 @@ def check_scope_change(app, files, note):
     page = app.read()
     parts = {key: page.part(key) for key in page.regions()}
     parts[docs.EVIDENCE] = "Signed refusal 🧪  •  Taylor record"
-    url = files[records.prefix(s) + "taylor.json"]["url"]
+    url = files[records.prefix(s) + "taylor-P1.json"]["url"]
     linked = page.render(g, parts, {"Taylor record": url})
     assert linked.text.endswith(note) and linked.links[-1][2] == url
     edited = linked.edit(g, docs.PLAN, policy.clone_edit(linked.part(docs.PLAN)))
@@ -241,3 +241,69 @@ def test_explicit_signer_for_another_persons_check():
         app.fulfill("signer2", phase="before")
         app.publish()
         assert app.check()["ready"]
+
+
+def test_retire_a_middle_paragraph_and_preserve_the_surviving_row():
+    work = Path(os.environ["ASEXEC_LIVE_DIR"]).resolve() / "retire"
+    lines = [
+        "Mia approves this plan.",
+        "Before opening Ravi checks the lights.",
+        "After closing Mia files the tally.",
+    ]
+    with Google() as g:
+        app = Workflow(work, g)
+        practice.start(
+            app, Namespace(people="Mia,Ravi", draft="\n".join(lines), destination=None, parent=None)
+        )
+        first = app.sync()
+        assert [r["id"] for r in first["register"]] == ["P1", "P2", "P3"]
+        app.accept("john", policy.digest(first))
+        page = app.read()
+        table_start = next(
+            block["startIndex"]
+            for block in page.raw["tabs"][0]["body"]["content"]
+            if "table" in block
+        )
+        cell = dict(
+            tableStartLocation=dict(tabId=page.tab, index=table_start), rowIndex=2, columnIndex=0
+        )
+        g.batch(page.doc, page.rev, [dict(deleteTableRow=dict(tableCellLocation=cell))])
+        assert app.sync()["issues"]
+        app.read().edit(g, docs.PLAN, "\n".join(lines[::2]))
+        revised = app.sync()
+        assert not revised["issues"] and not app.current["requests"]
+        assert revised["register"] == [
+            first["register"][0],
+            dict(first["register"][2], clauses=["L2"]),
+        ]
+        assert app.read().matches(revised)
+        app.accept("john", policy.digest(revised))
+        requests = app.request(revised["version"])
+        assert set(requests) == {"signer1"}
+        app.respond("signer1", requests["signer1"], promise="P1")
+        app.publish()
+        pending = app.check()
+        assert not pending["ready"] and "P3" in str(pending["reasons"])
+        app.respond("signer1", requests["signer1"], promise="P3")
+        files = app.publish()
+        assert app.check()["ready"]
+        assert {tuple(meta["promises"]) for meta in files.values() if "actor" in meta} == {
+            ("P1",),
+            ("P3",),
+        }
+
+
+def test_fixture_conflict_stays_in_review():
+    work = Path(os.environ["ASEXEC_LIVE_DIR"]).resolve() / "fixture"
+    draft = (
+        "The actual local fixture adds four integers. "
+        "Before launch, Lee checks that its input count matches this plan."
+    )
+    with Google() as g:
+        app = Workflow(work, g)
+        practice.start(app, Namespace(people="Lee", draft=draft, destination=None, parent=None))
+        s = app.sync()
+        assert s["issues"] and not app.check()["ready"]
+        with pytest.raises(ValueError, match="Review required"):
+            app.accept("john", policy.digest(s))
+        assert not app.current["requests"] and not (work / "runs").exists()
