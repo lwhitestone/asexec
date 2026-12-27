@@ -37,7 +37,7 @@ Read every proposal critically. The agent can miss a duty or split one incorrect
 Edit the plan and table together if they disagree. In the first cell keep the
 promise ID above the action. Include any required supporting record on a
 separate line starting with `Evidence needed · `. Put each signer on a separate
-line in the second column. In **Fulfillment**, choose **Not required** for
+line in the second column. In **Fulfillment**, choose **Fulfilled when all required signatures are verified** for
 approval alone, **Before experiment starts** for a prerequisite, or
 **After experiment completes** for a later result.
 

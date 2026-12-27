@@ -330,7 +330,9 @@ def test_approval_only_has_no_result_or_second_signature(app):
     requests = app.request(s["version"])
     app.respond("signer1", requests["signer1"])
     app.publish()
-    assert not app.check()["ready"]
+    partial = app.check()
+    assert not partial["ready"] and partial["outcomes"]["P1"] == "not verified"
+    assert partial["statuses"]["signer2"] == "pending"
     app.respond("signer2", requests["signer2"])
     app.publish()
     assert app.check()["ready"] and app.check()["outcomes"] == {"P1": "fulfilled"}

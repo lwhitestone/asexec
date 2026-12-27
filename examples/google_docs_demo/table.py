@@ -7,15 +7,21 @@ from .policy import PHASES, require
 LEGACY_TIMED = ["Promise", "Who signs", "Commitment", "Fulfillment"]
 TIMED = ["Promise", "Who signs", "Fulfillment"]
 GUIDE = (
+    "Sign each promise first. For checks and later work, sign the result when due. "
+    "Evidence links appear below the signed result."
+)
+LEGACY_GUIDE = (
     "Sign each promise first. “Not required” means the approval alone is enough. "
     "Signed results and evidence links appear below the timing in Fulfillment."
 )
 TIMING = {
-    "Approval": "Not required",
+    "Approval": "Fulfilled when all required signatures are verified.",
     "Before launch": "Before experiment starts",
     "After run": "After experiment completes",
 }
 BY_LABEL = {label: key for key, label in TIMING.items()}
+# Older documents used this label for approval by signature.
+BY_LABEL["Not required"] = "Approval"
 NEEDED = "\nEvidence needed · "
 OLD_GUIDE = (
     "Sign each promise before launch. An approval needs no second signature. "
@@ -30,6 +36,9 @@ LEGEND = (
     "Each person signs the promise first, then signs the result when due. "
     "Fulfillment requires a successful result and any evidence the promise calls for."
 )
+
+
+GUIDES = (GUIDE, LEGACY_GUIDE, OLD_GUIDE, DIRECT, LEGEND)
 
 
 def status(names, count, evidence):
