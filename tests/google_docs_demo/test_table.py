@@ -292,10 +292,10 @@ def test_move_only_hidden_sources_for_unique_unchanged_lines():
     assert table.moved_sources(explicit, earlier, "Plan\nInspect", data) == data
 
 
-def test_preface_edit_moves_citation_but_replacing_its_target_is_a_separate_edit():
+@pytest.mark.parametrize("updated", ["Plan clarified\nRef", "Plan\nRead Ref before signing."])
+def test_preface_edit_moves_citation_but_replacing_its_target_is_a_separate_edit(updated):
     link = dict(field=docs.PLAN, offset=5, label="Ref", target="https://example.org/1")
     old = dict(plan="Plan\nRef", text="", author_links=[link])
-    updated = "Plan clarified\nRef"
     shifted = dict(link, offset=updated.index("Ref"))
     result = docs.compare_inputs(old, updated, "", [shifted])
     assert not result["document_matches"] and not result["link_fields"]

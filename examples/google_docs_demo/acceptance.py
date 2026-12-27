@@ -188,7 +188,9 @@ def view(app, step, decision, page):
                 label = f"{pid} · {name}"
                 entry = link(label + " decision", base + records.filename(actor, pid))
                 for phase, suffix in (("before", " pre-run result"), ("post", " report")):
-                    if pid in decision["verified_results"][phase].get(actor, {}):
+                    if pid not in decision.get("changed_fulfillments", []) and pid in decision[
+                        "verified_results"
+                    ][phase].get(actor, {}):
                         entry += "   /   " + link(
                             label + suffix, base + records.filename(actor, pid, phase)
                         )
@@ -307,26 +309,32 @@ def stage(app, n):
 def row_links(s, decision, links):
     """Only a verified record can supply a link. A displayed link never grants approval."""
     rows = {}
-    if not decision:
-        return rows
+    decision = decision or {}
     assigned = records.assigned(s)
     for row in s["register"]:
         pid = row["id"]
         signed, results = {}, {}
         for actor in assigned[pid]:
-            if decision.get("promise_statuses", {}).get(pid, {}).get(actor) != "approved":
+            status = decision.get("promise_statuses", {}).get(pid, {}).get(actor)
+            review = not s.get("practice") and pid == "P2" and actor != "external"
+            if status != "approved":
+                if review:
+                    label = "Declined" if status == "rejected" else "Pending"
+                    results[f"Review · {NAMES[actor]} · {label}"] = None
                 continue
             name = s["registry"][actor]["name"]
             url = links[f"{pid} · {name} decision"]
-            if actor in row["actors"] or name in row["actors"]:
-                signed[name] = url
-            elif pid == "P2" and decision["exemption_verified"]:
+            if review:
                 results["Review · " + name] = url
+            else:
+                signed[name] = url
             for phase, suffix in (("before", " pre-run result"), ("post", " report")):
                 signed_outcomes = decision["verified_results"][phase].get(actor, {})
+                if pid not in signed_outcomes:
+                    continue
                 if pid in decision.get("changed_fulfillments", []):
                     results[f"Result · {name} · stale"] = None
-                elif pid in signed_outcomes:
+                else:
                     results[f"Result · {name} · {signed_outcomes[pid]}"] = links[
                         f"{pid} · {name}" + suffix
                     ]
@@ -458,7 +466,7 @@ def display(app, n, decision=None, *, checkpoint=True):
         reviews.checked(
             app.work, "signature links", lambda: row_links(app.snapshot, decision, links)
         )
-        if decision
+        if n > 1
         else {}
     )
     if page.standalone:

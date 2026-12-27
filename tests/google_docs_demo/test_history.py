@@ -59,6 +59,32 @@ def test_archived_check_and_failed_call_have_distinct_history(ready):
     assert end["run"] == new["run"] and start["inputs"]["actor"] == "alex"
 
 
+def test_recovery_keeps_the_original_signed_time(pending, monkeypatch, capsys):
+    app = pending
+    request = app.request(app.snapshot["version"])["alex"]
+    notify = history.note
+
+    def interrupt(event, **payload):
+        if event == "signed":
+            raise KeyboardInterrupt
+        notify(event, **payload)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(history, "note", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            app.respond("alex", request, promise="P5")
+    saved = next((app.work / "intents").glob("*/alex-P5-signed.json"))
+    original = saved.read_bytes()
+    app.respond("alex", request, promise="P5")
+    capsys.readouterr()
+    history.replay(app.work)
+    summary = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    (event,) = [e for e in summary if e["event"] == "restored signature"]
+    assert event["actor"] == "alex" and event["promise"] == "P5" and event["phase"] == "pre"
+    assert event["signed_at"] == records.read_decision(saved)[1]
+    assert (app.work / "files" / event["path"]).read_bytes() == original
+
+
 def test_journal_rejects_redirect_and_interrupted_tail(tmp_path):
     path = tmp_path / "history.jsonl"
     target = tmp_path / "other"

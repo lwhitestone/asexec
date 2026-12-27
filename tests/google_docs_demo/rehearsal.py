@@ -98,6 +98,9 @@ def check_fulfillment_request(g, page, call, verify, guard):
     refreshed = docs.Page(g.read(page.doc))
     assert refreshed.proofs["P1"][0] == signed.proofs["P1"][0]
     assert refreshed.proofs["P1"][1] == {"Result · Casey · stale": None}
+    assert signed.proofs["P1"][1]["Result · Casey · fulfilled"] not in {
+        target for _, _, target in refreshed.links
+    }
     assert refreshed.result_notes == changed.result_notes
     block = refreshed.native_grid["tableRows"][1]["tableCells"][2]["content"][1]
     span = dict(tabId=page.tab, startIndex=block["startIndex"], endIndex=block["endIndex"])

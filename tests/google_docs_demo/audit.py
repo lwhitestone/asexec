@@ -108,6 +108,8 @@ def audit(work, g):
                         status = records.commitments(s, actor)[pid]
                     name = policy.NAMES[actor]
                     assert name + " · " + status in row, (n, row)
+                    if n == 5 and pid == "P2":
+                        assert page.proofs[pid][1][f"Review · {name} · Pending"] is None
                     if actor != "external" and n in (4, 6, 7):
                         signed, results = page.proofs[pid]
                         actual = results["Review · " + name] if pid == "P2" else signed[name]

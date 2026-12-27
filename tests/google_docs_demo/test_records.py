@@ -11,7 +11,7 @@ import pytest
 
 from asexec import keys, manifest, verifier
 from examples.google_docs_demo import docs, records, storage
-from examples.google_docs_demo.acceptance import collect, replay, view
+from examples.google_docs_demo.acceptance import collect, replay, row_links, view
 from examples.google_docs_demo.policy import CLONE, ROLES, digest
 from examples.google_docs_demo.workflow import Workflow, execution
 
@@ -89,6 +89,17 @@ def test_u3_i2_missing_actor_or_duplicate(pending, actor):
     app.respond(other, app.current["requests"][other])
     app.publish()
     d = app.check()
+    if actor in ("jane", "alex"):
+        _, links = view(app, 6, d, app.read())
+        signed, reviews = row_links(app.snapshot, d, links)["P2"]
+        present, missing = (
+            ("Jane Doe", "Alex Sample") if actor == "alex" else ("Alex Sample", "Jane Doe")
+        )
+        assert not signed and not d["exemption_verified"]
+        assert reviews == {
+            f"Review · {present}": links[f"P2 · {present} decision"],
+            f"Review · {missing} · Pending": None,
+        }
     assert not d["ready"] and records.NAMES[actor] in str(d["reasons"])
     assert len(d["asexec_checks"]) == 6
 

@@ -105,6 +105,9 @@ def test_generic_round_trip_and_reapproval(custom, monkeypatch):
         assert not any(unavailable["commitment_current"].values())
     _, links = acceptance.view(app, 7, result, app.read())
     proofs = acceptance.row_links(old, result, links)
+    changed = dict(result, changed_fulfillments=["P2"])
+    _, refreshed = acceptance.view(app, 7, changed, app.read())
+    assert links["P2 · Jo report"] not in refreshed.values()
     assert proofs["P1"][1]["Evidence · Pre-run"] == links["Synthetic checks"]
     assert proofs["P2"][1]["Evidence · Post-run"] == links["Inputs, output and local log"]
     assert "Evidence · Pre-run" not in proofs["P2"][1]
@@ -465,6 +468,11 @@ def test_missing_second_pre_run_result_blocks_launch(custom):
     _, results = acceptance.row_links(s, check, links)["P1"]
     assert results["Result · Ari · fulfilled"] == links["P1 · Ari pre-run result"]
     assert not any("Jo" in label for label in results)
+    check["changed_fulfillments"] = ["P1"]
+    _, stale_links = acceptance.view(custom, 6, check, custom.read())
+    assert links["P1 · Ari pre-run result"] not in stale_links.values()
+    _, results = acceptance.row_links(s, check, stale_links)["P1"]
+    assert results == {"Result · Ari · stale": None}
     with pytest.raises(PermissionError):
         custom.launch()
     assert not (custom.work / "runs").exists()
@@ -665,6 +673,10 @@ def test_check_request_sign_and_change_evidence_separately(custom, monkeypatch):
         "Done.",
         "Fulfilled",
         "Fulfilled\nhttps://example.org/file",
+        "Fulfilled\nwww.example.org/log",
+        "Fulfilled\nftp://example.org/log",
+        "Fulfilled\nPending!",
+        "Fulfilled\n[TBD]",
         "Fulfilled\n…\u200b",
     ):
         cells["P1"] = dict(text=text, links=[])

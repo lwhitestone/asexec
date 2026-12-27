@@ -100,7 +100,7 @@ def answer(prompt):
     return value
 
 
-def replay(work, number=None):
+def events(work):
     """Only read the journal. Never call a provider, load keys or repeat a side effect."""
     path = work / "history.jsonl"
     if (
@@ -112,59 +112,63 @@ def replay(work, number=None):
     ):
         raise ValueError("Missing or unsafe private history")
     with path.open("rb") as stream:
-        for index, line in enumerate(stream, 1):
+        for line in stream:
             if not line.endswith(b"\n"):
-                raise ValueError(f"Incomplete history entry {index}")
-            item = json.loads(line)
-            if number == index:
-                return dict(number=index, **item)
-            if number is None:
-                result = item.get("result")
-                fields = {
-                    k: item[k]
-                    for k in (
-                        "at",
-                        "event",
-                        "operation",
-                        "call",
-                        "parent",
-                        "version",
-                        "run",
-                        "error",
-                        "step",
-                    )
-                    if item.get(k)
-                }
-                if isinstance(result, dict):
-                    fields.update(
-                        {
-                            k: result[k]
-                            for k in (
-                                "ready",
-                                "reasons",
-                                "records_accounted_for",
-                                "promises_fulfilled",
-                            )
-                            if k in result
-                        }
-                    )
-                if item.get("operation") == "command" and "inputs" in item:
-                    fields["command"] = item["inputs"]["options"]["operation"]
-                if "detail" in item:
-                    for key in ("event", "phase", "promise"):
-                        if key in item["detail"]:
-                            fields["action" if key == "event" else key] = item["detail"][key]
-                if item["event"] == "signed":
-                    fields.update(
-                        {
-                            k: item[k]
-                            for k in ("actor", "path", "phase", "promise", "signed_at")
-                            if k in item
-                        }
-                    )
-                for k in ("actor", "phase", "approve"):
-                    if k in item.get("inputs", {}):
-                        fields[k] = item["inputs"][k]
-                print(json.dumps(dict(number=index, **fields), ensure_ascii=False))
+                raise ValueError("Incomplete history entry. Preserve the file for recovery.")
+            yield json.loads(line)
+
+
+def replay(work, number=None):
+    for index, item in enumerate(events(work), 1):
+        if number == index:
+            return dict(number=index, **item)
+        if number is None:
+            result = item.get("result")
+            fields = {
+                k: item[k]
+                for k in (
+                    "at",
+                    "event",
+                    "operation",
+                    "call",
+                    "parent",
+                    "version",
+                    "run",
+                    "error",
+                    "step",
+                )
+                if item.get(k)
+            }
+            if isinstance(result, dict):
+                fields.update(
+                    {
+                        k: result[k]
+                        for k in (
+                            "ready",
+                            "reasons",
+                            "records_accounted_for",
+                            "promises_fulfilled",
+                        )
+                        if k in result
+                    }
+                )
+            if item.get("operation") == "command" and "inputs" in item:
+                fields["command"] = item["inputs"]["options"]["operation"]
+            if "detail" in item:
+                for key in ("event", "phase", "promise"):
+                    if key in item["detail"]:
+                        fields["action" if key == "event" else key] = item["detail"][key]
+            if item["event"] in ("signed", "restored signature"):
+                fields.update(
+                    {
+                        k: item[k]
+                        for k in ("actor", "path", "phase", "promise", "signed_at")
+                        if k in item
+                    }
+                )
+            for k in ("actor", "phase", "approve"):
+                if k in item.get("inputs", {}):
+                    fields[k] = item["inputs"][k]
+            print(json.dumps(dict(number=index, **fields), ensure_ascii=False))
     if number is not None:
         raise ValueError("Unknown history entry")

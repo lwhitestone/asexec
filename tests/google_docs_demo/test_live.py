@@ -237,8 +237,13 @@ def test_explicit_signer_for_another_persons_check():
         requests = app.request(s["version"])
         assert set(requests) == {"signer2"}
         app.respond("signer2", requests["signer2"])
-        app.report("john", phase="before", evidence={duty["id"]: "Mia checked the lamp."})
-        app.fulfill("signer2", phase="before")
+        app.publish()
+        app.read().add_results(g, {duty["id"]: "Fulfilled\nMia checked the lamp."})
+        result = practice.fulfillments(app, "before")
+        assert result["can_request"] and result["signers"] == {"Ravi": [duty["id"]]}
+        assert practice.fulfillments(app, "before", result["review"])["requested"]
+        packet = app.review("signer2", "before")
+        app.fulfill("signer2", phase="before", reviewed=packet["review"])
         app.publish()
         assert app.check()["ready"]
 

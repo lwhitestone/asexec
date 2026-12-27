@@ -150,11 +150,12 @@ def read_result(text):
 
 def has_evidence(text):
     # A reference alone does not supply the contents of the referenced file.
-    body = re.sub(r"https?://\S+", "", text, flags=re.I).strip(" .:–—-\n\t").casefold()
-    return any(c.isalnum() for c in body) and body not in {
+    body = re.sub(r"\b(?:[a-z][\w+.-]*://|www\.)\S+", "", text, flags=re.I)
+    words = " ".join(re.findall(r"[^\W_]+", body.casefold()))
+    return bool(words) and words not in {
         "pending",
         "tbd",
-        "n/a",
+        "n a",
         "done",
         "passed",
         "pass",
@@ -340,12 +341,11 @@ def read_decision(path):
 def confirm(root, path, key_id, expected):
     """Check one exact actor, promise and phase before acknowledging a retry."""
     result = verifier.verify_paths([str(path)], PRE, str(root))
-    require(
-        result["ok"]
-        and result["manifests"][0]["keyid"] == key_id
-        and read_decision(path)[0] == expected,
-        f"Review the original signed commitment or result in {path.name}",
-    )
+    message = f"Review the original signed commitment or result in {path.name}"
+    require(result["ok"] and result["manifests"][0]["keyid"] == key_id, message)
+    decision, stamp = read_decision(path)
+    require(decision == expected, message)
+    return stamp
 
 
 def confirm_commitments(root, s):
@@ -398,8 +398,15 @@ def sign(work, s, actor, *, reject=False, report=None, reviewed=None, promise=No
         save(intent, {"body": digest(expected)}, immutable=True)
         sealed = inside(work / "intents", rel.removesuffix(".json") + "-signed.json")
         if sealed.exists():
-            confirm(root, sealed, key_id, expected)
-            history.note("restored signature", actor=actor, promise=pid, phase=phase, path=rel)
+            stamp = confirm(root, sealed, key_id, expected)
+            history.note(
+                "restored signature",
+                actor=actor,
+                promise=pid,
+                phase=phase,
+                path=rel,
+                signed_at=stamp,
+            )
         else:
             stamp = datetime.now(UTC).isoformat(timespec="microseconds").replace("+00:00", "Z")
             record = manifest.sign(

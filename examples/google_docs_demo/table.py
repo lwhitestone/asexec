@@ -51,7 +51,8 @@ LEGEND = (
 
 GUIDES = (GUIDE, FIRST_GUIDE, THREE_COLUMN_GUIDE, LEGACY_GUIDE, OLD_GUIDE, DIRECT, LEGEND)
 RECEIPT = re.compile(
-    r"Evidence · (?:Pre|Post)-run|Review · (?:Jane Doe|Alex Sample)|Result · [^·]+ · "
+    r"Evidence · (?:Pre|Post)-run|Review · (?:Jane Doe|Alex Sample)(?: · (?:Pending|Declined))?"
+    r"|Result · [^·]+ · "
     r"(?:fulfilled|violated|blocked|not verified|reviewed not applicable|stale)"
 )
 
@@ -70,7 +71,7 @@ def result_signatures(row, proofs):
         for key, url in proofs.items()
         if key.startswith("Result · ")
     }
-    reviewers = [k.removeprefix("Review · ") for k in proofs if k.startswith("Review · ")]
+    reviewers = [k.split(" · ")[1] for k in proofs if k.startswith("Review · ")]
     for name in reviewers or row["actors"]:
         if not any(k.startswith(name + " · ") for k in signed):
             signed[name + " · Pending"] = None

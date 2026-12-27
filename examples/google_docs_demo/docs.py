@@ -861,6 +861,11 @@ def compare_inputs(snapshot, plan, text, links):
         for item in previous:
             if item["field"] == PLAN:
                 at = item["offset"]
+                label = item["label"]
+                # A unique citation can move within a sentence as its wording changes.
+                if snapshot["plan"].count(label) == plan.count(label) == 1:
+                    aligned.append(dict(item, offset=plan.index(label)))
+                    continue
                 for (start, end), delta in shifts.items():
                     if start <= at and at + len(item["label"]) <= end:
                         item = dict(item, offset=at + delta)
