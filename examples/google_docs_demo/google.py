@@ -83,10 +83,13 @@ class Google:
     def call(self, method, **args):
         # Retry reads after a short backoff. Uncertain writes require reconciliation.
         if method in {"get_document", "get_file_metadata", "fetch", "list_folder_page", "search"}:
-            for delay in (1, 3):
+            deadline = monotonic() + 90
+            for delay in (1, 3, 10, 30):
                 try:
                     return self._invoke(method, args)
                 except OSError:
+                    if monotonic() + delay > deadline:
+                        raise
                     sleep(delay)
         return self._invoke(method, args)
 

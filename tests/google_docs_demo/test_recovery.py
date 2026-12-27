@@ -178,7 +178,7 @@ def test_u12_transient_read_retried_once(method, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "method,limit", [("get_document", 3), ("batch_update_document", 1), ("create_file", 1)]
+    "method,limit", [("get_document", 5), ("batch_update_document", 1), ("create_file", 1)]
 )
 def test_u12_persistent_read_error_or_uncertain_write(method, limit, monkeypatch):
     delays = []
@@ -194,7 +194,7 @@ def test_u12_persistent_read_error_or_uncertain_write(method, limit, monkeypatch
     with pytest.raises(TimeoutError):
         google.call(method)
     assert len(calls) == limit
-    assert delays == ([1, 3] if method == "get_document" else [])
+    assert delays == ([1, 3, 10, 30] if method == "get_document" else [])
 
 
 @pytest.mark.parametrize("fault", ["sign", "upload"])
@@ -438,3 +438,19 @@ def test_u12_blank_evidence_paragraph_before_extraction(app):
     after = app.read()
     assert after.part(docs.EVIDENCE)
     assert docs.parse_register(after.part(docs.REGISTER)) == app.snapshot["register"]
+
+
+def test_slow_failed_read_does_not_start_another_attempt(monkeypatch):
+    ticks = iter([0, 90])
+    monkeypatch.setattr("examples.google_docs_demo.google.monotonic", lambda: next(ticks))
+    google = Google()
+    calls = []
+
+    def timeout(*args):
+        calls.append(args)
+        raise TimeoutError
+
+    monkeypatch.setattr(google, "_invoke", timeout)
+    with pytest.raises(TimeoutError):
+        google.read("synthetic")
+    assert len(calls) == 1

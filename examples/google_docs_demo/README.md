@@ -191,8 +191,9 @@ compares the final live Doc. Inspect `final.pdf` as well.
 
 **Safe reset** — set `work="$(mktemp -d)"` and start another demo. Retain the
 old directory, private folder and Doc. For interrupted work, rerun the original
-command. Inspect errors before retrying. Failed Google reads retry after one second and again after three seconds.
-Writes require reconciliation. After an upload the caller checks the folder and retries only missing
+command. Inspect errors before retrying. Google reads can retry after 1, 3, 10 and 30
+seconds. No retry starts after 90 seconds. Writes require reconciliation.
+After an upload the caller checks the folder and retries only missing
 files once. Duplicate Drive names, conflicting edits, missing records and
 uncertain executions stop progress. Do not delete keys, edit the journal
 or relaunch an uncertain attempt.
