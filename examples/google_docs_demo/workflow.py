@@ -586,8 +586,7 @@ class Workflow:
     def _publish_proposal(self, page, snap, **options):
         self.google.private(page.doc)
         if page.standalone or options.get("unmarked"):
-            detail = docs.review_notice(snap) if snap["issues"] else ""
-            options["activity_header"] = activity.register(self, detail=detail)[0]
+            options["activity_header"] = activity.register(self)[0]
         page.show_proposal(self.google, snap, **options)
         if not self.state.get("proposal_visible"):
             self.state["proposal_visible"] = True

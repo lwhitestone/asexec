@@ -23,6 +23,17 @@ They cannot prove a claim is true or an experiment is safe.
 | 6. Run | The app rereads the Doc and setup. If ready, the practice experiment adds five numbers locally and logs **14**. | Rechecks signatures, links between records and saved file contents. |
 | 7. Close | Repeat the result check for this run’s remaining duties. See what was reported and what succeeded. | Verifies each result and checks whether all promised items were accounted for. |
 
+## Reading the register
+
+Under **Promise register**, read the newest line first. It says what
+happened at that UTC time. The version identifies the register the agent
+read. Someone may have edited the Doc since then.
+
+Ask **“Verify and refresh.”** The agent checks the current text and saved
+files, then updates the history and signature links. It groups repeated
+checks and batches of signatures. The [private log](README.md#inspect-history-offline)
+keeps individual actions and times.
+
 ## Where does evidence go?
 
 In **Fulfillment**, below the timing. Tell the agent what happened or
@@ -45,14 +56,13 @@ them against private local copies. The signing keys stay on the computer.
 
 ## What if someone edits the Doc?
 
-Ask **“Verify and refresh.”** The app compares rows by ID and field.
+The app compares rows by ID and field at the next check.
 
 - **Changed plan or promise** — Earlier approvals go stale. Sync, review
   the new version and sign again. Restore deleted duties still in the plan.
 - **Changed or deleted result** — That result goes stale. The unchanged
   promise stays signed. Restore the reviewed evidence or review a new version.
 - **Deleted signature link** — Refresh restores it from verified files.
-  The [private history](README.md#inspect-history-offline) preserves past records.
 
 The app uses SHA-256 for the plan text above the register. A combined
 fingerprint covers that text, promises, setup, software, signer keys and

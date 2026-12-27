@@ -214,7 +214,12 @@ def exercise(directory, kind, source=None):
         assert renamed.inputs() == page.inputs()
         assert invoke("retry", "sync") == proposal
         again = read("renamed")
-        assert again.rev == renamed.rev and again.inputs() == page.inputs()
+        # The failed run appears on refresh. The renamed heading and inputs survive.
+        assert again.inputs() == page.inputs() and "Launch refused." in again.part(docs.UPDATE)
+        a, b = again.markers()[docs.REGISTER]
+        assert again.text[a:b] == "Section 🧪 0"
+        assert invoke("unchanged", "sync") == proposal
+        assert read("unchanged").rev == again.rev
         if kind == "prose":
             new = original.text + " Riley must sign a weather forecast before leaving."
             again.edit(g, docs.PLAN, new)

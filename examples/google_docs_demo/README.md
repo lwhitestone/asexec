@@ -122,8 +122,9 @@ is still negative. Check who is missing before retrying.
 uv run python -m examples.google_docs_demo sign --work "$work" --actor "Casey" --promise P1 --phase pre --accept "$token" --update
 ```
 
-**Check an existing signature** with `verify`. Add `--update` to mark outdated
-signatures or restore verified links. `document_matches` compares current
+**Check an existing signature** with `verify`. Add `--update` to refresh the
+[dated history](HOW_IT_WORKS.md#reading-the-register) under **Promise register**,
+mark outdated signatures and restore verified links. `document_matches` compares current
 author inputs with the recorded version even after closeout. `commitment_current`
 checks each signer’s full list. `promise_statuses` gives each decision,
 and `signed_at` gives each verified UTC time by signer, promise and phase.
@@ -136,8 +137,8 @@ an interrupted run before taking further action.
 uv run python -m examples.google_docs_demo verify --work "$work" --phase pre --update
 # Review an edited draft
 uv run python -m examples.google_docs_demo sync --work "$work"
-# Verify the results of a completed run
-uv run python -m examples.google_docs_demo verify --work "$work" --phase post
+# Verify a submitted report and refresh the register
+uv run python -m examples.google_docs_demo verify --work "$work" --phase post --update
 ```
 
 ## Practice with your own plan

@@ -3,7 +3,7 @@
 from datetime import datetime
 from textwrap import shorten
 
-from . import history, reviews
+from . import docs, history, reviews
 
 
 def count(n, what):
@@ -16,6 +16,8 @@ def checked(result):
         return "Plan or promises changed. Signatures out of date."
     if changed := result.get("changed_fulfillments"):
         return "Fulfillment changed. Review " + ", ".join(changed) + "."
+    if "document_matches" in result and result["document_matches"] is None:
+        return "Could not check the current Doc."
     if result.get("ready"):
         if result["phase"] == "pre":
             return "Pre-run checks passed."
@@ -31,6 +33,8 @@ def checked(result):
         return "All records verified. Some promises were unmet or unverified."
     if "rejected" in result.get("statuses", {}).values():
         return "A signer declined. Launch blocked."
+    if "Unreviewed register" in result["reasons"]:
+        return "Register awaiting review."
     if result["reasons"] == ["Pre-run fulfillment pending"]:
         return "Promises signed. Pre-run results pending."
     if any(" result signature from " in reason for reason in result["reasons"]):
@@ -40,10 +44,31 @@ def checked(result):
     return "Verification failed. Ask the agent for details."
 
 
+def proposal(previous, current):
+    """Describe the edit since the last proposal, even before any version was accepted."""
+    rows = {p["id"]: p for p in current["register"]}
+    if not previous:
+        return "Proposed " + count(len(rows), "promise")
+    old = {p["id"]: p for p in previous["register"]}
+    changes = []
+    for label, ids in (
+        ("Removed", [k for k in old if k not in rows]),
+        ("Added", [k for k in rows if k not in old]),
+        ("Edited", [k for k in rows if k in old and old[k] != rows[k]]),
+    ):
+        if ids:
+            what = ", ".join(ids) if len(ids) <= 4 else count(len(ids), "promise")
+            changes.append(label + " " + what)
+    if changes:
+        return ". ".join(changes)
+    return "Revised the plan" if previous["plan"] != current["plan"] else "Reviewed the setup"
+
+
 def milestones(app):
     """Project the private journal. Do not copy raw answers, errors or document text."""
     versions = {v["snapshot"]["run"]: v["snapshot"] for v in app.state["versions"]}
     signed, launched, entries = set(), set(), []
+    previous = None
     for event in history.events(app.work):
         run = event.get("run")
         if run not in versions:
@@ -55,13 +80,14 @@ def milestones(app):
         op = event.get("operation") if kind == "finish" else None
         result = event.get("result") or {}
         if action == "proposed":
-            ids = s.get("changed_promises", [])
-            change = (
-                "Changed " + ", ".join(ids)
-                if ids
-                else "Proposed " + count(len(s["register"]), "promise")
-            )
-            message = f"v{s['number']} · {change}."
+            change = proposal(previous, s) + "."
+            if s is app.snapshot and s["issues"]:
+                change = docs.review_notice(s)
+            message = f"v{s['number']} · {change}"
+            previous = s
+        elif previous is not s:
+            # Looking up an archived run cannot update the current version's status.
+            continue
         elif action == "Author accepted register":
             message = "Register accepted."
         elif action == "requested":
@@ -73,11 +99,16 @@ def milestones(app):
             at = event.get("signed_at", at)
             action = event.get("phase", "pre")
             message = {"pre": "promise", "before": "pre-run", "post": "post-run"}[action]
-        elif op == "check" and run == result.get("run") and not result.get("historical"):
+        elif op == "check" and run == result.get("run"):
             message = checked(result)
         elif op == "fulfillments":
             if result["missing"]:
-                message = "Missing results for " + ", ".join(result["missing"]) + "."
+                missing = result["missing"]
+                message = (
+                    "Missing results for " + ", ".join(missing) + "."
+                    if len(missing) <= 4
+                    else f"Blocked requests. {len(missing)} incomplete results."
+                )
             elif result["can_request"] and not result["requested"]:
                 message = (
                     "Checked "
@@ -86,7 +117,7 @@ def milestones(app):
                 )
             else:
                 continue
-        elif op == "report":
+        elif op == "report" and result.get("outcomes"):
             message = "Recorded " + count(len(result["outcomes"]), "result") + " for signing."
         elif op == "launch" and run not in launched and result.get("finish"):
             launched.add(run)
@@ -97,7 +128,7 @@ def milestones(app):
                 else f"Ran the local test. Sum {result['output']}, {end['incident']}."
             )
         elif action == "refused":
-            message = "Refused to start the practice run."
+            message = "Launch refused."
         else:
             continue
         # Collapse repeated checks and group a batch of signature files into one line.
@@ -115,6 +146,8 @@ def register(app, *, detail="", links=None, decision=None):
     label = f"Register v{s['number']}"
     mode = "Fictional practice" if s.get("practice") else "Review only"
     rows = milestones(app)
+    if not rows or rows[-1][1] != s["run"]:
+        raise ValueError("Missing register history. Restore the original private work directory.")
     refs = dict(links or {})
     if url := refs.pop("Plan and exact setup", None):
         refs[label] = url
@@ -128,7 +161,8 @@ def register(app, *, detail="", links=None, decision=None):
         def date():
             return datetime.fromisoformat(day).strftime("%d %b %Y UTC")
 
-        lines = [f"{label}   •   {date()}   •   {mode}. Verify again after edits."]
+        when = ("Checked " if decision else "") + date()
+        lines = [f"{label}   •   {when}   •   {mode}. Verify again after edits."]
         for i, (at, _, message, n) in enumerate(reversed(rows)):
             if day != at[:10]:
                 day = at[:10]

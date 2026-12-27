@@ -31,11 +31,13 @@ def review_notice(s):
     """Keep long checklists in the agent history. Surface missing duties in the Doc."""
     if not s["issues"]:
         return "Check each promise, signer and timing before accepting the register."
+    if s.get("suggestions"):
+        return "Review required. " + s["suggestions"][0]
     notes = list(dict.fromkeys(s["issues"]))
     missing = [row["id"] for row in s["register"] if not row["actors"]]
     labels = {f"{pid} needs an authorized signer." for pid in missing}
     notes = [v for v in notes if v not in labels]
-    details = [*notes, *s.get("suggestions", [])]
+    details = notes.copy()
     if len(" ".join(details)) > 420:
         details = [v.rstrip(".") + "." for v in notes if v.startswith("Review missing duties ")]
         details.append("Ask your agent for the open questions before accepting.")

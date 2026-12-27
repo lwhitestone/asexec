@@ -6,7 +6,7 @@ from copy import deepcopy
 
 import pytest
 
-from examples.google_docs_demo import acceptance, docs, policy, practice, records
+from examples.google_docs_demo import acceptance, docs, history, policy, practice, records
 from examples.google_docs_demo.__main__ import operate, sign, verify
 
 PEOPLE = ["Ari", "Jo"]
@@ -66,6 +66,33 @@ def approve(app):
         app.fulfill(a, phase="before", reviewed=app.review(a, "before")["review"])
     app.publish()
     assert app.check()["ready"]
+
+
+def test_dated_register_rebuilds_from_private_events_after_edits(custom, monkeypatch):
+    app = custom
+    approve(app)
+    check = app.check()
+    recorded = list(history.events(app.work))
+    # Model a user returning the following day. A private prompt is never a milestone.
+    for event in recorded:
+        event["at"] = "2026-10-02T23:58:00Z"
+        if event["event"] == "signed":
+            event["signed_at"] = event["at"]
+    recorded[-1]["at"] = "2026-10-03T00:07:00Z"
+    recorded.append(
+        dict(at="2026-10-03T00:08:00Z", run=check["run"], event="answer", value="private draft")
+    )
+    monkeypatch.setattr(history, "events", lambda _: iter(recorded))
+    page = app.read()
+    page.replace(app.google, [(*page.regions()[docs.UPDATE], "Register v1 · forged approval")])
+    restored = acceptance.display(app, 6, check, checkpoint=False)
+    current = restored.part(docs.UPDATE)
+    assert "03 Oct 2026 UTC" in current and "02 Oct 2026 UTC" in current
+    assert current.splitlines()[1] == "00:07    Pre-run checks passed."
+    assert current.count("3 promise signatures") == current.count("2 pre-run signatures") == 1
+    assert "private draft" not in current and "forged" not in current
+    assert restored.inputs() == page.inputs() and restored.matches(app.snapshot)
+    assert acceptance.display(app, 6, check, checkpoint=False).part(docs.UPDATE) == current
 
 
 def test_generic_round_trip_and_reapproval(custom, monkeypatch):
@@ -823,6 +850,9 @@ def test_deletion_blocks_without_reinterpreting_other_rows_then_plan_retires_it(
     assert calls == [revised] and not retired["issues"]
     assert retired["register"] == deleted["register"] and retired["number"] > deleted["number"]
     assert not app.current["requests"] and not app.current.get("review")
+    timeline = app.read().part(docs.UPDATE)
+    assert f"v{deleted['number']} · Removed P2." in timeline
+    assert f"v{retired['number']} · Revised the plan." in timeline
 
 
 def test_changed_survivor_also_needs_agent_review(custom):

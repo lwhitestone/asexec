@@ -362,7 +362,12 @@ def register_status(app, decision, links):
             for actor, person in app.snapshot["registry"].items()
             if not decision or decision["statuses"].get(actor) == "pending"
         ]
-        if waiting and not (decision and "rejected" in decision["statuses"].values()):
+        if waiting and not (
+            decision
+            and (
+                "rejected" in decision["statuses"].values() or decision.get("changed_fulfillments")
+            )
+        ):
             prefix = "Signatures pending. " if decision else ""
             detail = prefix + "Waiting for " + ", ".join(waiting) + "."
             if not decision:

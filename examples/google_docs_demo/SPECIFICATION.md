@@ -137,6 +137,15 @@ for independently ordered signatures needs a different workflow.
 
 ## Verification and history
 
+For an author's own Doc, put the register version, UTC date and dated
+milestones directly below **Promise register**. Show the newest event first.
+Use one short line per action. Group consecutive identical checks and batches
+of signatures. Show who is waiting, which changes need review and what the
+last check established. Keep past versions visible. A later edit needs a
+new check. Rebuild from the private journal and verified records on refresh.
+Never use this editable summary as authorization or a source of signatures.
+Keep raw answers, credentials, work paths and detailed errors out of it.
+
 One operator controls the fictional keys. Keep keys, tokens and private data
 out of Git. Upload only approved artifacts to owner-only Drive. Retain the
 original paths, hashes, Drive IDs, actors, versions and runs. Restore and
@@ -179,7 +188,8 @@ fictional contact can grant real consent.
 The fixed Epoch replay has its own policy. It bundles synthetic preflight
 evidence with commitments and requires per-promise signed outcomes at closeout.
 P3 and P4 are conditional on P2 for the live site. For the clone, Jane and
-Alex must both sign the evidence-backed P2 exception. Retest monitor, blocker
+Alex must both sign the evidence-backed P2 exception. Show both review names
+while pending and each verified review as it arrives. Retest monitor, blocker
 and termination controls. These IDs apply only to the fixed example.
 
 | ID | Source | Duty and required evidence | Signers |
