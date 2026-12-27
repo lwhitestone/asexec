@@ -272,6 +272,20 @@ def test_move_only_hidden_sources_for_unique_unchanged_lines():
     assert table.moved_sources(explicit, earlier, "Plan\nInspect", data) == data
 
 
+def test_preface_edit_moves_citation_but_replacing_its_target_is_a_separate_edit():
+    from examples.google_docs_demo import docs
+
+    link = dict(field=docs.PLAN, offset=5, label="Ref", target="https://example.org/1")
+    old = dict(plan="Plan\nRef", text="", author_links=[link])
+    updated = "Plan clarified\nRef"
+    shifted = dict(link, offset=updated.index("Ref"))
+    result = docs.compare_inputs(old, updated, "", [shifted])
+    assert not result["document_matches"] and not result["link_fields"]
+    shifted["target"] = "https://example.org/2"
+    assert docs.compare_inputs(old, updated, "", [shifted])["link_fields"] == [docs.PLAN]
+    assert docs.compare_inputs(old, old["plan"], "", [dict(link, offset=1)])["links_changed"]
+
+
 def test_four_columns_keep_human_review_and_distinguish_both_signatures():
     grid = native(
         [table.SIGNATURES, ["P2 L1\nInspect", "Jo ✓", "Before experiment starts", "Jo · blocked"]]

@@ -1,5 +1,6 @@
 """Plain author regions and revision-fenced, native Docs edits."""
 
+import difflib
 import re
 from dataclasses import dataclass
 
@@ -838,9 +839,28 @@ class Page:
 
 def compare_inputs(snapshot, plan, text, links):
     previous = snapshot.get("author_links", [])
+    # Explain shifts of intact citations as plan edits. The full positions still
+    # participate in the signed snapshot and the exact document comparison.
+    aligned = previous
+    if previous != links and snapshot["plan"] != plan and previous:
+        before, after = snapshot["plan"].splitlines(True), plan.splitlines(True)
+        shifts = {}
+        for a, b, size in difflib.SequenceMatcher(None, before, after).get_matching_blocks():
+            left = sum(map(len, before[:a]))
+            right = left + sum(map(len, before[a : a + size]))
+            shifts[left, right] = sum(map(len, after[:b])) - left
+        aligned = []
+        for item in previous:
+            if item["field"] == PLAN:
+                at = item["offset"]
+                for (start, end), delta in shifts.items():
+                    if start <= at and at + len(item["label"]) <= end:
+                        item = dict(item, offset=at + delta)
+                        break
+            aligned.append(item)
     fields = list(
         dict.fromkeys(
-            item["field"] for item in previous + links if item not in previous or item not in links
+            item["field"] for item in aligned + links if item not in aligned or item not in links
         )
     )
     changed = changed_promises(snapshot["text"], text)
@@ -853,7 +873,7 @@ def compare_inputs(snapshot, plan, text, links):
         and text == snapshot["text"]
         and links == previous,
         changed_promises=changed,
-        links_changed=links != previous,
+        links_changed=links != aligned,
         link_fields=fields,
     )
 
