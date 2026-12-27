@@ -74,8 +74,9 @@ Require an explicit outcome. Where evidence is due, reject a blank, a bare
 URL, a repeated status or a common placeholder such as “pending” or
 “no evidence provided”. Before freezing a report, review each required note
 against the duty, evidence rule and outcome. A future or missing record
-cannot support success. Accept a specific explanation of a failure, block
-or unknown result. The agent screens for gaps. Signers judge sufficiency.
+cannot support success. Treat the note as the statement awaiting signature.
+Accept a specific explanation of a failure, block or unknown result without
+requiring proof of success. The agent screens for gaps. Signers judge sufficiency.
 Never let a Doc entry alone request a signature, sign or launch anything.
 A note cannot prove its own truth. Keep exact triggers and dates in the promise.
 Practice checks only the pre-run and post-run stages. Flag mandatory time
