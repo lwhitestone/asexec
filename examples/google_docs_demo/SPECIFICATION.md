@@ -80,7 +80,9 @@ independent timestamps, enforce calendar deadlines or supervise intermediate pha
   and uncertain writes against actual readbacks. Retry only missing uploads.
 - Record intent before launch. After interruption, reconcile the saved input,
   log and output. A stopped or uncertain run requires reviewed fixes, a new
-  execution ID and fresh approvals. Keep earlier executions frozen.
+  execution ID and fresh approvals. Only the fixed example defines restart
+  reviewers. Practice and review-only sessions refuse restart. Keep earlier
+  executions frozen.
 
 ## Verification and history
 
@@ -93,7 +95,8 @@ compare downloaded bytes before checking the signatures.
   reasons, signer status, native checks and outcomes. Verify format, selfsig
   and content. Compare key, decision, scope and evidence to the expected records.
 - Require same-key postregistrations linked to the correct preregistration and
-  execution. Verify chain and keyconsist for results. Request complete only
+  execution. Pending later results leave verified earlier duties intact.
+  Verify chain and keyconsist for results. Request complete only
   when all promised items are due. Exclude future items from pre-run readiness.
 - Closeout requires every due record. Valid signed failures may give
   `records_accounted_for=true` and `promises_fulfilled=false`. Preserve fulfilled,

@@ -9,7 +9,7 @@ Drive files and AsExec signatures are real. Only a local sum runs.
 2. **Start a draft.** Run the command below. Save the printed work path for later.
 
 ```sh
-work="$(mktemp -d)"
+work="$(mktemp -d "$HOME/risk-plan.XXXXXXXX")"
 echo "$work"
 uv run python -m examples.google_docs_demo practice --work "$work" \
   --people "Casey,Morgan" \
@@ -84,7 +84,8 @@ uv run python -m examples.google_docs_demo history --work "$work"
 uv run python -m examples.google_docs_demo history --work "$work" --event 1
 ```
 
-If `ready` is false, read `reasons` and stop. A review-only session cannot
+If `ready` is false, read `reasons` and stop. For an uncertain or stopped
+practice run, preserve the directory and investigate. Practice cannot restart it. A review-only session cannot
 launch. For a full practice run, start with a fresh draft and directory.
 See [history and recovery](README.md#record-handling) and the
 [separate Epoch walkthrough](README.md#play-john-and-the-signers).

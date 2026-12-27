@@ -77,7 +77,13 @@ def test_generic_round_trip_and_reapproval(custom):
     with pytest.raises(ValueError, match="No result due"):
         app.fulfill("signer1")
     app.publish()
-    assert not app.check("post")["records_accounted_for"]
+    pending = app.check("post")
+    assert not pending["records_accounted_for"]
+    assert pending["outcomes"] == {"P1": "fulfilled", "P2": "not verified"}
+    _, links = acceptance.view(app, 7, pending, app.read())
+    proofs = acceptance.row_links(old, pending, links)
+    assert set(proofs["P1"][0]) == {"Ari", "Jo"} and len(proofs["P1"][1]) == 3
+    assert "Jo" in proofs["P2"][0] and not proofs["P2"][1]
     app.fulfill("signer2")
     app.publish()
     result = app.check("post")
@@ -398,3 +404,38 @@ def test_signed_promise_edit_after_reopening_session(custom):
     assert result["statuses"]["signer1"] == "stale"
     assert not result["commitment_current"]["signer1"]
     assert check("never-recorded")["reasons"] == ["Unknown execution"]
+
+
+def test_approval_survives_pending_inspection_and_no_invented_restart_roles(app):
+    def extract(plan, previous, proposed, *, people):
+        proposal = propose(plan, previous, proposed, people=people)
+        proposal["promises"][1].update(
+            commitment="Approve pump", applies="Approval", evidence="By approval"
+        )
+        return proposal
+
+    app.agent = extract
+    practice.start(
+        app,
+        Namespace(
+            people="Ari,Jo",
+            draft="Ari and Jo inspect the pump. Jo approves the pump.",
+            destination=None,
+            parent=None,
+        ),
+    )
+    s = app.sync()
+    app.accept("john", policy.digest(s))
+    for a, req in app.request(s["version"]).items():
+        app.respond(a, req)
+    app.report("john", phase="before", evidence={"P1": "Inspected"})
+    app.publish()
+    partial = app.check()
+    assert not partial["ready"] and partial["outcomes"] == {"P1": "not verified", "P2": "fulfilled"}
+    for a in s["registry"]:
+        app.fulfill(a, phase="before")
+    app.publish()
+    app.launch(stop=True)
+    with pytest.raises(ValueError, match="fixed example"):
+        app.restart_review("john", "Rechecked")
+    assert app.snapshot == s

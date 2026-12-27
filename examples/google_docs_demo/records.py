@@ -350,20 +350,30 @@ def verify(root, s, phase):
             ),
             "Unreviewed exception",
         )
+    verified_results = {"before": [], "post": []}
     for actor, identity in s["registry"].items():
-        paths = [inside(root, base + actor + ".json")]
-        early = due(s, "before", actor)
+        # Verify the available prefix. An unsigned later result cannot undo a
+        # verified earlier one, and cannot be skipped to verify a later link.
         later = due(s, "post", actor)
-        if early and before:
-            paths.append(inside(root, base + actor + "-before.json"))
+        steps = [("pre", "", None)]
+        if due(s, "before", actor) and before:
+            steps.append(("before", "-before", before))
         if post and later:
-            paths.append(inside(root, base + actor + "-post.json"))
-        missing = [p.name for p in paths if not p.is_file()]
-        if missing:
-            reasons.append(f"{identity['name']} missing {', '.join(missing)}")
-            statuses[actor] = "fulfillment pending" if post and paths[0].is_file() else "pending"
+            steps.append(("post", "-post", report))
+        paths = []
+        expected = []
+        for _, suffix, data in steps:
+            path = inside(root, base + actor + suffix + ".json")
+            if not path.is_file():
+                reasons.append(f"{identity['name']} missing {path.name}")
+                break
+            paths.append(path)
+            expected.append(body(root, s, actor, report=data))
+        if not paths:
+            statuses[actor] = "pending"
             continue
-        checks_due = PRE if len(paths) == 1 else POST if post or not later else POST[:-1]
+        complete = len(paths) == len(steps) and (post or not later)
+        checks_due = PRE if len(paths) == 1 else POST if complete else POST[:-1]
         result = verifier.verify_paths([str(p) for p in paths], checks_due, str(root))
         native[actor] = dict(
             code=result["code"], ok=result["ok"], refs=[m["ref"] for m in result["manifests"]]
@@ -373,22 +383,23 @@ def verify(root, s, phase):
             statuses[actor] = "unknown"
             continue
         signed = [manifest.read_body(manifest.load(str(p)))[1] for p in paths]
-        expected = [body(root, s, actor)]
-        if early and before:
-            expected.append(body(root, s, actor, report=before))
-        if post and later:
-            expected.append(body(root, s, actor, report=report))
         if signed != expected:
             rejected = signed[0] == body(root, s, actor, reject=True)
             statuses[actor] = "rejected" if rejected else "unknown"
             reasons.append(f"{actor} {statuses[actor]} decision, execution or binding")
         else:
             statuses[actor] = "approved"
+            for stage, _, _ in steps[1 : len(paths)]:
+                verified_results[stage].append(actor)
     if post or s.get("practice") or s.get("review_only"):
+        signed_by = {
+            pid: actors for stage, actors in verified_results.items() for pid in due(s, stage)
+        }
+        approved = {a for a, status in statuses.items() if status == "approved"}
         outcomes = {
             pid: (
                 value
-                if all(statuses.get(a) == "approved" for a in assigned(s)[pid])
+                if set(assigned(s)[pid]) <= set(signed_by.get(pid, approved))
                 else "not verified"
             )
             for pid, value in outcomes.items()
@@ -409,6 +420,7 @@ def verify(root, s, phase):
         and all(statuses.get(a) == "approved" for a in assigned(s)["P2"]),
         reasons=reasons,
         asexec_checks=native,
+        verified_results=verified_results,
         evidence_ids={
             phase: [pid for pid, note in data.get("evidence", {}).items() if note.strip()]
             for phase, data in (("before", before), ("post", report))

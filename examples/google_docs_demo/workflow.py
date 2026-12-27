@@ -846,6 +846,10 @@ class Workflow:
     @history.operation
     def restart_review(self, actor, correction):
         old = self.snapshot
+        require(
+            not old.get("practice") and not old.get("review_only"),
+            "Restart review requires the fixed example policy",
+        )
         prior = observed(self.work, old)
         require(
             actor == "john"

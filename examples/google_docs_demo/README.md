@@ -251,7 +251,7 @@ Use only fictional material. Never enter credentials at a workflow prompt.
 
 - [Workflow](workflow.py) exposes the same operations to agents. See
   [acceptance.py](acceptance.py) for their order. `check_records(experiment,
-  setup, phase, run)` returns the advisory decision. A controlled stop
+  setup, phase, run)` returns the advisory decision. In the fixed example, a controlled stop
   (`launch(stop=True)`) or unknown attempt needs
   `restart_review("john", correction)` and fresh signatures on a new attempt.
   A later proposal leaves the old execution frozen. Use `run=` on the report,

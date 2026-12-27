@@ -39,6 +39,13 @@ def test_u12_rejected_edit_before_clone_review(app):
     assert app.sync()["issues"]
     app.read().edit(app.google, docs.PLAN, original["plan"])
     resumed = reopen(app)
+    extract = resumed.agent
+
+    def from_live_doc(plan, previous, rows):
+        assert resumed.read().part(docs.PLAN) == plan != original["plan"]
+        return extract(plan, previous, rows)
+
+    resumed.agent = from_live_doc
     replay(resumed, until=5)
     assert resumed.snapshot["previous"] == records.digest(original)
     evidence = resumed.state["events"][-1]["links"]

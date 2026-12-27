@@ -173,9 +173,9 @@ def view(app, step, decision, page):
         for a in decision["asexec_checks"]:
             name = s["registry"][a]["name"]
             entry = link(name + " decision", base + a + ".json")
-            if records.due(s, "before", a) and base + a + "-before.json" in files:
+            if a in decision["verified_results"]["before"]:
                 entry += "   /   " + link(name + " pre-run result", base + a + "-before.json")
-            if decision["phase"] == "post" and records.due(s, "post", a):
+            if a in decision["verified_results"]["post"]:
                 entry += "   /   " + link(name + " report", base + a + "-post.json")
             lines.append(entry)
     if step == 7 and decision["records_accounted_for"]:
@@ -240,7 +240,12 @@ def stage(app, n):
     if n == 5:
         page = app.read()
         plan, _ = page.inputs()
-        s = app.sync(clone=plan == app.state["draft"])
+        if plan == app.state["draft"]:
+            revised = reviews.checked(
+                app.work, "author scope edit", lambda: policy.clone_edit(plan)
+            )
+            page.edit(app.google, docs.PLAN, revised)
+        s = app.sync()
         require(
             s["scenario_setup"]["requested_contact"] == "clone" and s["diff"] and not s["issues"],
             "Unexpected edit",
@@ -301,7 +306,7 @@ def row_links(s, decision, links):
                 results[f"Result · {name} · {decision['outcomes'][pid]}"] = links[
                     name + " pre-run result"
                 ]
-            if decision["phase"] == "post" and pid in records.due(s, "post", actor):
+            if name + " report" in links and pid in records.due(s, "post", actor):
                 outcome = decision["outcomes"][pid]
                 results[f"Result · {name} · {outcome}"] = links[name + " report"]
         for phase, label, source in (
