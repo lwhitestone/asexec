@@ -38,6 +38,13 @@ def load_json(path):
     return data
 
 
+def public_id(work, actor):
+    require(re.fullmatch(r"[a-zA-Z0-9_-]+", actor), "Unsafe signer ID")
+    public = work / "keys" / f"{actor}.key.pub"
+    require(public.resolve() == public, "Unsafe public key path")
+    return keys.derive_keyid(bytes.fromhex(json.loads(public.read_bytes())["public_key"]))
+
+
 def registry(work, *, public_only=False, people=None):
     folder = work / "keys"
     folder.mkdir(mode=0o700, exist_ok=True)
@@ -52,12 +59,11 @@ def registry(work, *, public_only=False, people=None):
             keys.save(keys.generate()[0], str(path))
         require(not path.is_symlink() and not path.stat().st_mode & 0o077, "Unsafe key")
         if public_only:
-            public = path.with_suffix(".key.pub")
-            require(not public.is_symlink(), "Unsafe public key path")
-            pub = bytes.fromhex(json.loads(public.read_bytes())["public_key"])
+            key_id = public_id(work, actor)
         else:
             _, pub = keys.load_signing_key(str(path))
-        trust[actor] = dict(role=role, key=keys.derive_keyid(pub), name=name)
+            key_id = keys.derive_keyid(pub)
+        trust[actor] = dict(role=role, key=key_id, name=name)
     require(len({r["key"] for r in trust.values()}) == len(names), "Duplicate actor key")
     return trust
 
@@ -102,7 +108,7 @@ def request(s, actor):
 
 
 def due(s, phase, actor=None):
-    if not s.get("practice"):
+    if not (s.get("practice") or s.get("review_only")):
         return set(commitments(s, actor) if actor else assigned(s)) if phase == "post" else set()
     return {
         r["id"]
@@ -212,7 +218,9 @@ def body(root, s, actor, *, reject=False, report=None):
         return manifest.build_prereg(
             target,
             plan=entry(root, base + "plan.json"),
-            subject=None if s.get("practice") else [entry(root, base + "preflight.json")],
+            subject=None
+            if s.get("practice") or s.get("review_only")
+            else [entry(root, base + "preflight.json")],
             declaration=votes,
             items=([dict(id="before", kind="pre-run result")] if before else [])
             + ([dict(id="outcomes", kind="per-promise report")] if later else [])
@@ -297,7 +305,10 @@ def verify(root, s, phase):
     # or equate an integer with a required boolean.
     before = None
     path = inside(root, base + "preflight.json")
-    if s.get("practice"):
+    if s.get("review_only"):
+        require(not post, "Review-only records cannot close an execution")
+        reasons.append("Review only. Launch is disabled.")
+    if s.get("practice") or s.get("review_only"):
         valid_evidence = True
         if due(s, "before"):
             if path.exists():
@@ -390,7 +401,8 @@ def verify(root, s, phase):
         reasons.append("Signed outcomes include an unmet or unverified obligation")
     return dict(
         ready=not reasons,
-        exemption_verified=not s.get("practice")
+        exemption_verified=not s.get("review_only")
+        and not s.get("practice")
         and valid_evidence
         and s["scenario_setup"]["internet"] is False
         and all(statuses.get(a) == "approved" for a in assigned(s)["P2"]),

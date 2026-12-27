@@ -367,3 +367,24 @@ def test_attestation_only_can_omit_note(custom):
     assert records.practice_notes(s, {"P1": ""}, "before") == {"P1": ""}
     with pytest.raises(ValueError):
         records.practice_notes(custom.snapshot, {"P1": ""}, "before")
+
+
+def test_signed_promise_edit_after_reopening_session(custom):
+    """A valid signature on an old text is stale, not an unknown execution."""
+    approve(custom)
+    s = custom.snapshot
+
+    def check(run):
+        reopened = type(custom)(custom.work, custom.google)
+        return reopened.check_records(s["experiment"], s["setup"], "pre", run=run)
+
+    assert check(s["run"])["ready"]
+    custom.read().edit(
+        custom.google, docs.REGISTER, s["text"].replace("Inspect pump", "Skip pump inspection")
+    )
+    result = check(s["run"])
+    assert not result["ready"] and result["changed_promises"] == ["P1"]
+    assert result["asexec_checks"]["signer1"]["ok"]
+    assert result["statuses"]["signer1"] == "stale"
+    assert not result["commitment_current"]["signer1"]
+    assert check("never-recorded")["reasons"] == ["Unknown execution"]

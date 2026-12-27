@@ -314,9 +314,17 @@ class Page:
             )
             if s["issues"]:
                 next_step = "Review required. " + " ".join(dict.fromkeys(s["issues"]))
+            stale = []
+            if s.get("prior_number"):
+                change = ", ".join(s["changed_promises"]) or "Plan or setup"
+                stale = [
+                    f"{change} changed. Version {s['prior_number']} signatures are stale."
+                    " Review and sign again."
+                ]
             header = "\n".join(
                 [
                     f"Version {s['number']} · Proposed · No signatures requested",
+                    *stale,
                     next_step + " Fictional exercise only.",
                     *s.get("suggestions", []),
                 ]
@@ -566,13 +574,30 @@ class Page:
                     }
                 }
             )
-        if self.grid and not replaced and proofs is not None and self.proofs != proofs:
+        if self.grid and not replaced and proofs is not None:
             start = self.grid[0]
             at = start + sum(len(v) - (b - a) for a, b, v in changes if b <= start)
             delta = index(at) - self.index(start)
-            requests.extend(
-                table.record_links(self.tab, self.native_grid, delta, proofs, self.table_rows)
-            )
+            if self.proofs != proofs:
+                requests.extend(
+                    table.record_links(self.tab, self.native_grid, delta, proofs, self.table_rows)
+                )
+            if len(self.native_grid["tableRows"][0]["tableCells"]) == 4:
+                block = next(
+                    b
+                    for b in self.raw["tabs"][0]["body"]["content"]
+                    if b.get("table") is self.native_grid
+                )
+                loc = dict(tabId=self.tab, index=block["startIndex"] + delta)
+                requests.append(
+                    dict(
+                        deleteTableColumn=dict(
+                            tableCellLocation=dict(
+                                tableStartLocation=loc, rowIndex=0, columnIndex=2
+                            )
+                        )
+                    )
+                )
         if grid_text and grid_text.startswith("P"):
             if wrap and headings == [REGISTER]:
                 at = len(expected) - len(grid_text)
@@ -678,6 +703,24 @@ class Page:
         actual.inputs()
         require({k: actual.part(k) for k in actual.regions()} == parts, "Unexpected regions")
         return actual
+
+
+def changed_promises(before, after):
+    """Explain differences. The complete signed bytes remain the approval boundary."""
+    if before == after:
+        return []
+
+    def grouped(text):
+        result = {}
+        for row in parse_register(text, custom=True):
+            result.setdefault(row["id"], []).append(row)
+        return result
+
+    try:
+        old, new = grouped(before), grouped(after)
+    except ValueError:
+        return ["register"]
+    return [pid for pid in old | new if old.get(pid) != new.get(pid)] or ["register"]
 
 
 def register(rows, *, custom=False):

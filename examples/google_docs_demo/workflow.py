@@ -127,6 +127,37 @@ class Workflow:
         require(len(matches) == 1, "Unknown execution")
         return matches[0]
 
+    def recover_review(self, packet):
+        """Re-index a journaled, review-only request without changing any signed bytes."""
+        s = packet["snapshot"]
+        require(
+            s.get("review_only") is True
+            and not s.get("practice")
+            and all(s[k] == self.state[k] for k in ("doc", "experiment", "folder"))
+            and packet["review"] == digest(s)
+            and any(
+                event.get("run") == s["run"]
+                and event.get("review") == digest(s)
+                and event.get("requests") == digest(packet["requests"])
+                for event in self.state["events"]
+            ),
+            "Request is not bound to this session's review",
+        )
+        require(
+            load_json(inside(self.work / "files", prefix(s) + "plan.json")) == s
+            and packet["requests"] == {a: records.request(s, a) for a in s["registry"]},
+            "Inconsistent archived request",
+        )
+        if any(v["snapshot"]["run"] == s["run"] for v in self.state["versions"]):
+            require(self.select(s["run"]) == packet, "Conflicting execution")
+            return
+        require(
+            all(v["snapshot"]["number"] < s["number"] for v in self.state["versions"]),
+            "Cannot replace a newer version",
+        )
+        self.state["versions"].append(packet)
+        self.log("Recovered reviewed requests", run=s["run"], version=s["number"])
+
     def read(self):
         # The destination can be outside the private record folder. Recheck on resume.
         self.google.private(self.state["doc"])
@@ -325,7 +356,24 @@ class Workflow:
                     policy.validate(plan, rows)
             except ValueError as exc:
                 issues.append(f"Review the two-line promise entries. {exc}")
-        if issues and not flexible:
+        edited_review = (
+            approved
+            and approved.get("review_only")
+            and plan == approved["plan"]
+            and rows
+            and not issues
+            and text != approved["text"]
+        )
+        if edited_review:
+            changed_ids = docs.changed_promises(approved["text"], text)
+            source = policy.change_task(plan, approved["text"], text, changed_ids)
+            proposed = policy.ask(*source, policy.Proposal).model_dump()
+            response = reviews.stable(self.work, "proposal", source, proposed)
+            issues.extend(response["issues"])
+            issues.append(
+                "Resolve the edit before requesting fresh signatures. Launch remains blocked."
+            )
+        elif issues and not flexible:
             rows = rows or []
             response = {"summary": "Fix the register and sync again.", "affected": []}
 
@@ -358,7 +406,7 @@ class Workflow:
                     for row in response["promises"]
                     if row not in rows
                 ]
-        elif not issues or flexible:
+        elif not edited_review and (not issues or flexible):
             if flexible:
                 issues.extend(policy.review_candidates(plan, response))
                 if not draft:
@@ -434,6 +482,8 @@ class Workflow:
         snap["scenario_hash"] = digest(scenario)
         snap["runtime_hash"] = digest(snap["demo_runtime"])
         if approved:
+            snap["changed_promises"] = docs.changed_promises(approved["text"], text)
+            snap["prior_number"] = approved["number"]
             changed = set(response["affected"]) | {
                 p["id"] for p in rows if p not in approved["register"]
             }
@@ -459,8 +509,8 @@ class Workflow:
             self.state["proposal_visible"] = True
             save(self.file, self.state)
 
-    def _matches(self, s, *, public_only=False):
-        page = self.read()
+    def _matches(self, s, *, public_only=False, page=None):
+        page = page or self.read()
         require(
             page.doc == s["doc"]
             and page.tab == s["tab"]
@@ -651,7 +701,8 @@ class Workflow:
         try:
             version = self.select(run)
             s = version["snapshot"]
-            require(phase == "post" or version is self.current, "Stale execution")
+            archive = s.get("review_only") is True
+            require(phase == "post" or version is self.current or archive, "Stale execution")
             out.update(version=s["version"], run=s["run"], setup=s["setup"])
             require(
                 phase in ("pre", "post")
@@ -660,8 +711,23 @@ class Workflow:
                 and (run is None or s["run"] == run),
                 "Wrong experiment, setup, phase or execution",
             )
-            require(version.get("review") == digest(s) and not s["issues"], "Unreviewed register")
-            if s.get("practice"):
+            if version.get("review") != digest(s) or (not archive and s["issues"]):
+                return dict(
+                    out,
+                    reasons=["Unreviewed register", *s.get("issues", [])],
+                    changed_promises=s.get("changed_promises", []),
+                )
+            if archive:
+                require(
+                    phase == "pre"
+                    and s["folder"] == self.state["folder"]
+                    and all(
+                        records.public_id(self.work, a) == v["key"]
+                        for a, v in s["registry"].items()
+                    ),
+                    "Review only. Check phase, folder and registered keys.",
+                )
+            elif s.get("practice"):
                 require(self.trust(s, True) == s["registry"], "Changed signer keys")
             else:
                 policy.validate(s["plan"], s["register"])
@@ -675,7 +741,7 @@ class Workflow:
             with tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 paths = storage.restore(self.google, s["folder"], self.work, s, phase, root)
-                required = (["plan"] if s.get("practice") else ["plan", "preflight"]) + (
+                required = (["plan"] if s.get("practice") or archive else ["plan", "preflight"]) + (
                     ["results"] if phase == "post" else []
                 )
                 for item in required:
@@ -692,10 +758,33 @@ class Workflow:
                         "Unconfirmed local execution",
                     )
                 else:
-                    self._matches(s)
-                    require(
-                        observed(self.work, s) is None, "Already attempted. Review before restart."
-                    )
+                    page = self.read()
+                    require(page.doc == s["doc"] and page.tab == s["tab"], "Wrong document or tab")
+                    plan, text = page.inputs()
+                    changed = docs.changed_promises(s["text"], text)
+                    out["changed_promises"] = changed
+                    stale = (plan, text) != (s["plan"], s["text"]) or version is not self.current
+                    if stale:
+                        details = ", ".join(changed) or "plan or version"
+                        result["reasons"].insert(
+                            0,
+                            f"Material Doc change ({details}). Earlier signatures are stale."
+                            " Sync for review.",
+                        )
+                        result["statuses"] = {
+                            a: "stale" if status == "approved" else status
+                            for a, status in result["statuses"].items()
+                        }
+                        result.update(ready=False, exemption_verified=False, outcomes={})
+                    elif not archive:
+                        self._matches(s, page=page)
+                        require(
+                            observed(self.work, s) is None,
+                            "Already attempted. Review before restart.",
+                        )
+                    out["commitment_current"] = {
+                        a: status == "approved" for a, status in result["statuses"].items()
+                    }
                 out.update(result, restored=paths)
         except reviews.ReviewFailed:
             raise

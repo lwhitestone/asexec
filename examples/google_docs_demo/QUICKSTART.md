@@ -41,13 +41,31 @@ records it accurately and leaves the duty unmet.
 Use a private, single-tab Doc with fictional data and no existing register.
 Resume a marked Doc using its original work directory.
 
-**Edit or resume.** Press Enter at review to pause. Edit the plan or a table cell.
-Keep the ID and timing above the action in the first cell. Put each signer on
-a separate line. Keep the same terminal and run this again.
+### If you edit the plan or a promise
+
+1. Edit the Google Doc. Keep the ID and timing above the action and each signer
+   on a separate line. The version updates on sync. No manual renumbering is needed.
+2. Ask the agent **“Sync my edits and show what changed before requesting signatures.”**
+   Or use the same work directory in your terminal.
+
+```sh
+uv run python -m examples.google_docs_demo sync --work "$work"
+```
+
+3. Review the new version in the Doc. An old signature still verifies the old
+   text. It cannot approve an edit. If a promise now exempts something the plan
+   requires, restore the promise or revise the plan to describe the exception.
+   Sync again. No one signs automatically.
+4. Resume practice. Repeat steps 3–7 for the new version.
 
 ```sh
 uv run python -m examples.google_docs_demo practice --work "$work"
 ```
+
+**To check without editing**, ask the agent “Verify the current plan” or run
+`uv run python -m examples.google_docs_demo verify --work "$work" --phase pre`.
+Use `ready` and `reasons` for the decision. A link alone cannot show that the
+signature still covers today's text. The register has no signature count.
 
 The tool reviews each step privately. Three consecutive unchanged reviews are
 required before publication. After 50 unsuccessful passes it stops without

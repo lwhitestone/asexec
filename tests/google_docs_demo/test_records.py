@@ -292,3 +292,54 @@ def test_u9_stopped_report_cannot_be_signed_or_close_the_run(ready):
     app.publish()
     checked = app.check("post")
     assert not checked["ready"] and not checked["promises_fulfilled"]
+
+
+def test_recover_review_only_request_from_journal(app):
+    from examples.google_docs_demo import docs, policy, records
+    from examples.google_docs_demo.acceptance import replay
+    from examples.google_docs_demo.workflow import Workflow
+
+    replay(app, until=1)
+    source = app.sync()
+    row = dict(source["register"][0], applies="Approval")
+    s = dict(
+        source,
+        review_only=True,
+        register=[row],
+        text=docs.register([row]),
+        number=5,
+        run="1" * 32,
+        version="review-5",
+        registry={a: source["registry"][a] for a in row["actors"]},
+    )
+    del s["issues"]
+    packet = dict(
+        snapshot=s,
+        review=policy.digest(s),
+        requests={a: records.request(s, a) for a in s["registry"]},
+    )
+    records.save(app.work / "files" / records.prefix(s) / "plan.json", s)
+    with pytest.raises(ValueError, match="not bound"):
+        app.recover_review(packet)
+    app.log(
+        "accepted local requests",
+        run=s["run"],
+        review=packet["review"],
+        requests=policy.digest(packet["requests"]),
+    )
+    app.recover_review(packet)
+    app.recover_review(packet)
+    assert len(app.state["versions"]) == 2
+    app.read().edit(app.google, docs.REGISTER, s["text"])
+    for a in s["registry"]:
+        records.sign(app.work, s, a)
+    app.publish()
+    reopened = Workflow(app.work, app.google)
+    result = reopened.check(run=s["run"])
+    assert not result["ready"] and result["commitment_current"]["pat"]
+    assert "Review only" in str(result["reasons"])
+    app.read().edit(
+        app.google, docs.REGISTER, s["text"].replace(row["commitment"], "Changed approval")
+    )
+    stale = reopened.check(run=s["run"])
+    assert stale["statuses"]["pat"] == "stale" and stale["changed_promises"] == ["P1"]

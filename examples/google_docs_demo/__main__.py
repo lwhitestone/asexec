@@ -103,7 +103,7 @@ def report(app):
         show(app.report("john", exceptions=exceptions, reviewed=observations))
 
 
-def verify(app, phase, update):
+def verify(app, phase, update, *, run=None):
     if update:
         require(app.current["requests"], "Review and request approvals first")
         s = app.snapshot
@@ -129,7 +129,7 @@ def verify(app, phase, update):
                 )
             )
             raise SystemExit(1) from exc
-    result = app.check(phase)
+    result = app.check(phase, run=run)
     if update:
         if phase == "post":
             n, complete = 7, result["records_accounted_for"]
@@ -193,7 +193,7 @@ def operate(app, args):
         case "report":
             report(app)
         case "verify":
-            verify(app, args.phase, args.update)
+            verify(app, args.phase, args.update, run=args.run_id)
 
 
 def doc_id(value):
@@ -229,9 +229,12 @@ def main():
     parser.add_argument("--until", type=int, choices=range(1, 8), default=7)
     parser.add_argument("--phase", choices=["pre", "before", "post"], default="pre")
     parser.add_argument("--actor")
+    parser.add_argument("--run-id", help="Verify one execution against its saved records")
     parser.add_argument("--accept", help="review token from sync or clone")
     parser.add_argument("--update", action="store_true", help="publish and refresh on verify")
     args = parser.parse_args()
+    if args.run_id and (args.operation != "verify" or args.update):
+        parser.error("--run-id requires read-only verify")
     if args.phase == "before" and args.operation != "sign":
         parser.error("Use sign --phase before or verify --phase pre")
     if args.reextract and args.operation != "sync":

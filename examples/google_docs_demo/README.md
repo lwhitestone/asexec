@@ -36,7 +36,7 @@ directory and an unmarked draft to change it. The tool never messages anyone.
 Read every proposal critically. The agent can miss a duty or split one incorrectly.
 Edit the plan and table together if they disagree. In the first cell keep the
 promise ID and timing above the action. Each signer has a separate line in
-the second column. Commitment counts signatures. Fulfillment shows the result requirement. If the promise
+the second column. Fulfillment shows the result requirement. If the promise
 is to approve a plan, the signed approval can itself be the record.
 
 After verification, a linked name opens that person’s signed promise. The
@@ -48,9 +48,9 @@ For a new duty, insert a row with a new ID. Give the source after the ID,
 using L1 for the first plan line, L2 for the second, or a clause such as C4.
 For example, add this row to the sample.
 
-| Promise | Who signs | Commitment | Fulfillment |
-| --- | --- | --- | --- |
-| P3 L1 After run<br>Review the archived counts after landing. | Casey<br>Morgan | 0 of 2 signed | Joint count review |
+| Promise | Who signs | Fulfillment |
+| --- | --- | --- |
+| P3 L1 After run<br>Review the archived counts after landing. | Casey<br>Morgan | Joint count review |
 
 Repeat `practice` to see what needs review. Deleting a required promise alone
 blocks approval. Restore it or revise the underlying plan and reconcile all duties.
@@ -209,9 +209,9 @@ refuse changed inputs even before sync.
   evidence with its required signer and an additional reviewer. For example,
   append this row to the register, sync and review P14.
 
-| Promise | Who signs | Status |
+| Promise | Who signs | Fulfillment |
 | --- | --- | --- |
-| P14 C4 Before each launch<br>Review the inventory together for synthetic identities and test credentials. | Alex Sample<br>Jane Doe | 0 of 2 signed. Inventory of tools, identities and credentials |
+| P14 C4 Before each launch<br>Review the inventory together for synthetic identities and test credentials. | Alex Sample<br>Jane Doe | Inventory of tools, identities and credentials |
 
 - Other duties need a matching [policy](policy.py) and evidence before approval.
   Formatting, generated statuses, record links and **Personal notes** do not

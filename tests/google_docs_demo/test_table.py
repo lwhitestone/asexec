@@ -26,7 +26,7 @@ def test_read_edits_without_promoting_status_or_changing_owners():
     rows = table.decode(body, mark)
     assert rows[0]["actors"] == ["Ari", "Sam"]
     assert rows[0]["clauses"] == ["L7"]
-    assert table.cells(rows) == grid
+    assert table.cells(rows) == [table.TIMED, [*grid[1][:2], "Signed log"]]
     grid[1][0] = "P1  After inspection\nRecord all readings"
     grid[1][1] = "Ari"
     grid[1][2] = "Signed record of all readings"
@@ -84,11 +84,12 @@ def test_marker_positions_use_utf16_and_keep_real_files_out_of_the_table():
     markers = [r["createNamedRange"] for r in requests if "createNamedRange" in r]
     assert markers[1]["name"] == "risk.sources.P2.L3.L4"
     assert markers[1]["range"]["startIndex"] - markers[0]["range"]["startIndex"] == 7 + docs.units(
-        "Review 🛶\nJo\nLee0 of 2 signed. LogP2  After"
+        "Review 🛶\nJo\nLeeLogP2  After"
     )
     visible = [r["insertText"]["text"] for r in requests if "insertText" in r]
     assert not any("L1" in v or "|" in v for v in visible)
-    assert set(table.HEADER) <= set(visible)
+    assert set(table.TIMED) <= set(visible)
+    assert not any(" of 2 signed" in text for text in visible)
 
 
 def test_timed_register_ignores_forged_counts_and_preserves_result_requirements():
@@ -119,12 +120,14 @@ def test_timed_register_ignores_forged_counts_and_preserves_result_requirements(
         ),
     ]
     grid = table.cells(rows)
-    assert grid[0] == ["Promise", "Who signs", "Commitment", "Fulfillment"]
-    grid[1][2] = "Approved by everyone"
+    assert grid[0] == ["Promise", "Who signs", "Fulfillment"]
+    assert grid[1][2] == "By approval"
+    legacy = [table.LEGACY_TIMED] + [[a, b, "Approved by everyone", c] for a, b, c in grid[1:]]
     ranges = {f"risk.sources.P{i}.L{i}": {"namedRanges": [{}]} for i in range(1, 4)}
     proofs = {}
     assert table.decode(native(grid), ranges, proofs) == rows and not proofs
-    grid[2][3] = "Log and witness"
+    assert table.decode(native(legacy), ranges, {}) == rows
+    grid[2][2] = "Log and witness"
     assert table.decode(native(grid), ranges)[1]["evidence"] == "Log and witness"
 
 
@@ -148,7 +151,7 @@ def test_native_trailing_obligation_requires_review():
                     table=native(
                         [
                             table.TIMED,
-                            ["P1  Before launch\nCheck weather", "Jo ", "0 of 1 signed", "Report"],
+                            ["P1  Before launch\nCheck weather", "Jo ", "Report"],
                         ]
                     ),
                 ),

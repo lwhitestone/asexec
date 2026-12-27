@@ -4,7 +4,8 @@ import re
 
 from .policy import PHASES, require
 
-TIMED = ["Promise", "Who signs", "Commitment", "Fulfillment"]
+LEGACY_TIMED = ["Promise", "Who signs", "Commitment", "Fulfillment"]
+TIMED = ["Promise", "Who signs", "Fulfillment"]
 GUIDE = (
     "Sign each promise before launch. An approval needs no second signature. "
     "For other promises, each signer signs the result when due and includes any required evidence."
@@ -26,16 +27,14 @@ def status(names, count, evidence):
 
 
 def cells(promises):
-    timed = all(row["applies"] in PHASES for row in promises)
-    matrix = [TIMED if timed else HEADER]
+    matrix = [TIMED]
     for row in promises:
         names = row["actors"]
         matrix.append(
             [
                 f"{row['id']}  {row['applies']}\n{row['commitment']}",
                 "\n".join(names) or "Unassigned",
-                status(names, 0, "Signed decision" if timed else row["evidence"]),
-                *([row["evidence"]] if timed else []),
+                row["evidence"],
             ]
         )
     return matrix
@@ -54,7 +53,7 @@ def insert(tab, at, matrix, width):
         return dict(tabId=tab, startIndex=i, endIndex=i + n)
 
     n = len(matrix[0])
-    widths = (0.42, 0.18, 0.18, 0.22) if n == 4 else (0.49, 0.21, 0.3)
+    widths = (0.49, 0.21, 0.3)
     start = loc(at + 1)
     batch = [dict(insertTable=dict(rows=len(matrix), columns=n, location=loc(at)))]
     for col, fraction in enumerate(widths):
@@ -135,8 +134,7 @@ def decode(table, ranges, proofs=None):
     grid = [[value(c) for c in row["tableCells"]] for row in table["tableRows"]]
     require(
         grid
-        and grid[0]
-        in (TIMED, HEADER, [*HEADER[:2], "Required evidence"], [*HEADER[:2], "Fulfillment"])
+        and grid[0] in (TIMED, LEGACY_TIMED, HEADER, [*HEADER[:2], "Required evidence"])
         and all(len(row) == len(grid[0]) for row in grid),
         "Restore the promise columns and header row",
     )
@@ -234,7 +232,7 @@ def format_requests(tab, start, end, rows, style):
     width -= sum(style.get(k, {}).get("magnitude", 72) for k in ("marginLeft", "marginRight"))
     require(width >= 200, "Insufficient space for the register")
     grid = cells(rows)
-    legend = GUIDE if grid[0] == TIMED else LEGEND
+    legend = GUIDE if all(row["applies"] in PHASES for row in rows) else LEGEND
     batch = [
         dict(deleteContentRange=dict(range=dict(tabId=tab, startIndex=start, endIndex=end))),
         dict(insertText=dict(location=dict(tabId=tab, index=start), text=legend)),

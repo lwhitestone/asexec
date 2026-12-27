@@ -44,9 +44,13 @@ before running a fixed local fixture. Results remain attributable to one executi
 
 An unsigned promise is a proposal. Each signer makes a commitment by
 signing an AsExec preregistration for the exact version, setup and run.
-The four columns are **Promise**, **Who signs**, **Commitment** and
+The three columns in the author’s register are **Promise**, **Who signs** and
 **Fulfillment**. Each name links to the verified commitment. Each result
-links to the same person's postregistration.
+links to the same person's postregistration. Omit signature counts. On sync,
+clear stale links, preserve the edited text, identify changed promises and
+require fresh review. The original records remain in the private archive.
+Read-only verification uses the session's selected execution. A valid native
+signature can have a false `commitment_current` value after a Doc edit.
 
 | Type | Before launch | After the run |
 | --- | --- | --- |
