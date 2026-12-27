@@ -57,7 +57,7 @@ signature can have a false `commitment_current` value after a Doc edit.
 
 | Type | Before launch | After the run |
 | --- | --- | --- |
-| Approval | Fulfilled when all required signatures are verified. A missing or invalid signature leaves the duty open. | Nothing further. |
+| Approval | Fulfilled when everyone listed has signed. A missing or invalid signature leaves the duty open. | Nothing further. |
 | Before launch | Each signer commits, then signs a successful result with any required evidence. | Reverify the existing result. |
 | After run | Each signer commits. A future result cannot block launch. | Each signer signs the actual outcome with any required evidence. |
 

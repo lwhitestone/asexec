@@ -15,13 +15,14 @@ LEGACY_GUIDE = (
     "Signed results and evidence links appear below the timing in Fulfillment."
 )
 TIMING = {
-    "Approval": "Fulfilled when all required signatures are verified.",
+    "Approval": "Fulfilled when everyone listed has signed.",
     "Before launch": "Before experiment starts",
     "After run": "After experiment completes",
 }
 BY_LABEL = {label: key for key, label in TIMING.items()}
-# Older documents used this label for approval by signature.
+# Older documents used these labels for approval by signature.
 BY_LABEL["Not required"] = "Approval"
+BY_LABEL["Fulfilled when all required signatures are verified."] = "Approval"
 NEEDED = "\nEvidence needed · "
 OLD_GUIDE = (
     "Sign each promise before launch. An approval needs no second signature. "

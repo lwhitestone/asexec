@@ -124,7 +124,7 @@ def test_timed_register_ignores_forged_counts_and_preserves_result_requirements(
     assert grid[1] == [
         "P1\nApprove plan",
         "Pat",
-        "Fulfilled when all required signatures are verified.",
+        "Fulfilled when everyone listed has signed.",
     ]
     assert grid[2] == ["P2\nTest stop\nEvidence needed · Log", "Jo", "Before experiment starts"]
     assert grid[3] == ["P3\nArchive", "Jo", "After experiment completes"]
@@ -142,8 +142,9 @@ def test_timed_register_ignores_forged_counts_and_preserves_result_requirements(
     assert table.decode(native(grid), ranges, proofs) == rows and not proofs
     assert table.decode(native(legacy), ranges, {}) == rows
     previous = deepcopy(grid)
-    previous[1][2] = "Not required"
-    assert table.cells(table.decode(native(previous), ranges, {})) == grid
+    for label in ("Not required", "Fulfilled when all required signatures are verified."):
+        previous[1][2] = label
+        assert table.cells(table.decode(native(previous), ranges, {})) == grid
     previous[1][2] = "Fulfilled"
     with pytest.raises(ValueError, match="timing"):
         table.decode(native(previous), ranges, {})
