@@ -237,6 +237,32 @@ def test_clear_native_row_keeps_later_signature_on_its_own_promise():
         table.decode(rows, {}, {})
 
 
+def test_unsigned_note_and_link_do_not_change_the_promise_or_grant_approval():
+    grid = native([table.TIMED, ["P5 L1\nInspect", "Jo", "Before experiment starts"]])
+    notes, proofs = {}, {}
+    original = table.decode(grid, {}, proofs, notes)
+    cell = grid["tableRows"][1]["tableCells"][2]
+    line = deepcopy(cell["content"][0])
+    run = line["paragraph"]["elements"][0]["textRun"]
+    run.update(
+        content="Done. Check it. 🧪\n", textStyle={"link": {"url": "https://example.org/log"}}
+    )
+    cell["content"].append(line)
+    assert table.decode(grid, {}, proofs, notes) == original
+    assert notes == {"P5": {"text": "Done. Check it. 🧪", "links": ["https://example.org/log"]}}
+    assert not proofs and not table.author_links(grid)
+
+
+def test_move_only_hidden_sources_for_unique_unchanged_lines():
+    grid = native([table.TIMED, ["P3\nInspect", "Jo", "Before experiment starts"]])
+    data = table.decode(grid, {"risk.sources.P3.L3": {"namedRanges": [{}]}})
+    earlier = dict(plan="Plan\nCheck\nInspect", register=data)
+    assert table.moved_sources(grid, earlier, "Plan\nInspect", data)[0]["clauses"] == ["L2"]
+    assert table.moved_sources(grid, earlier, "Inspect\nInspect", data) == data
+    explicit = native([table.TIMED, ["P3 L3\nInspect", "Jo", "Before experiment starts"]])
+    assert table.moved_sources(explicit, earlier, "Plan\nInspect", data) == data
+
+
 @pytest.mark.parametrize("column", [0, 2])
 def test_receipt_link_reused_on_an_input_requires_review(column):
     grid = native([table.TIMED, ["P1 L1\nInspect", "Jo", "Before experiment starts"]])

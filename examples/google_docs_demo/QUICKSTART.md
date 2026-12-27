@@ -24,6 +24,7 @@ The agent reads the text in the Doc and never follows those links.
 > Show me the Doc, the promises and the saved work path. Wait for my approval.
 
 Open **Promise register** at the end. Check each duty, signer and timing.
+The only real run adds five integers locally.
 
 **2. Request, sign and check**
 
@@ -31,9 +32,9 @@ Open **Promise register** at the end. Check each duty, signer and timing.
 > their promises. As Casey, report “Tide checked at 08:00” and sign that
 > result. Verify readiness and stop before launch.
 
-**Waiting for** lists pending signers. Click a linked name to see that
-person’s signature covering all their promises. Look under **Fulfillment**
-for results and evidence. An approval is complete when everyone signs.
+**Waiting for** lists pending signers. Click a name to see who signed
+that promise and when. An approval is complete when everyone signs.
+For checks, look under **Fulfillment** for a signed result and any evidence.
 
 **3. Run and close**
 
@@ -49,7 +50,7 @@ Allow several minutes for Google and model calls.
   list the fictional signers for practice. Headings are optional. Use the body only.
   Remove page headers, footers, footnotes and embedded objects.
 - **One coworker** — Ask “Show me what I need to sign as Casey.” Approve
-  or decline the whole list. Typing a name in the Doc never signs.
+  or decline one ID or the list. Each promise gets its own signed timestamp.
 - **Check signatures** — Ask “Verify signatures against this Doc and refresh
   the register.” Changed wording or link destinations make earlier signatures
   stale. A linked name opens a verified record after a successful refresh.
@@ -57,8 +58,10 @@ Allow several minutes for Google and model calls.
   and show what changed.” Keep the register. A deleted duty still required
   by the plan blocks signing. Restore it or retire it in the plan. Sync,
   review the new version and repeat from message 2.
-- **One result** — Ask “Save a draft for P2 with this evidence.” Correct
-  or clear it before submitting the report. Each signer signs their results.
+- **One result** — Tell the agent what happened or type a note below the
+  timing in **Fulfillment**. Ask “Use my P1 note to draft the result.”
+  Include any evidence the promise requires. Review the team’s results
+  for that stage, then ask to sign yours. The agent adds the links.
 - **Missing result** — Ask “Verify and refresh the Doc.” A deleted link can
   be restored. A missing signed record blocks verification.
 - **Resume** — Give the agent the saved work path and ask what remains.

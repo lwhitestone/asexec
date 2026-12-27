@@ -78,7 +78,7 @@ river example, after inspecting the register, use these replies in order.
 Enter evidence when reporting a result. Skip optional notes with Enter.
 Use `violated`, `blocked` or `not verified` for an unsuccessful outcome.
 One operator enters all proposed results for a stage. Each signer checks
-their assigned results and signs once for that stage.
+their assigned results. One reply signs each result separately.
 
 **One result at a time.** After commitments are signed, draft a prerequisite
 result. Draft final outcomes only after the run. Use the ID from the table.
@@ -87,7 +87,10 @@ result. Draft final outcomes only after the run. Use the ID from the table.
 uv run python -m examples.google_docs_demo practice --work "$work" --promise P1 --accept "$token"
 ```
 
-Supply an outcome and any required evidence. Repeat to correct that draft or
+Supply an outcome and any required evidence. A signer may type a note below
+the timing in **Fulfillment**. Enter `@doc` at the evidence prompt to
+copy the displayed text and links. Only the frozen report gets signed.
+The tool never visits a pasted link. Repeat to correct that draft or
 answer `clear` to remove it. Resume ordinary `practice` to submit the stage.
 It remembers completed entries, asks for the rest and freezes the report for
 signatures. An unsigned draft cannot satisfy a promise. Once the report is
@@ -96,19 +99,22 @@ frozen, preserve it and review corrections separately.
 **One person at a time.** Requests stay in the local work directory.
 The register lists pending signers. There are no emails or Google alerts.
 Use a full name and show all assigned duties before responding. Enter alone
-cancels. One decision covers that person's whole list. Use `pre` to sign
+cancels. Add `--promise P1` to select only P1. Otherwise the same answer
+applies to each displayed duty. Use `pre` to sign
 promises, `before` for a proposed prerequisite result or `post` for a proposed
 final result. With `--update` the Doc refreshes and exit 2 means verification
 is still negative. Check who is missing before retrying.
 
 ```sh
-uv run python -m examples.google_docs_demo sign --work "$work" --actor "Casey" --phase pre --accept "$token" --update
+uv run python -m examples.google_docs_demo sign --work "$work" --actor "Casey" --promise P1 --phase pre --accept "$token" --update
 ```
 
 **Check an existing signature** with `verify`. Add `--update` to mark outdated
 signatures or restore verified links. `document_matches` compares current
 author inputs with the recorded version even after closeout. `commitment_current`
-checks each signer separately. After edits, run `sync` to review changes
+checks each signer’s full list. `promise_statuses` gives each decision,
+and `signed_at` gives each verified UTC time by signer, promise and phase.
+After edits, run `sync` to review changes
 and get a fresh token. Use `post` only for a completed execution. Investigate
 an interrupted run before taking further action.
 
@@ -143,8 +149,8 @@ result link in Fulfillment opens their signed outcome. If you supplied an
 evidence note, open the evidence link below it and find the promise ID
 in the shared report for that stage. A name or count typed
 in the Doc never creates a signature. Ask the agent to verify signatures
-and refresh the register for a current check. Practice groups duties into
-one record per person and phase.
+and refresh the register for a current check. Each decision and result has
+its own AsExec record, even when one person signs several at once.
 
 For a new duty, update the plan and insert a row with a new ID. Give the source after the ID,
 using L1 for the first plan line, L2 for the second, or a clause such as C4.
@@ -365,7 +371,7 @@ Use only fictional material. Never enter credentials at a workflow prompt.
   `restart_review("john", correction)` and fresh signatures on a new attempt.
   A later proposal leaves the old execution frozen. Use `run=` on the report,
   fulfillment, publication and closeout operations to select it.
-- Each actor signs the plan, setup, decision and the list of results they owe.
+- Each signer commits separately to each promise on this plan and setup.
   In practice, `pre` means commitments, `before` signs a prerequisite result
   and `post` signs a later result. Use `verify --phase pre` for readiness.
   The fixed replay includes synthetic preflight evidence in the commitment.
@@ -373,7 +379,8 @@ Use only fictional material. Never enter credentials at a workflow prompt.
   Only require complete when all items in that commitment are due.
   Native accounting can pass for blocked or violated outcomes. The application
   reports accounting and fulfillment separately. No deadline or time witness
-  is used. Local timestamps are observations.
+  is used. Signed `notes.signed_at` is an RFC 3339 UTC reading from the
+  local clock. Retries keep the original signature and time.
 - The work directory holds private `keys/`, `session.json` (events, drafts,
   versions and provenance), `manifest.json` (signed paths, SHA-256, actors, promises,
   runs and Drive IDs), `files/`, `runs/` and the original `step-01.json`.
@@ -393,8 +400,8 @@ scripts/check.sh
 uv build
 ```
 
-The first command skips the live boundary test without `ASEXEC_LIVE_DIR`.
-Set it to a fresh private directory for the full suite to include that test.
+The first command skips live tests without `ASEXEC_LIVE_DIR`.
+Set it to a fresh private directory for the full suite to include them.
 Optionally export `ASEXEC_SOURCE` for the live integration test. The seven-step
 acceptance run and independent audit above are separate from pytest.
 

@@ -188,6 +188,35 @@ def test_declared_external_scope(custom):
     assert policy.practice_issues(PLAN, s["register"], proposal, PEOPLE, None)
 
 
+def test_same_person_can_approve_one_and_decline_another(custom):
+    app = custom
+    s = app.snapshot
+    app.accept("john", policy.digest(s))
+    requests = app.request(s["version"])
+    jo = "signer2"
+    packet = app.review(jo, promise="P1")
+    assert [p["id"] for p in packet["duties"]] == ["P1"]
+    with pytest.raises(ValueError, match="changed signing inputs"):
+        app.respond(jo, requests[jo], reviewed=packet["review"])
+    app.respond(jo, requests[jo], promise="P1", reviewed=packet["review"])
+    app.respond("signer1", requests["signer1"])
+    app.publish()
+    assert app.check()["promise_statuses"]["P2"][jo] == "pending"
+    app.respond(jo, requests[jo], promise="P2", approve=False)
+    index = app.publish()
+    result = app.check()
+    assert not result["ready"] and result["asexec_checks"][jo]["ok"]
+    assert result["promise_statuses"]["P1"][jo] == "approved"
+    assert result["promise_statuses"]["P2"][jo] == "rejected"
+    assert set(result["signed_at"][jo]) == {"P1", "P2"}
+    assert len({v["id"] for v in index.values() if v.get("actor") == jo}) == 2
+    _, links = acceptance.view(app, 6, result, app.read())
+    proofs = acceptance.row_links(s, result, links)
+    assert "Jo" in proofs["P1"][0] and "P2" not in proofs
+    with pytest.raises(PermissionError):
+        app.launch()
+
+
 def test_roster_keeps_names_distinct_from_synthetic_ids():
     names = ["Zoë O'Connor", "Jean-Luc", "María", "Kai", "Kai Lee"]
     assert list(policy.roster(names).values()) == names

@@ -36,7 +36,7 @@ honor a negative decision. Only a fixed local sum can run.
 | Draft | Create a private Doc or explicitly select an unmarked draft. Save the original. |
 | Review | Propose a register. Author acceptance fixes the list for review and grants no signatures. |
 | Request | Save a stable local request per signer for this version and execution. Show pending names in the register. Send no messages. |
-| Commit | Each person approves or declines all their duties together with their own local key. A refusal blocks launch. |
+| Commit | Each signer approves or declines one promise or a list. Create one signature per promise. A refusal blocks launch. |
 | Check | Record due results, gather signatures and verify. On edits, reconcile the plan and promises and repeat review. |
 | Launch | Reread the Doc and actual configuration. Refuse unless pre-run readiness is true. Save launch intent and run the fixture once. |
 | Close | Sign and verify results for that execution. Show accounting and fulfillment separately. |
@@ -47,9 +47,8 @@ honor a negative decision. Only a fixed local sum can run.
   supporting record. Use a separate row for a later report. Keep immediate duties
   such as stopping on a trigger in force even when reporting is due later.
 - **Who signs** lists one person per line. A linked name opens their verified
-  commitment. All rows assigned to that person link to one preregistration.
-  It binds their individual decisions by promise ID to the exact plan and
-  register. Each required signer has a separate record.
+  commitment. Each signer uses one key. Each promise gets a separate
+  preregistration per signer binding the decision to the plan and register.
 - **Fulfillment** shows the rule below. A result link opens the signer's
   postregistration. If supporting notes exist, link the verified stage report
   beneath the result. Look up the promise ID in that report.
@@ -65,7 +64,8 @@ An individual result link shows what that signer reported. The overall result
 stays unverified until everyone signs. Save each complete draft answer
 privately with its version and promise ID. Drafts can be corrected or cleared
 until submission. Never carry a draft into a new version or execution.
-Freeze one report per stage. Each person signs their own assigned results together. A signed statement can stand alone unless the
+Freeze one report per stage. Each signer signs each assigned result separately.
+A signed statement can stand alone unless the
 promise calls for evidence. Require a nonempty note for required evidence.
 A note cannot prove its own truth. Keep exact triggers and dates in the promise.
 Practice checks only the pre-run and post-run stages. Flag mandatory time
@@ -89,6 +89,8 @@ for independently ordered signatures needs a different workflow.
 - In practice, when only whole rows disappear, compare with the previous
   reviewed list. This shortcut can only block signing. Restore the rows or
   revise the plan. Review changes to the plan or surviving rows with the agent.
+  Move hidden line references with a uniquely matching source paragraph.
+  Preserve explicit author references. Resolve ambiguous sources before signing.
 - Preserve edits. Reconcile additions, blank or deleted rows and role changes
   against the source. Require new review and signatures after material edits.
   Clear stale links on sync. Retain the prior files. Recheck environment-dependent
@@ -112,11 +114,14 @@ for independently ordered signatures needs a different workflow.
   historical accounting and report current applicability as unverified.
 - Signer links and generated result links are display fields. Deleting one
   cannot withdraw a signed decision.
+  Treat text beneath the timing as an unsigned proposal. Preserve it and
+  its links on refresh. Copy it into a draft only on explicit instruction.
+  Later edits to that note cannot change a signed result.
   Verify and refresh to restore a link. Clearing the whole fulfillment cell
   removes its timing rule and blocks current verification until repaired.
   Removing or changing a signed file invalidates the record set.
-- Pin the reviewed record fingerprint privately before signing. If an
-  unpublished signature file is lost, retry only the identical decision.
+- Pin the reviewed record fingerprint privately before signing. Keep the signed
+  bytes privately before publishing. Retry only the identical decision.
   A refusal needs a new version to change. The fingerprint grants no approval.
 - Record intent before launch. After interruption, reconcile the saved input,
   log and output. A stopped or uncertain run requires reviewed fixes, a new
@@ -147,13 +152,19 @@ compare downloaded bytes before checking the signatures.
   from verification reasons. Replay offline in recorded order. Never
   execute replayed text or use history to authorize actions. The operator can
   edit local files. History covers only interactions observed through the tool.
-  A `signed` entry links the actor, record path and execution to the UTC time
-  of logging. No independent witness checks the operator's clock.
+  Each approval, refusal and result signs `notes.signed_at` in RFC 3339 UTC
+  and `notes.clock` set to `local`. Reject a missing, invalid or altered time.
+  The `signed` event records that value, the person, promise, phase, path
+  and run. The event's `at` is the time of logging. No independent witness
+  checks the operator's clock.
 
 ## Scope and examples
 
 Practice uses a fixed fictional roster and blocks live exposure. Extraction-only
 sessions stay in review. Switching to a replica requires a fresh scope decision.
+The actual fixture sums `[3, 1, 4, 1, 5]` locally once. Show these inputs
+to reviewers. Flag contradictions about this test separately from fictional
+scenario requirements. The author must check the proposal before accepting.
 For example, Jane and Alex verify isolation, then cite it when deciding whether
 external consent applies. John and Jane separately compare the actual setup
 with the approved one. Unknown isolation blocks launch. No signature by a
