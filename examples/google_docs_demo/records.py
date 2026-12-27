@@ -259,6 +259,12 @@ def confirm(root, path, key_id, expected):
     )
 
 
+def confirm_commitments(root, s):
+    for actor, identity in s["registry"].items():
+        path = inside(root, prefix(s) + actor + ".json")
+        confirm(root, path, identity["key"], body(root, s, actor))
+
+
 def sign(work, s, actor, *, reject=False, report=None, reviewed=None):
     root = work / "files"
 

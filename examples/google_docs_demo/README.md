@@ -70,6 +70,19 @@ Use `violated`, `blocked` or `not verified` for an unsuccessful outcome.
 One operator enters all proposed results for a stage. Each signer checks
 their assigned results and signs once for that stage.
 
+**One result at a time.** After commitments are signed, draft a prerequisite
+result. Draft final outcomes only after the run. Use the ID from the table.
+
+```sh
+uv run python -m examples.google_docs_demo practice --work "$work" --promise P1 --accept "$token"
+```
+
+Supply an outcome and any required evidence. Repeat to correct that draft or
+answer `clear` to remove it. Resume ordinary `practice` to submit the stage.
+It remembers completed entries, asks for the rest and freezes the report for
+signatures. An unsigned draft cannot satisfy a promise. Once the report is
+frozen, preserve it and review corrections separately.
+
 **One person at a time.** Once requests exist, use a full name. Read the
 listed duties before responding. Enter alone cancels. Use `pre` to sign
 promises, `before` for a proposed prerequisite result or `post` for a proposed

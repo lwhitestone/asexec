@@ -903,9 +903,7 @@ class Workflow:
             root = self.work / "files"
 
             def prepare():
-                for a in s["registry"]:
-                    path = inside(root, prefix(s) + a + ".json")
-                    records.confirm(root, path, s["registry"][a]["key"], records.body(root, s, a))
+                records.confirm_commitments(root, s)
                 report = dict(
                     run=s["run"],
                     setup=s["setup"],

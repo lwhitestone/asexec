@@ -1,6 +1,6 @@
 """Interactive rehearsal for an operator's own fictional plan and signer roster."""
 
-from . import docs, history, records
+from . import docs, history, records, reviews
 from .acceptance import display
 from .policy import digest, require, roster
 from .workflow import completed, observed
@@ -46,20 +46,59 @@ def collect(app, phase, sign):
             sign(app, actor, phase)
 
 
-def evidence(rows):
+def draft_result(app, row):
+    """Keep one complete answer per promise in this version until the report is frozen."""
+    pid = row["id"]
+    drafts = app.current.setdefault("drafts", {})
+    print(pid, row["commitment"], row["applies"], row["evidence"], sep=" / ")
+    if pid in drafts:
+        print("Current draft", drafts[pid], "Type clear to remove it.")
+    outcome = history.answer("Outcome (fulfilled, violated, blocked, not verified): ").strip()
+    if pid in drafts and outcome == "clear":
+        del drafts[pid]
+        app.log("cleared draft result", promise=pid)
+        return
+    require(outcome in ("fulfilled", "violated", "blocked", "not verified"), "Invalid outcome")
+    optional = row["evidence"] == "Signed result"
+    prompt = "Optional note (Enter to skip): " if optional else "Fictional result evidence: "
+    note = history.answer(prompt).strip()
+    require(optional or note, "Missing evidence")
+    drafts[pid] = reviews.checked(app.work, "draft result", lambda: [outcome, note])
+    app.log("drafted result", promise=pid)
+    print(f"{pid} saved locally. Still unsigned.")
+
+
+def report(app, phase):
+    observations = app.read().part(docs.OBS) if phase == "post" else None
     notes, exceptions = {}, {}
-    for row in rows:
+    due = records.due(app.snapshot, phase)
+    for row in app.snapshot["register"]:
         pid = row["id"]
-        print(pid, row["commitment"], row["applies"], row["evidence"], sep=" / ")
-        outcome = history.answer("Outcome (fulfilled, violated, blocked, not verified): ").strip()
-        require(outcome in ("fulfilled", "violated", "blocked", "not verified"), "Invalid outcome")
+        if pid not in due:
+            continue
+        if pid not in app.current.get("drafts", {}):
+            draft_result(app, row)
+        outcome, notes[pid] = app.current["drafts"][pid]
         if outcome != "fulfilled":
             exceptions[pid] = outcome
-        optional = row["evidence"] == "Signed result"
-        prompt = "Optional note (Enter to skip): " if optional else "Fictional result evidence: "
-        notes[pid] = history.answer(prompt).strip()
-        require(optional or notes[pid], "Missing evidence")
-    return notes, exceptions
+    app.report("john", phase=phase, exceptions=exceptions, reviewed=observations, evidence=notes)
+    if app.current.pop("drafts", None):
+        app.log("report frozen for signing", phase=phase)
+
+
+def one_result(app, base, pid):
+    s = app.snapshot
+    require(app.current["requests"], "Request and sign the promises first")
+    if pid in records.due(s, "before"):
+        require(not observed(app.work, s), "The fixture already started")
+        records.confirm_commitments(app.work / "files", s)
+        path = base / "preflight.json"
+    else:
+        require(pid in records.due(s, "post"), "Use a listed promise that needs a result")
+        completed(app.work, s)
+        path = base / "results.json"
+    require(not path.exists(), "The report is frozen for signing. Review a correction separately.")
+    draft_result(app, next(row for row in s["register"] if row["id"] == pid))
 
 
 def guide(app, args, sign, verify):
@@ -73,6 +112,9 @@ def guide(app, args, sign, verify):
     if token := getattr(args, "accept", None):
         require(token == digest(s), "The plan changed. Review the new register first.")
     base = app.work / "files" / records.prefix(s)
+    if pid := getattr(args, "promise", None):
+        one_result(app, base, pid)
+        return
     if not app.current["requests"]:
         if app.current.get("review") != digest(s):
             require(
@@ -102,10 +144,7 @@ def guide(app, args, sign, verify):
                     decision["reasons"] == ["Pre-run fulfillment pending"],
                     " ".join(decision["reasons"]),
                 )
-                notes, exceptions = evidence(
-                    [r for r in s["register"] if r["id"] in records.due(s, "before")]
-                )
-                app.report("john", phase="before", exceptions=exceptions, evidence=notes)
+                report(app, "before")
             collect(app, "before", sign)
         verify(app, "pre", True)
         require(
@@ -115,11 +154,7 @@ def guide(app, args, sign, verify):
         app.launch()
     print(completed(app.work, s))
     if not (base / "results.json").exists():
-        observations = app.read().part(docs.OBS)
-        notes, exceptions = evidence(
-            [r for r in s["register"] if r["id"] in records.due(s, "post")]
-        )
-        app.report("john", exceptions=exceptions, reviewed=observations, evidence=notes)
+        report(app, "post")
     collect(app, "post", sign)
     verify(app, "post", True)
     print(app.state["doc_url"])

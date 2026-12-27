@@ -523,3 +523,46 @@ def test_paused_agent_does_not_accept_changed_register(custom):
     with pytest.raises(ValueError, match="plan changed"):
         operate(custom, args)
     assert not custom.current["requests"] and not custom.current.get("review")
+
+
+def test_fictional_coworkers_can_resume_and_correct_unsigned_notes(custom, monkeypatch):
+    s = custom.snapshot
+    custom.accept("john", policy.digest(s))
+    requests = custom.request(s["version"])
+    args = Namespace(
+        operation="practice",
+        pause=True,
+        people=None,
+        destination=None,
+        draft=None,
+        parent=None,
+        accept=policy.digest(s),
+        promise="P1",
+    )
+
+    def respond(*answers):
+        replies = iter(answers)
+        monkeypatch.setattr("builtins.input", lambda _: next(replies))
+        operate(custom, args)
+
+    for actor in requests:
+        custom.respond(actor, requests[actor])
+    respond("fulfilled", "Initial pump check")
+    fresh = type(custom)(custom.work, custom.google, custom.agent)
+    assert fresh.current["drafts"]["P1"] == ["fulfilled", "Initial pump check"]
+    assert not fresh.check()["ready"]
+    assert not (fresh.work / "files" / records.prefix(s) / "preflight.json").exists()
+    respond("clear")
+    assert not custom.current["drafts"]
+    respond("violated", "Pressure too low")
+    args.promise = "P2"
+    with pytest.raises(ValueError, match="No completed execution"):
+        respond("fulfilled", "Premature report")
+    args.promise = None
+    with pytest.raises(SystemExit) as failed:
+        respond("fulfill", "fulfill")
+    assert failed.value.code == 2 and not (custom.work / "runs").exists()
+    assert custom.check()["outcomes"]["P1"] == "violated"
+    args.promise = "P1"
+    with pytest.raises(ValueError, match="frozen"):
+        respond("clear")

@@ -275,11 +275,16 @@ def main():
     parser.add_argument("--until", type=int, choices=range(1, 8), default=7)
     parser.add_argument("--phase", choices=["pre", "before", "post"], default="pre")
     parser.add_argument("--actor")
+    parser.add_argument("--promise", help="Draft or clear one unsigned result in practice")
     parser.add_argument("--run-id", help="Verify one execution against its saved records")
     parser.add_argument("--accept", help="bind decisions to the reviewed snapshot")
     parser.add_argument("--update", action="store_true", help="publish and refresh on verify")
     parser.add_argument("--event", type=int, help="Read one full private history entry")
     args = parser.parse_args()
+    if args.promise is not None and (
+        not args.promise or args.operation != "practice" or not args.accept
+    ):
+        parser.error("Use practice --promise ID --accept TOKEN to draft one result")
     if args.actor and args.operation != "sign":
         parser.error("Use sign --actor for one person's decision")
     if args.accept and args.operation not in ("request", "sign", "practice"):

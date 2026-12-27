@@ -39,6 +39,8 @@ Allow several minutes for Google and model calls.
   explicitly. Typing a name in the Doc never signs.
 - **Edit, add or delete** — Update the plan and table together. Ask “Sync
   and show what changed.” Review the new version and repeat from message 2.
+- **One result** — Ask “Save a draft for P2 with this evidence.” Correct
+  or clear it before submitting the report. Each signer signs their results.
 - **Missing result** — Ask “Verify and refresh the Doc.” A deleted link can
   be restored. A missing signed record blocks verification.
 - **Resume** — Give the agent the saved work path and ask what remains.

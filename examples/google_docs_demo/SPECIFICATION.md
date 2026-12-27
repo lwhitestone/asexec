@@ -57,8 +57,10 @@ honor a negative decision. Only a fixed local sum can run.
 
 Split an approval that also requires supporting evidence into separate duties.
 An individual result link shows what that signer reported. The overall result
-stays unverified until everyone signs. Enter outcomes and fictional evidence once per stage. Each person signs their
-own assigned results together. A signed statement can stand alone unless the
+stays unverified until everyone signs. Save each complete draft answer
+privately with its version and promise ID. Drafts can be corrected or cleared
+until submission. Never carry a draft into a new version or execution.
+Freeze one report per stage. Each person signs their own assigned results together. A signed statement can stand alone unless the
 promise calls for evidence. Require a nonempty note for required evidence.
 A note cannot prove its own truth. Keep exact triggers and dates in the promise.
 Practice checks only the pre-run and post-run stages. Flag mandatory time
