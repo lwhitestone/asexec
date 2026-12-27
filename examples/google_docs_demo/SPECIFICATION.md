@@ -92,6 +92,9 @@ for independently ordered signatures needs a different workflow.
   Verify and refresh to restore a link. Clearing the whole fulfillment cell
   removes its timing rule and blocks current verification until repaired.
   Removing or changing a signed file invalidates the record set.
+- Pin the reviewed record fingerprint privately before signing. If an
+  unpublished signature file is lost, retry only the identical decision.
+  A refusal needs a new version to change. The fingerprint grants no approval.
 - Record intent before launch. After interruption, reconcile the saved input,
   log and output. A stopped or uncertain run requires reviewed fixes, a new
   execution ID and fresh approvals. Only the fixed example defines restart

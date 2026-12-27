@@ -378,3 +378,20 @@ def test_retry_does_not_acknowledge_another_signers_record(pending):
     records.save(path, manifest.sign(data, *wrong))
     with pytest.raises(ValueError, match=r"original signed commitment .*pat\.json"):
         pending.respond("pat", req)
+
+
+def test_lost_unpublished_refusal_cannot_be_changed_on_retry(pending):
+    request = pending.request(CLONE)["alex"]
+    pending.respond("alex", request, approve=False)
+    path = pending.work / "files" / records.prefix(pending.snapshot) / "alex.json"
+    original = path.read_bytes()
+    path.unlink()
+    resumed = Workflow(pending.work, pending.google, pending.agent)
+    with pytest.raises(ValueError, match="Conflicting record"):
+        resumed.respond("alex", request)
+    assert not path.exists()
+    resumed.respond("alex", request, approve=False)
+    assert path.read_bytes() == original
+    resumed.publish()
+    result = resumed.check()
+    assert result["statuses"]["alex"] == "rejected" and not result["ready"]

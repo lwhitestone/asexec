@@ -284,6 +284,10 @@ def sign(work, s, actor, *, reject=False, report=None, reviewed=None):
     require(secret.resolve() == secret and not secret.stat().st_mode & 0o077, "Unsafe key")
     key = keys.load_signing_key(str(secret))
     require(keys.derive_keyid(key[1]) == s["registry"][actor]["key"], "Wrong signing key")
+    # Pin the reviewed body before signing. Losing an unpublished file must
+    # never allow an opposite decision for the same actor, run and phase.
+    intent = inside(work / "intents", path.relative_to(root).as_posix())
+    save(intent, {"body": digest(expected)}, immutable=True)
     save(path, manifest.sign(expected, *key), immutable=True)
     history.note("signed", actor=actor, path=str(path.relative_to(root)), record=load_json(path))
 

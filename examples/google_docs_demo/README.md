@@ -143,7 +143,9 @@ Repeat `practice` to see what needs review. Deleting a required promise alone
 blocks approval. Restore it or explain retirement in the revised plan.
 Restore a cleared fulfillment rule in the cell and sync. If you deleted only a
 generated link, verify with `--update`. A missing signed file requires recovery
-of the original bytes. A pasted link or a second person's record cannot replace it.
+of the original bytes. If an unpublished signature file was lost, retry
+the identical decision from the same directory. Keep the private `intents`
+directory with the session. A pasted link or a second person's record cannot replace it.
 A refusal is permanent for that version. Revise the plan before seeking new
 signatures. For a partial run, repeat the command to collect outstanding responses.
 For a completed run, repeat it to recheck or use
