@@ -127,6 +127,9 @@ for independently ordered signatures needs a different workflow.
   Verify and refresh to restore a link. Clearing the whole fulfillment cell
   removes its timing rule and blocks current verification until repaired.
   Removing or changing a signed file invalidates the record set.
+- The fixed Epoch example uses one shared observations field. Its text and
+  link destinations belong to the signed report. Editing either marks all
+  results for that report stale. Keep the original accounting and approvals.
 - Pin the reviewed record fingerprint privately before signing. Keep the signed
   bytes privately before publishing. Retry only the identical decision.
   A refusal needs a new version to change. The fingerprint grants no approval.

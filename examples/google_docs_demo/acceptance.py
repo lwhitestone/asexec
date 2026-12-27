@@ -30,6 +30,7 @@ def view(app, step, decision, page):
     s = app.snapshot if step > 1 else None
     badge = docs.badge(s) if s else f"Approval version {LIVE}"
     status, explanation = STATUS[step - 1], STEPS[step - 1]
+    changed_report = False
     if step >= 4:
         require(
             decision
@@ -44,7 +45,16 @@ def view(app, step, decision, page):
                 "Blocked",
                 "Required records are missing or invalid. Do not start.",
             )
-        if step == 7 and not decision["records_accounted_for"]:
+        if "observations_hash" in decision:
+            require(
+                digest(page.observations()) == decision["observations_hash"],
+                "Observations changed. Verify again before review.",
+            )
+            changed_report = bool(decision.get("changed_fulfillments"))
+        if changed_report:
+            status = "Review required"
+            explanation = "The observations changed. Results cover only the saved report."
+        elif step == 7 and not decision["records_accounted_for"]:
             status, explanation = "Incomplete", "Required results are missing or unverified."
         elif step == 7 and not decision["promises_fulfilled"]:
             explanation = "The signed reports include an unmet or unverified commitment."
@@ -125,7 +135,8 @@ def view(app, step, decision, page):
             if decision["records_accounted_for"]:
                 lines.append("Pre-run checks passed for this execution.")
             lines.append(
-                f"Records accounted for = {decision['records_accounted_for']}"
+                ("Saved report only   •   " if changed_report else "")
+                + f"Records accounted for = {decision['records_accounted_for']}"
                 f"   •   Promises fulfilled = {decision['promises_fulfilled']}"
             )
         if decision["asexec_checks"]:
@@ -168,6 +179,8 @@ def view(app, step, decision, page):
             name = s["registry"][actor]["name"] if practice else NAMES[actor]
             states.append(f"{name} · {status}")
         outcome = decision["outcomes"].get(pid) if decision else None
+        if changed_report:
+            outcome = "stale"
         lines.append(
             f"{pid}   " + "   /   ".join(states) + (f"   →   {outcome}" if outcome else "")
         )
@@ -195,11 +208,11 @@ def view(app, step, decision, page):
                             label + suffix, base + records.filename(actor, pid, phase)
                         )
                 lines.append(entry)
-    if step == 7 and decision["records_accounted_for"]:
+    if step == 7 and decision["records_accounted_for"] and not changed_report:
         report = load_json(inside(app.work / "files", base + "results.json"))
         require(
-            parts[docs.OBS] == report["observations"],
-            "Observations changed since signing. Restore or review the report.",
+            page.observations() == records.report_observations(report),
+            "Observations changed. Review again.",
         )
         run = report["observed"]
         end = run["finish"]
@@ -293,7 +306,9 @@ def stage(app, n):
         decision = app.check("post")
         require(decision.get("document_matches"), "Author edits require sync before closeout")
         require(
-            decision["records_accounted_for"] and decision["promises_fulfilled"],
+            decision["ready"]
+            and decision["records_accounted_for"]
+            and decision["promises_fulfilled"],
             f"Closeout failed {decision['reasons']}",
         )
     if n in (4, 6, 7):

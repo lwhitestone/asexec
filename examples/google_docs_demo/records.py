@@ -52,7 +52,11 @@ def public_id(work, actor):
         public.resolve() == public and public.is_file() and public.stat().st_nlink == 1,
         "Unsafe public key path",
     )
-    return keys.derive_keyid(bytes.fromhex(json.loads(public.read_bytes())["public_key"]))
+    data = json.loads(public.read_bytes())
+    require(
+        isinstance(data, dict) and isinstance(data.get("public_key"), str), "Invalid public key"
+    )
+    return keys.derive_keyid(bytes.fromhex(data["public_key"]))
 
 
 def registry(work, *, people=None):
@@ -193,6 +197,13 @@ def changed_notes(report, current):
     """Check only the rows due in this report, including previously empty cells."""
     saved = report.get("doc_notes", {})
     return [pid for pid in report["outcomes"] if current.get(pid) != saved.get(pid)]
+
+
+def report_observations(report):
+    """Older reports bound plain text only. A new link still counts as an edit."""
+    return dict(
+        observations=report["observations"], observation_links=report.get("observation_links", [])
+    )
 
 
 def checks(s):

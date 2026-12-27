@@ -176,7 +176,10 @@ For example, add this row to the sample.
 
 Repeat `practice` to see what needs review. Deleting a required promise alone
 blocks approval. Restore it or explain retirement in the revised plan.
-Restore a cleared fulfillment rule in the cell and sync. If you deleted only a
+Restore a cleared fulfillment rule in the cell and sync. Once a report is
+requested, restore its exact text and links to recover the signed results.
+For a correction, explain the change in the plan, sync and review a new
+version. Keep the original report with its run. If you deleted only a
 generated link, verify with `--update`. A missing signed file requires recovery
 of the original bytes. If an unpublished signature file was lost, retry
 the identical decision from the same directory. Keep the private `intents`
@@ -307,7 +310,8 @@ asexec_demo sync
 5. Run `asexec_demo run` once. It rechecks the current inputs and sums local
    integers. Write any observations under **Proposed observations** in the
    Doc. Use `asexec_demo report` to review the observed log and confirm the
-   report or enter exceptions such as `{"P7":"violated"}`.
+   report or enter exceptions such as `{"P7":"violated"}`. Review any links
+   too. Editing these shared observations makes all results for this report stale.
 6. Each actor uses `asexec_demo sign --phase post --actor jane` with their
    own name and types `fulfill` after review. Finish with
    `asexec_demo verify --phase post --update`. This checks every actor's

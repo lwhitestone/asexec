@@ -9,6 +9,8 @@ import sys
 from pathlib import Path
 from subprocess import SubprocessError
 
+from asexec.errors import AsexecError
+
 from . import docs, history, records
 from .acceptance import display, export_pdf, replay
 from .google import Google
@@ -75,6 +77,9 @@ def sign(app, actor, phase, promise=None):
         print("Review each proposed result before signing.")
         if phase == "post":
             print(evidence["observations"])
+            if evidence.get("observation_links"):
+                print("Observation references only. Linked contents are unverified.")
+                show(evidence["observation_links"])
             show(evidence["observed"])
     for row in packet["duties"]:
         pid = row["id"]
@@ -121,8 +126,8 @@ def sign(app, actor, phase, promise=None):
 
 def report(app):
     actual = completed(app.work, app.snapshot)
-    observations = app.read().part(docs.OBS)
-    show(dict(observations=observations, execution=actual))
+    observations = app.read().observations()
+    show(dict(**observations, execution=actual))
     answer = history.answer(
         "John, type confirm if duties were met with P2 exempt, or enter outcome exceptions "
         'as JSON (for example {"P7":"violated"}). Enter alone cancels. '
@@ -162,7 +167,8 @@ def verify(app, phase, update, *, run=None):
     result = app.check(phase, run=run)
     if update:
         if phase == "post":
-            n, complete = 7, result["records_accounted_for"]
+            n = 7
+            complete = result["records_accounted_for"] and not result.get("changed_fulfillments")
         elif app.snapshot["scenario_setup"]["requested_contact"] == "live":
             n, complete = 4, result["reasons"] == [records.MISSING_CONSENT]
         else:
@@ -341,11 +347,11 @@ def main():
     if args.operation == "request" and not args.accept:
         parser.error("request requires --accept")
     os.umask(0o077)
-    args.work.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (args.work / ".lock").open("a") as lock, Google() as google:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        app = Workflow(args.work, google)
-        try:
+    try:
+        args.work.mkdir(mode=0o700, parents=True, exist_ok=True)
+        with (args.work / ".lock").open("a") as lock, Google() as google:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            app = Workflow(args.work, google)
             if args.operation == "sync" and args.destination:
                 if app.state and app.state["doc"] != args.destination:
                     parser.error("Use a fresh directory for this document")
@@ -367,9 +373,9 @@ def main():
                 if not app.state["versions"]:
                     parser.error("Use sync to propose promises first")
             command(app, {k: v for k, v in vars(args).items() if k != "work"})
-        except (ValueError, OSError, EOFError, SubprocessError) as exc:
-            print(explanation(exc), file=sys.stderr)
-            raise SystemExit(2) from exc
+    except (AsexecError, ValueError, OSError, EOFError, SubprocessError) as exc:
+        print(explanation(exc), file=sys.stderr)
+        raise SystemExit(2) from exc
 
 
 if __name__ == "__main__":

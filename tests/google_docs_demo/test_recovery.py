@@ -430,7 +430,20 @@ def test_u12_late_author_edit_during_closeout(ready, monkeypatch, change):
     assert not (app.work / "step-07.json").exists()
     assert app.state["stage"] == 6
     # The signed results still account for the original, frozen execution.
-    assert app.check("post")["records_accounted_for"]
+    result = app.check("post")
+    assert result["records_accounted_for"]
+    if change == "new observation":
+        assert not result["ready"] and all(result["commitment_current"].values())
+        assert set(result["changed_fulfillments"]) == set(result["outcomes"])
+        with pytest.raises(SystemExit) as stale:
+            cli.verify(app, "post", True)
+        assert stale.value.code == 2
+        refreshed = app.read()
+        assert "Review required" in refreshed.part(docs.UPDATE)
+        assert refreshed.part(docs.OBS) == "Please review P7 again"
+        assert "→   stale" in refreshed.part(docs.RECORDS)
+        assert "Inputs, output and local log" not in refreshed.text
+        assert not (app.work / "step-07.json").exists()
     assert sum(e["event"] == "launch intent" for e in app.state["events"]) == 1
 
 

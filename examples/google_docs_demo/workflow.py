@@ -840,6 +840,16 @@ class Workflow:
                     out.update(page.compare(s))
                     if s.get("practice"):
                         self._compare_results(root, s, result, page, out)
+                    elif phase == "post":
+                        observations = page.observations()
+                        out["observations_hash"] = digest(observations)
+                        if observations != records.report_observations(report):
+                            # Every postregistration in the fixed example covers this shared report.
+                            out["changed_fulfillments"] = list(records.assigned(s))
+                            result["ready"] = False
+                            result["reasons"].append(
+                                "Observations changed. Restore the signed text and links or review."
+                            )
                 except Exception as exc:
                     if phase != "post":
                         raise
@@ -1044,10 +1054,12 @@ class Workflow:
             report = reviews.checked(self.work, "before launch", prepare)
             save(inside(root, prefix(s) + "preflight.json"), report, immutable=True)
             return report
-        observations = page.part(docs.OBS)
+        observations = page.observations()
+        if isinstance(reviewed, str):
+            reviewed = dict(observations=reviewed, observation_links=[])
         require(reviewed is None or reviewed == observations, "Review changed observations")
         require(
-            observations == "—" or exceptions is not None,
+            observations == dict(observations="—", observation_links=[]) or exceptions is not None,
             "Review proposed observations and explicitly supply outcome exceptions",
         )
 
@@ -1057,8 +1069,8 @@ class Workflow:
                 setup=s["setup"],
                 phase="post",
                 observed=completed(self.work, s),
-                observations=observations,
                 outcomes=outcomes,
+                **observations,
             )
             if s.get("practice"):
                 report["evidence"] = records.practice_notes(s, evidence, phase)
@@ -1080,7 +1092,10 @@ class Workflow:
             "Review actual results",
         )
         page = self.read()
-        require(page.part(docs.OBS) == report["observations"], "Review changed observations")
+        require(
+            page.observations() == records.report_observations(report),
+            "Review changed observations",
+        )
         if s.get("practice"):
             records.validate_result(s, report, "post")
             require(

@@ -10,6 +10,7 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 
 from asexec.canonical import serialize_canonical
+from asexec.errors import AsexecError
 
 from . import fixture, history
 
@@ -102,6 +103,10 @@ def explanation(error):
     """Keep raw provider errors, subprocess output and file paths private."""
     if isinstance(error, (RuleError, Refusal)):
         return str(error)
+    if isinstance(error, AsexecError):
+        return "Unable to read the signing key or record. Check the original files."
+    if isinstance(error, BlockingIOError):
+        return "Another operation is using this work directory. Retry after it finishes."
     if isinstance(error, PermissionError):
         return "Access denied. Owner-only access required."
     if isinstance(error, FileNotFoundError):

@@ -227,6 +227,40 @@ def test_signer_cannot_confirm_superseded_observations(ready):
     assert not list((app.work / "files").glob("*/*-post.json"))
 
 
+def test_observation_link_belongs_to_the_result_only(ready):
+    app = ready
+    app.launch()
+    page = app.read().edit(app.google, docs.OBS, "Read the inspection record.")
+    pos = page.regions()[docs.OBS][0] + len("Read the ")
+    app.google.links = [(pos, pos + 17, "https://example.org/first")]
+    original = app.read().observations()
+    app.report("john", exceptions={}, reviewed=original)
+    packet = app.review("john", "post")
+    assert packet["evidence"]["observation_links"] == original["observation_links"]
+    app.google.links = [(pos, pos + 17, "https://example.org/second")]
+    assert app.read().matches(app.snapshot)
+    with pytest.raises(ValueError, match="changed observations"):
+        app.fulfill("john", reviewed=packet["review"])
+
+
+def test_cli_damaged_key_warns_without_a_private_path(pending, monkeypatch, capsys):
+    import sys
+    from contextlib import nullcontext
+
+    pending.request(pending.snapshot["version"])
+    (pending.work / "keys" / "alex.key").write_bytes(b"{")
+    monkeypatch.setattr(cli, "Google", lambda: nullcontext(pending.google))
+    monkeypatch.setattr(
+        sys, "argv", ["demo", "sign", "--work", str(pending.work), "--actor", "alex"]
+    )
+    monkeypatch.setattr("builtins.input", lambda _: "approve")
+    with pytest.raises(SystemExit) as stopped:
+        cli.main()
+    message = capsys.readouterr().err
+    assert stopped.value.code == 2 and "key" in message and str(pending.work) not in message
+    assert not list((pending.work / "files" / records.prefix(pending.snapshot)).glob("alex-*.json"))
+
+
 def test_each_actor_sees_own_request_and_can_cancel_or_decline(app, monkeypatch, capsys):
     replay(app, until=3)
     capsys.readouterr()

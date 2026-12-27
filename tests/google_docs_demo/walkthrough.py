@@ -90,6 +90,12 @@ def exercise(out, variant, google):
         records.save(out / f"{label}.json", actual.raw, immutable=True)
         return actual
 
+    def link_observation(current, style):
+        pos = current.index(current.regions()[docs.OBS][0])
+        span = dict(tabId=current.tab, startIndex=pos, endIndex=pos + len("John"))
+        change = dict(range=span, fields="link", textStyle=style)
+        google.batch(doc, current.rev, [dict(updateTextStyle=change)])
+
     def review(label, op="sync", *, blocked=False):
         result = call(op)
         s, token = result["proposal"], result["review"]
@@ -267,6 +273,24 @@ def exercise(out, variant, google):
     clone = review("clone", "clone")
     assert clone["setup"] != first["setup"] and clone["version"] == policy.CLONE
     initial = round_trip(clone, hold="jane" if variant % 2 else "alex")
+
+    # Edit only the link on a signed observation, then restore the exact original.
+    link_observation(initial, {"link": {"url": state["doc_url"]}})
+    stale = call("verify", "--phase", "post", "--update", code=2)
+    assert stale["records_accounted_for"] and not stale["ready"]
+    assert all(stale["commitment_current"].values())
+    assert set(stale["changed_fulfillments"]) == stale["outcomes"].keys()
+    edited = page("stale-observation")
+    assert edited.observations()["observation_links"][0]["target"] == state["doc_url"]
+    assert edited.part(docs.OBS) == initial.part(docs.OBS)
+    assert "Review required" in edited.part(docs.UPDATE)
+    assert "→   stale" in edited.part(docs.RECORDS)
+    assert "Inputs, output and local log" not in edited.text
+    link_observation(edited, {})
+    assert call("verify", "--phase", "post", "--update")["ready"]
+    restored = page("restored-observation")
+    assert restored.text == initial.text and restored.proofs == initial.proofs
+    initial = restored
 
     # John makes a targeted edit in the live register. Never write any workflow state.
     rows = docs.parse_register(initial.part(docs.REGISTER))

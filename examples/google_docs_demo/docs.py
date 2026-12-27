@@ -341,7 +341,7 @@ class Page:
         require(self.text[start:].strip(), "Review empty plan")
         return self.text[start:]
 
-    def author_links(self, *, unmarked=False):
+    def author_links(self, *, unmarked=False, fields=(PLAN, REGISTER)):
         """Bind destinations and positions without opening links or signing generated receipts."""
         if unmarked:
             start = self.anchors[PLAN][1] + 1 if PLAN in self.anchors else 0
@@ -349,7 +349,7 @@ class Page:
         else:
             regions = self.regions()
         result = []
-        for field in (PLAN, REGISTER):
+        for field in fields:
             if field not in regions:
                 continue
             if field == REGISTER and self.grid:
@@ -361,6 +361,10 @@ class Page:
                 if left < right:
                     table.add_link(result, field, left - start, self.text[left:right], target)
         return result
+
+    def observations(self):
+        """The shared report follows the run. Its links are separate from plan approval."""
+        return dict(observations=self.part(OBS), observation_links=self.author_links(fields=(OBS,)))
 
     def compare(self, snapshot):
         """Compare only author inputs to a snapshot. Native verification authenticates it."""
@@ -908,6 +912,10 @@ class Page:
         require(
             actual.author_links() == list(author_links), "Author links changed during rendering"
         )
+        if self.text and OBS in self.regions():
+            require(
+                actual.observations() == self.observations(), "Observations changed. Review again."
+            )
         require({k: actual.part(k) for k in actual.regions()} == parts, "Unexpected regions")
         return actual
 
