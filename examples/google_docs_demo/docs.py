@@ -233,6 +233,10 @@ class Page:
                     require(match, "Restore the missing promise table")
                     grid = last + 1 + match.start(), len(self.text)
             require(0 < first and last + 1 < grid[0], "Review promise section boundaries")
+            require(
+                not self.text[grid[1] :].strip(),
+                "Review text below the register. Move new obligations into the plan or table.",
+            )
             return {PLAN: (0, first - 1), UPDATE: (last + 1, grid[0] - 1), REGISTER: grid}
         regions = {
             k: (end + 1, next_start - 1)

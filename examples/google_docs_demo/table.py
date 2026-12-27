@@ -170,7 +170,7 @@ def decode(table, ranges, proofs=None):
             clauses = match[1].split()
             timing = match[2]
         require(clauses, f"Add a source after {pid}, for example {pid} L1 Before launch")
-        actors = names.split("\n")
+        actors = [name.strip() for name in names.split("\n")]
         if proofs is not None:
             require(pid not in proofs, "Duplicate promise ID")
             cells_in_row = table["tableRows"][i]["tableCells"]

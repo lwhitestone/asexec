@@ -126,3 +126,44 @@ def test_timed_register_ignores_forged_counts_and_preserves_result_requirements(
     assert table.decode(native(grid), ranges, proofs) == rows and not proofs
     grid[2][3] = "Log and witness"
     assert table.decode(native(grid), ranges)[1]["evidence"] == "Log and witness"
+
+
+def test_native_trailing_obligation_requires_review():
+    plan = "Check weather"
+    header = plan + "\nPromise register\nVersion 1 · Proposed\n"
+    start = docs.units(plan + "\nPromise register") + 1
+    pos = docs.units(header) + 1
+
+    def paragraph(text):
+        return dict(paragraph=dict(elements=[dict(textRun=dict(content=text))]))
+
+    tab = dict(
+        tabId="t",
+        body=dict(
+            content=[
+                paragraph(header + "\n"),
+                dict(
+                    startIndex=pos + 1,
+                    endIndex=pos + 80,
+                    table=native(
+                        [
+                            table.TIMED,
+                            ["P1  Before launch\nCheck weather", "Jo ", "0 of 1 signed", "Report"],
+                        ]
+                    ),
+                ),
+                paragraph("\n"),
+            ]
+        ),
+        namedRanges={
+            "risk.section.3": dict(
+                namedRanges=[dict(ranges=[dict(startIndex=start, endIndex=start + 1)])]
+            ),
+            "risk.sources.P1.L1": dict(namedRanges=[{}]),
+        },
+    )
+    raw = dict(documentId="d", revisionId="rev", tabs=[tab])
+    assert docs.Page(raw).table_rows[0]["actors"] == ["Jo"]
+    tab["body"]["content"][-1] = paragraph("Also get Pat's approval.\n")
+    with pytest.raises(ValueError, match="below the register"):
+        docs.Page(raw)

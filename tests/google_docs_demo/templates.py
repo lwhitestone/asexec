@@ -161,12 +161,16 @@ def exercise(directory, kind, source=None):
         text = proposal["text"].lower()
         if kind == "rewrite":
             by_id = {r["id"]: r for r in rows}
-            assert len(rows) == 15 and set(by_id) == set(policy.TOPICS) | {"P14", "P15"}
-            assert all(
-                "C10" in by_id[k]["clauses"] and not by_id[k]["actors"] for k in ("P14", "P15")
-            )
-            assert re.search("outside|independent|external", by_id["P14"]["commitment"], re.I)
-            assert re.search("tamper|insider|sabotage", by_id["P15"]["commitment"], re.I)
+            assert set(policy.TOPICS) <= by_id.keys() and len(rows) == len(by_id)
+            audits = [r for r in rows if "C10" in r["clauses"]]
+            assert len(audits) == 2 and all(not row["actors"] for row in audits)
+            by_time = {row["applies"]: row["commitment"] for row in audits}
+            assert re.search("outside|independent|external", by_time["Before launch"], re.I)
+            assert re.search("tamper|insider|sabotage", by_time["After run"], re.I)
+            ownership = " ".join(r["commitment"] for r in rows if "C7" in r["clauses"])
+            for term in ("owner|lead", "backup|alternate", "pause|halt", "hand.?over|handoff"):
+                assert re.search(term, ownership, re.I)
+            assert all(r["applies"] in policy.PHASES for r in rows)
             assert not any(
                 v["requests"] or v.get("review")
                 for v in records.load_json(work / "session.json")["versions"]
