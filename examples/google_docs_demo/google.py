@@ -8,7 +8,7 @@ import tempfile
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
-from time import monotonic
+from time import monotonic, sleep
 
 DOC = "application/vnd.google-apps.document"
 FOLDER = "application/vnd.google-apps.folder"
@@ -81,18 +81,13 @@ class Google:
                 return response["result"]
 
     def call(self, method, **args):
-        try:
-            return self._invoke(method, args)
-        except OSError:
-            # Only reads are safe to repeat without reconciling the destination.
-            if method not in {
-                "get_document",
-                "get_file_metadata",
-                "fetch",
-                "list_folder_page",
-                "search",
-            }:
-                raise
+        # Retry reads after a short backoff. Uncertain writes require reconciliation.
+        if method in {"get_document", "get_file_metadata", "fetch", "list_folder_page", "search"}:
+            for delay in (1, 3):
+                try:
+                    return self._invoke(method, args)
+                except OSError:
+                    sleep(delay)
         return self._invoke(method, args)
 
     def _invoke(self, method, args):

@@ -160,6 +160,8 @@ def test_u12_exhausted_upload_is_not_a_policy_decision(pending, monkeypatch, cap
     "method", ["get_document", "fetch", "get_file_metadata", "list_folder_page", "search"]
 )
 def test_u12_transient_read_retried_once(method, monkeypatch):
+    delays = []
+    monkeypatch.setattr("examples.google_docs_demo.google.sleep", delays.append)
     google = Google()
     calls = []
 
@@ -172,13 +174,15 @@ def test_u12_transient_read_retried_once(method, monkeypatch):
     google.thread = "demo"
     monkeypatch.setattr(google, "_rpc", rpc)
     assert google.call(method, fileId="test") == {"id": "observed"}
-    assert len(calls) == 2 and calls[0] == calls[1]
+    assert len(calls) == 2 and calls[0] == calls[1] and delays == [1]
 
 
 @pytest.mark.parametrize(
-    "method,limit", [("get_document", 2), ("batch_update_document", 1), ("create_file", 1)]
+    "method,limit", [("get_document", 3), ("batch_update_document", 1), ("create_file", 1)]
 )
 def test_u12_persistent_read_error_or_uncertain_write(method, limit, monkeypatch):
+    delays = []
+    monkeypatch.setattr("examples.google_docs_demo.google.sleep", delays.append)
     google = Google()
     calls = []
 
@@ -190,6 +194,7 @@ def test_u12_persistent_read_error_or_uncertain_write(method, limit, monkeypatch
     with pytest.raises(TimeoutError):
         google.call(method)
     assert len(calls) == limit
+    assert delays == ([1, 3] if method == "get_document" else [])
 
 
 @pytest.mark.parametrize("fault", ["sign", "upload"])
