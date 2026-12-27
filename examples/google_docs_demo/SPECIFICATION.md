@@ -61,8 +61,13 @@ stays unverified until everyone signs. Enter outcomes and fictional evidence onc
 own assigned results together. A signed statement can stand alone unless the
 promise calls for evidence. Require a nonempty note for required evidence.
 A note cannot prove its own truth. Keep exact triggers and dates in the promise.
-The fixture checks pre-run and post-run stages only. It cannot establish
-independent timestamps, enforce calendar deadlines or supervise intermediate phases.
+Practice checks only the pre-run and post-run stages. Flag mandatory time
+limits and intermediate approval gates for review. A historical date or
+a request to record the time is fine. An agent can miss a condition. The
+operator must check it. Never infer timely performance from a valid signature.
+A decision based on prior findings needs a signed result citing those findings.
+One report can include checks and decisions for the same stage. A requirement
+for independently ordered signatures needs a different workflow.
 
 ## Changes and recovery
 
@@ -80,6 +85,10 @@ independent timestamps, enforce calendar deadlines or supervise intermediate pha
   deterministic outputs. Never repeat a side effect as a review. On instability
   or an invalid response, stop before publishing the step. Reconcile conflicts
   and uncertain writes against actual readbacks. Retry only missing uploads.
+- A link is a display field. Deleting it cannot withdraw a signed decision.
+  Verify and refresh to restore a link. Clearing the whole fulfillment cell
+  removes its timing rule and blocks current verification until repaired.
+  Removing or changing a signed file invalidates the record set.
 - Record intent before launch. After interruption, reconcile the saved input,
   log and output. A stopped or uncertain run requires reviewed fixes, a new
   execution ID and fresh approvals. Only the fixed example defines restart

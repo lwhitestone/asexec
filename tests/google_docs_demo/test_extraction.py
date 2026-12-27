@@ -82,6 +82,7 @@ def test_flexible_malformed_response_rejected(field, value):
 
 def test_flexible_source_coverage():
     response = survey("Survey")
+    assert "C11" not in str(policy.review_candidates("Survey in Room C11.", response))
     reasons = policy.review_candidates("Survey\nC11. Inspections required.", response)
     assert "C11" in str(reasons)
     response["promises"] *= 2

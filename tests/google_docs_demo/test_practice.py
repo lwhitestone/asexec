@@ -304,7 +304,16 @@ def test_overlapping_signer_names_have_distinct_links(app, monkeypatch):
     with pytest.raises(ValueError, match="full name"):
         sign(app, "Mary", "pre")
     monkeypatch.setattr("builtins.input", lambda _: "approve")
-    sign(app, "Mary Ann", "pre")
+    single = Namespace(
+        operation="sign", actor="Mary Ann", phase="pre", accept="obsolete", update=True
+    )
+    with pytest.raises(ValueError, match="current register"):
+        operate(app, single)
+    single.accept = args.accept
+    with pytest.raises(SystemExit) as blocked:
+        operate(app, single)
+    assert blocked.value.code == 2
+    assert "Missing promise signature from Ann" in app.check()["reasons"]
     base = app.work / "files" / records.prefix(app.snapshot)
     assert (base / "signer2.json").exists() and not (base / "signer1.json").exists()
     turn("approve", "fulfilled", "Pump fine", "fulfill", "fulfill")

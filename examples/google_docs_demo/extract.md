@@ -38,13 +38,17 @@ example mappings. Use names exactly as in that trusted roster. A named owner
 of a duty must sign it in this mode even without the word "sign". Do not add
 an unrelated signer. Flag a genuinely ambiguous or missing owner. Do not flag
 merely absent real authority, future evidence or lack of an experiment target.
-Practice can check only approvals, prerequisites and final outcomes. Flag any
-mandatory calendar deadline, elapsed time limit or intermediate sign-off gate
-in issues, even in the future. Preserve the exact restriction. A date used
-only as background or a request to record a time is fine. An immediate duty
-with a final report is also fine unless a separate intermediate decision is
-required. A conditional stop and its log can be reported together if the
-same person reports the same facts. Include the no-trigger case when given.
+Practice checks approvals, prerequisites and final outcomes. In issues flag
+mandatory calendar deadlines, elapsed time limits and separate gates between
+stages of a run. Preserve the exact restriction. Background dates and requests
+to record a time are fine. A check and a decision citing it can share one
+signed pre-launch report with separate rows. Flag an explicit requirement for
+two successive signatures that cannot be grouped. A requirement to check
+before deciding does not by itself require two separate signatures.
+An immediate stop rule and its incident report are due in the final outcome.
+Include the no-trigger case when given. Keep a scope restriction in the related
+check when it defines that check's success criteria. Do not add an unassigned
+duplicate restriction. Flag any genuinely separate unassigned duty.
 Use contact live for exposure to external systems or a need for real consent.
 For change review compare proposed entries with the plan. Keep proposed wording,
 IDs, signers, evidence and sources exactly if adequate. Retain added duties

@@ -378,8 +378,10 @@ def review_candidates(plan, response, people=None):
             )
         if not row.actors or set(row.actors) - set(people or NAMES):
             issues.append(f"{row.id} needs an authorized signer.")
-    if numbered - covered:
-        issues.append("Review unmatched sources " + ", ".join(sorted(numbered - covered)))
+    # Only explicit clause labels imply a coverage checklist. "Room C1" is data.
+    labels = set(re.findall(r"(?m)^[ \t•*-]*(C\d+)\b", plan))
+    if labels - covered:
+        issues.append("Review unmatched sources " + ", ".join(sorted(labels - covered)))
     if not ids:
         issues.append("No clear commitments found. Review the plan.")
     if people:

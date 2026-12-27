@@ -362,10 +362,13 @@ def verify(root, s, phase):
             steps.append(("post", "-post", report))
         paths = []
         expected = []
-        for _, suffix, data in steps:
+        for stage, suffix, data in steps:
             path = inside(root, base + actor + suffix + ".json")
             if not path.is_file():
-                reasons.append(f"{identity['name']} missing {path.name}")
+                duty = {"pre": "promise", "before": "pre-run result", "post": "post-run result"}[
+                    stage
+                ]
+                reasons.append(f"Missing {duty} signature from {identity['name']}")
                 break
             paths.append(path)
             expected.append(body(root, s, actor, report=data))

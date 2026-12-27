@@ -95,7 +95,7 @@ def sign(app, actor, phase):
     action = history.answer(f"{packet['name']}, type {options}. Enter alone cancels. ").strip()
     if not action:
         print("Cancelled. No signature written.")
-        return
+        return False
     if phase == "pre":
         require(action in ("approve", "decline"), "Expected approve or decline")
         app.respond(
@@ -105,6 +105,7 @@ def sign(app, actor, phase):
         require(action == "fulfill", "Expected fulfill")
         app.fulfill(actor, reviewed=packet["review"], phase=phase)
     print(f"Signed locally for {packet['name'] if practice else actor}.")
+    return True
 
 
 def report(app):
@@ -218,7 +219,10 @@ def operate(app, args):
         case "request":
             request(app, args.accept)
         case "sign":
-            sign(app, args.actor, args.phase)
+            if args.accept:
+                require(args.accept == digest(app.snapshot), "Review the current register first")
+            if sign(app, args.actor, args.phase) and args.update:
+                verify(app, "post" if args.phase == "post" else "pre", True)
         case "run":
             show(app.launch())
         case "report":
@@ -276,6 +280,12 @@ def main():
     parser.add_argument("--update", action="store_true", help="publish and refresh on verify")
     parser.add_argument("--event", type=int, help="Read one full private history entry")
     args = parser.parse_args()
+    if args.actor and args.operation != "sign":
+        parser.error("Use sign --actor for one person's decision")
+    if args.accept and args.operation not in ("request", "sign", "practice"):
+        parser.error("--accept requires request, sign or practice")
+    if args.update and args.operation not in ("verify", "sign"):
+        parser.error("--update requires verify or sign")
     if args.operation == "history":
         try:
             entry = history.replay(args.work, args.event)
