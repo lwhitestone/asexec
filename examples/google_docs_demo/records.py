@@ -327,8 +327,11 @@ def verify(root, s, phase):
                 before = load_json(path)
                 validate_result(s, before, "before")
                 outcomes.update(before["outcomes"])
-                if any(v != "fulfilled" for v in outcomes.values()):
-                    reasons.append("Pre-run obligation failed or unverified")
+                reasons.extend(
+                    f"{pid} pre-run result is {outcome}"
+                    for pid, outcome in outcomes.items()
+                    if outcome != "fulfilled"
+                )
             else:
                 reasons.append("Pre-run fulfillment pending")
         outcomes.update(dict.fromkeys(due(s, "approval"), "fulfilled"))

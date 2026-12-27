@@ -17,6 +17,36 @@ DRAFT = (
 )
 
 
+def assert_record_links(page, index, snapshot):
+    """All current artifacts remain reachable without repeating the signer list."""
+    header = {url for _, _, url in page.links}
+    rows = {url for pair in page.proofs.values() for field in pair for url in field.values()}
+    assert not header & rows
+    assert header | rows == {
+        item["url"] for item in index.values() if item["run"] == snapshot["run"]
+    }
+
+
+def check_pasted_link(g, page, verify):
+    # A valid receipt URL placed on an action is still a link in an author field.
+    cell = page.native_grid["tableRows"][1]["tableCells"][0]
+    action = cell["content"][1]
+    span = dict(tabId=page.tab, startIndex=action["startIndex"], endIndex=action["endIndex"] - 1)
+
+    def apply(revision, style):
+        change = dict(range=span, fields="link", textStyle=style)
+        g.batch(page.doc, revision, [dict(updateTextStyle=change)])
+
+    apply(page.rev, {"link": {"url": page.proofs["P1"][0]["Casey"]}})
+    linked = g.read(page.doc)
+    try:
+        refusal = verify("reused-link", "pre", 2)
+        assert not refusal["ready"] and "linked inputs" in str(refusal["reasons"])
+    finally:
+        apply(linked["revisionId"], {})
+    assert verify("recovered-link", "pre")["ready"]
+
+
 def exercise(out):
     out.mkdir(mode=0o700, parents=True, exist_ok=False)
     work = out / "work"
@@ -78,6 +108,7 @@ def exercise(out):
         assert not decision("false-approval", "pre", 2)["ready"]
         call("resume", "practice", "--pause", *guard, answers=["approve", *pre])
         assert decision("ready", "pre")["ready"] and not (work / "runs").exists()
+        check_pasted_link(g, read("before-run"), decision)
         call("finish", "practice", "--pause", *guard, answers=post)
         result = decision("first")
         assert result["promises_fulfilled"] and result["outcomes"] == {
@@ -86,8 +117,9 @@ def exercise(out):
         }
         complete = read("complete")
         assert complete.part(docs.PLAN) == DRAFT
-        assert len(complete.links) == 7 and "14" in complete.part(docs.RECORDS)
+        assert "14" in complete.part(docs.RECORDS)
         manifest = records.load_json(work / "manifest.json")
+        assert_record_links(complete, manifest, first)
         for pid, actor in (("P1", "signer1"), ("P2", "signer2")):
             name = first["registry"][actor]["name"]
             signed, results = complete.proofs[pid]
@@ -164,7 +196,10 @@ def exercise(out):
         assert result["promises_fulfilled"] and result["run"] != first["run"]
         assert len(list((work / "runs").iterdir())) == 2
         assert len(records.load_json(work / "manifest.json")) == 14
-        assert len(final.links) == 8 and "true" in final.part(docs.RECORDS).lower()
+        assert_record_links(
+            final, records.load_json(work / "manifest.json"), state()["versions"][-1]["snapshot"]
+        )
+        assert "Promises fulfilled = True" in final.part(docs.RECORDS)
         assert final.proofs.keys() == complete.proofs.keys() and final.proofs != complete.proofs
         events = [json.loads(line) for line in call("history", "history").splitlines()]
         checks = [e for e in events if e.get("operation") == "check" and e["event"] == "finish"]

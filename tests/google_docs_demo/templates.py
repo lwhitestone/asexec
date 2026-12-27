@@ -40,8 +40,13 @@ def sign_table(g, directory, meta, original):
     )
     assert result["promises_fulfilled"] and len(result["outcomes"]) == 1
     page = docs.Page(g.read(copy["id"]))
-    assert page.tables and page.part(docs.PLAN) == original.text and len(page.links) == 5
-    assert "Lee" in page.part(docs.RECORDS) and "fulfilled" in page.part(docs.RECORDS)
+    assert page.tables and page.part(docs.PLAN) == original.text
+    ((signed, results),) = page.proofs.values()
+    assert set(signed) == {"Lee"} and "Result · Lee · fulfilled" in results
+    assert "Lee decision" not in page.part(docs.RECORDS)
+    assert (
+        len({url for _, _, url in page.links} | set(signed.values()) | set(results.values())) == 5
+    )
     records.save(directory / "closed.json", page.raw)
     records.save(directory / "checked.json", result)
 

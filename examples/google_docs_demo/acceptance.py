@@ -3,7 +3,7 @@
 from . import docs, history, policy, records, reviews
 from .policy import LIVE, NAMES, ROLES, digest, require
 from .records import MISSING_CONSENT, inside, load_json, prefix, save
-from .workflow import execution, observed
+from .workflow import completed, execution, observed
 
 STEPS = [
     "John drafted the plan. No signatures exist and live contact is unauthorized.",
@@ -321,7 +321,7 @@ def row_links(s, decision, links):
     return rows
 
 
-def register_status(s, decision, parts, links):
+def register_status(work, s, decision, links):
     """A short handoff above the table. Names and results link to the verified records."""
     status = "Signatures requested · Responses pending"
     action = "Next, review and sign each request in the terminal."
@@ -345,8 +345,9 @@ def register_status(s, decision, parts, links):
                 f"   •   Promises fulfilled = {decision['promises_fulfilled']}"
             )
             if decision["records_accounted_for"]:
-                details.extend(
-                    parts[docs.RECORDS].split("Observed fixture results\n")[-1].splitlines()[:4]
+                run = completed(work, s)
+                details.append(
+                    f"Local sum {run['input']} → {run['output']} · {run['finish']['incident']}"
                 )
         elif decision["ready"]:
             status = "Signed · Local fixture ready"
@@ -354,6 +355,8 @@ def register_status(s, decision, parts, links):
         elif decision["reasons"] == ["Pre-run fulfillment pending"]:
             status = "Promises signed · Pre-run results pending"
             action = "Next, record and sign the checks due before launch."
+        elif "rejected" in decision["statuses"].values():
+            action = "A signer declined. Revise the plan and request fresh signatures."
         elif "pending" in decision["statuses"].values():
             status = "Signatures pending · Launch blocked"
             action = "Next, collect the remaining signatures."
@@ -379,8 +382,16 @@ def display(app, n, decision=None, *, checkpoint=True):
     if page.standalone:
         s = app.snapshot
         require(page.inputs() == (s["plan"], s["text"]), "Author edits require sync")
+        if page.grid:
+            # Names, results and supporting notes already link to their files in the table.
+            linked = {url for pair in proofs.values() for group in pair for url in group.values()}
+            links = {
+                name: url
+                for name, url in links.items()
+                if url not in linked and name != "Earlier signed scope"
+            }
         header = reviews.checked(
-            app.work, "register status", lambda: register_status(s, decision, parts, links)
+            app.work, "register status", lambda: register_status(app.work, s, decision, links)
         )
         return page.update_status(app.google, header, links, proofs)
     actual = page.render(
