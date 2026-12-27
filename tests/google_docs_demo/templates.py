@@ -187,7 +187,13 @@ def exercise(directory, kind, source=None):
                 for v in records.load_json(work / "session.json")["versions"]
             )
         elif kind == "prose":
-            assert "casey" in text and "morgan" in text and "tide" in text and "count" in text
+            assert len(rows) == 2
+            for actor, duty, phase in [
+                ("Casey", "tide", "Before launch"),
+                ("Morgan", "count", "After run"),
+            ]:
+                (row,) = [r for r in rows if r["actors"] == [actor]]
+                assert duty in row["commitment"].lower() and row["applies"] == phase
         else:
             assert "cooling" in text and "lee" in text and page.tables
         invoke("request", "request", "--accept", policy.digest(proposal), code=2)

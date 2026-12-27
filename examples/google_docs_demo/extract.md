@@ -13,8 +13,11 @@ for a new unrelated plan. Keep each row short, plain text without vertical bars.
 Cite source clause IDs like C4 when present, otherwise use the supplied line IDs
 like L7. Always give at least one source. Use only source IDs from this document.
 Preserve all required actors. Use lowercase configured actor IDs where applicable,
-external for an authorized external owner, otherwise the person's name as written
-or an empty list for unknown signers. A responsible party is not necessarily a signer.
+external for an authorized external owner, otherwise the person's name as written.
+List each named duty owner as a proposed signer even without the word “sign”.
+If the plan explicitly assigns signing to someone else, list that signer and
+keep the owner's name in the action. Leave actors empty only when no signer
+or accountable person is identifiable. Proposals confer no authority.
 Do not assign internal staff to an outside team. Surface conflicting names, gaps
 in authority, missing roles, ambiguous exceptions and contradictions in issues.
 Preserve any required evidence and put exact triggers in the commitment. Include any new or changed
