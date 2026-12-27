@@ -228,9 +228,13 @@ def test_u13_key_replacement(ready):
         ready.sync()
 
 
-def test_u10_reread_immediately_before_launch(ready):
+@pytest.mark.parametrize("change", ["plan", "runtime_change"])
+def test_u10_reread_immediately_before_launch(ready, monkeypatch, change):
     assert ready.check()["ready"]
-    ready.read().edit(ready.google, docs.PLAN, "Altered permission")
+    if change == "plan":
+        ready.read().edit(ready.google, docs.PLAN, "Altered permission")
+    else:
+        monkeypatch.setattr("examples.google_docs_demo.fixture.INPUT", [8])
     with pytest.raises(PermissionError):
         ready.launch()
     assert not (ready.work / "runs").exists()
@@ -351,3 +355,14 @@ def test_recover_review_only_request_from_journal(app):
     assert stale["statuses"]["pat"] == "stale" and stale["changed_promises"] == ["P1"]
     assert records.MISSING_CONSENT in stale["prior_reasons"]
     assert records.MISSING_CONSENT not in stale["reasons"]
+
+
+def test_retry_does_not_acknowledge_another_signers_record(pending):
+    req = pending.request(CLONE)["pat"]
+    pending.respond("pat", req)
+    path = pending.work / "files" / records.prefix(pending.snapshot) / "pat.json"
+    data = manifest.read_body(manifest.load(str(path)))[1]
+    wrong = keys.load_signing_key(str(pending.work / "keys" / "jane.key"))
+    records.save(path, manifest.sign(data, *wrong))
+    with pytest.raises(ValueError, match=r"original signed commitment .*pat\.json"):
+        pending.respond("pat", req)

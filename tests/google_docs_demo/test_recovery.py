@@ -272,23 +272,16 @@ def test_u12_resume_and_frozen_setup(ready):
     assert len(json.loads(app.file.read_bytes())["versions"]) == 3
 
 
-@pytest.mark.parametrize("field", ["log", "incident", "handover", "refusal"])
+@pytest.mark.parametrize("field", ["log", "incident", "handover", "refusal", "duplicate stop"])
 def test_incomplete_fixture_is_unknown(ready, field):
     ready.launch()
-    result = execution(ready.work, ready.snapshot) / "finished.json"
-    data = json.loads(result.read_bytes())
-    del data[field]
-    records.save(result, data)
-    with pytest.raises(ValueError):
-        ready.report("john")
-    with pytest.raises(PermissionError):
-        ready.launch()
-
-
-def test_duplicate_fixture_status_remains_unknown(ready):
-    ready.launch()
     path = execution(ready.work, ready.snapshot) / "finished.json"
-    path.write_bytes(path.read_bytes().replace(b'"stop":false', b'"stop":true,"stop":false'))
+    if field == "duplicate stop":
+        path.write_bytes(path.read_bytes().replace(b'"stop":false', b'"stop":true,"stop":false'))
+    else:
+        data = json.loads(path.read_bytes())
+        del data[field]
+        records.save(path, data)
     with pytest.raises(PermissionError, match="unknown"):
         ready.launch()
     with pytest.raises(ValueError):

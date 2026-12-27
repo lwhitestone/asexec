@@ -201,14 +201,6 @@ def test_u6_u7_dependencies_and_v3(ready):
         ready.accept("john", digest(s))
 
 
-def test_u10_runtime_change(ready, monkeypatch):
-    assert ready.check()["ready"]
-    monkeypatch.setattr("examples.google_docs_demo.fixture.INPUT", [8])
-    with pytest.raises(PermissionError):
-        ready.launch()
-    assert not (ready.work / "runs").exists()
-
-
 def test_u11_suggestions_and_notes(app):
     replay(app, until=1)
     app.google.text += "\nHuman note 🪐"
@@ -228,9 +220,17 @@ def test_u11_suggestions_and_notes(app):
 def test_u13_path(tmp_path, name):
     with pytest.raises(ValueError):
         records.inside(tmp_path, name)
+
+
+def test_u13_artifact_links_cannot_redirect_writes(tmp_path):
     (tmp_path / "alias").symlink_to(tmp_path.parent)
     with pytest.raises(ValueError):
         records.inside(tmp_path, "alias/file.json")
+    protected = tmp_path / "unrelated.txt"
+    protected.write_text("retain")
+    (tmp_path / "record.tmp").symlink_to(protected)
+    records.save(tmp_path / "record.json", {"result": 14})
+    assert protected.read_text() == "retain"
 
 
 def test_u13_no_secrets_or_commands(ready):

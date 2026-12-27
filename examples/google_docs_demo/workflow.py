@@ -904,15 +904,8 @@ class Workflow:
 
             def prepare():
                 for a in s["registry"]:
-                    path = str(inside(root, prefix(s) + a + ".json"))
-                    result = records.verifier.verify_paths([path], records.PRE, str(root))
-                    require(
-                        result["ok"]
-                        and result["manifests"][0]["keyid"] == s["registry"][a]["key"]
-                        and records.manifest.read_body(records.manifest.load(path))[1]
-                        == records.body(root, s, a),
-                        "Missing accepted commitment",
-                    )
+                    path = inside(root, prefix(s) + a + ".json")
+                    records.confirm(root, path, s["registry"][a]["key"], records.body(root, s, a))
                 report = dict(
                     run=s["run"],
                     setup=s["setup"],

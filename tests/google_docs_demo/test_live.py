@@ -28,157 +28,183 @@ def test_i3_i4_i5_live(monkeypatch):
             fileId=d["doc"],
             name="AsExec disposable integration " + d["experiment"][:8],
         )
-        original = app.read()
-        concurrent = app.read()
-        note = "\n🧪 Nørth • unrelated notes"
-        pos = len(original.text)
-        first = original.replace(g, [(pos, pos, note)])
-        assert first.rev != concurrent.rev
-        with pytest.raises(ValueError, match="revision changed") as conflict:
-            concurrent.edit(g, docs.PLAN, "This stale write must be refused")
-        preserved = app.read()
-        assert preserved.text == first.text and preserved.text.endswith(note)
-        records.save(
-            work / "integration-conflict.json",
-            dict(
-                error=str(conflict.value),
-                stale=concurrent.rev,
-                retained=preserved.rev,
-                readback=preserved.raw,
-            ),
-        )
+        note = check_doc_edits(app)
+        check_actor_requests(app)
+        files = check_private_upload(app, monkeypatch)
+        candidate = check_scope_change(app, files, note)
+        check_blocked_edits(app, candidate)
 
-        # The target's characters are unchanged, but a link in author text needs review.
-        pos = first.text.index("Epoch", first.regions()[docs.PLAN][0])
-        start = 1 + docs.units(first.text[:pos])
-        span = dict(tabId=first.tab, startIndex=start, endIndex=start + len("Epoch"))
-        change = dict(range=span, fields="link", textStyle={"link": {"url": d["doc_url"]}})
-        g.batch(d["doc"], first.rev, [{"updateTextStyle": change}])
-        with pytest.raises(ValueError, match="linked inputs") as hidden:
-            app.sync()
-        linked_draft = app.read()
-        assert linked_draft.text == first.text and linked_draft.links
-        records.save(
-            work / "integration-linked.json",
-            dict(
-                error=str(hidden.value),
-                readback=linked_draft.raw,
-            ),
-        )
-        g.batch(d["doc"], linked_draft.rev, [{"updateTextStyle": dict(change, textStyle={})}])
-        replay(app, until=3)
-        s = app.snapshot
-        assert s["proposal"]["contact"] == "live" and len(s["register"]) >= 13
-        req = app.request(policy.LIVE)
-        with pytest.raises(ValueError, match="stale request") as wrong_actor:
-            app.respond("pat", req["taylor"])
-        folder = work / "files" / records.prefix(s)
-        assert not (folder / "pat.json").exists()
-        records.save(
-            work / "integration-wrong-actor.json",
-            dict(
-                actor="pat",
-                request=req["taylor"],
-                error=str(wrong_actor.value),
-                files=sorted(p.name for p in folder.iterdir()),
-            ),
-        )
-        reviewed = app.review("jane")
-        modified = app.read().edit(g, docs.PLAN, s["plan"] + "\nNew audit before launch.")
-        with pytest.raises(ValueError, match="Material Doc change"):
-            app.respond("jane", req["jane"], reviewed=reviewed["review"])
-        assert not (work / "files" / records.prefix(s) / "jane.json").exists()
-        records.save(work / "integration-stale-request.json", modified.raw)
-        modified.edit(g, docs.PLAN, s["plan"])
-        for actor in ("pat", "taylor"):
-            app.respond(actor, req[actor], approve=actor == "pat")
-        # Withhold two files on the first delivery. Both batches go to real Drive.
-        upload = g.upload
-        batches = []
 
-        def partial(folder_id, batch):
-            sent = (
-                batch
-                if batches
-                else {
-                    name: data
-                    for name, data in batch.items()
-                    if not name.endswith(("--pat.json", "--preflight.json"))
-                }
-            )
-            upload(folder_id, sent)
-            saved = {k: v["id"] for k, v in g.inventory(folder_id).items() if k in sent}
-            batches.append(dict(requested=sorted(batch), saved=saved))
+def check_doc_edits(app):
+    g, d, work = app.google, app.state, app.work
+    original = app.read()
+    concurrent = app.read()
+    note = "\n🧪 Nørth • unrelated notes"
+    pos = len(original.text)
+    first = original.replace(g, [(pos, pos, note)])
+    assert first.rev != concurrent.rev
+    with pytest.raises(ValueError, match="revision changed") as conflict:
+        concurrent.edit(g, docs.PLAN, "This stale write must be refused")
+    preserved = app.read()
+    assert preserved.text == first.text and preserved.text.endswith(note)
+    records.save(
+        work / "integration-conflict.json",
+        dict(
+            error=str(conflict.value),
+            stale=concurrent.rev,
+            retained=preserved.rev,
+            readback=preserved.raw,
+        ),
+    )
 
-        with monkeypatch.context() as m:
-            m.setattr(g, "upload", partial)
-            files = app.publish()
-        first, retry = batches
-        assert (
-            first["saved"]
-            and set(retry["requested"]) == set(first["requested"]) - first["saved"].keys()
+    # The target's characters are unchanged, but a link in author text needs review.
+    pos = first.text.index("Epoch", first.regions()[docs.PLAN][0])
+    start = 1 + docs.units(first.text[:pos])
+    span = dict(tabId=first.tab, startIndex=start, endIndex=start + len("Epoch"))
+    change = dict(range=span, fields="link", textStyle={"link": {"url": d["doc_url"]}})
+    g.batch(d["doc"], first.rev, [{"updateTextStyle": change}])
+    with pytest.raises(ValueError, match="linked inputs") as hidden:
+        app.sync()
+    linked_draft = app.read()
+    assert linked_draft.text == first.text and linked_draft.links
+    records.save(
+        work / "integration-linked.json",
+        dict(
+            error=str(hidden.value),
+            readback=linked_draft.raw,
+        ),
+    )
+    g.batch(d["doc"], linked_draft.rev, [{"updateTextStyle": dict(change, textStyle={})}])
+    return note
+
+
+def check_actor_requests(app):
+    g, work = app.google, app.work
+    replay(app, until=3)
+    s = app.snapshot
+    assert s["proposal"]["contact"] == "live" and len(s["register"]) >= 13
+    req = app.request(policy.LIVE)
+    with pytest.raises(ValueError, match="stale request") as wrong_actor:
+        app.respond("pat", req["taylor"])
+    folder = work / "files" / records.prefix(s)
+    assert not (folder / "pat.json").exists()
+    records.save(
+        work / "integration-wrong-actor.json",
+        dict(
+            actor="pat",
+            request=req["taylor"],
+            error=str(wrong_actor.value),
+            files=sorted(p.name for p in folder.iterdir()),
+        ),
+    )
+    reviewed = app.review("jane")
+    modified = app.read().edit(g, docs.PLAN, s["plan"] + "\nNew audit before launch.")
+    with pytest.raises(ValueError, match="Material Doc change"):
+        app.respond("jane", req["jane"], reviewed=reviewed["review"])
+    assert not (work / "files" / records.prefix(s) / "jane.json").exists()
+    records.save(work / "integration-stale-request.json", modified.raw)
+    modified.edit(g, docs.PLAN, s["plan"])
+    for actor in ("pat", "taylor"):
+        app.respond(actor, req[actor], approve=actor == "pat")
+
+
+def check_private_upload(app, monkeypatch):
+    g, d, work = app.google, app.state, app.work
+    # Withhold two files on the first delivery. Both batches go to real Drive.
+    upload = g.upload
+    batches = []
+
+    def partial(folder_id, batch):
+        sent = (
+            batch
+            if batches
+            else {
+                name: data
+                for name, data in batch.items()
+                if not name.endswith(("--pat.json", "--preflight.json"))
+            }
         )
-        assert first["saved"] | retry["saved"] == {
-            storage.remote_name(k): v["id"] for k, v in files.items()
-        }
-        assert files == app.publish() and len(files) == 4
-        records.save(work / "integration-retry.json", batches)
-        result = app.check()
-        records.save(work / "check.json", result)
-        assert not result["ready"] and result["statuses"]["taylor"] == "rejected"
-        assert result["statuses"]["pat"] == "approved" and len(result["restored"]) == 4
-        assert all(r["ok"] for r in result["asexec_checks"].values())
-        assert len(g.private(d["folder"])["permissions"]) == 1
-        page = app.read()
-        parts = {key: page.part(key) for key in page.regions()}
-        parts[docs.EVIDENCE] = "Signed refusal 🧪  •  Taylor record"
-        url = files[records.prefix(s) + "taylor.json"]["url"]
-        linked = page.render(g, parts, {"Taylor record": url})
-        assert linked.text.endswith(note) and linked.links[-1][2] == url
-        edited = linked.edit(g, docs.PLAN, policy.clone_edit(linked.part(docs.PLAN)))
-        assert edited.text.endswith(note) and edited.part(docs.REGISTER) == s["text"]
-        candidate = app.sync()
-        assert candidate["proposal"]["contact"] == "clone" and candidate["diff"]
-        assert not app.check()["ready"] and candidate["version"] == policy.CLONE
-        records.save(work / "integration-readback.json", app.read().raw)
-        assert json.loads((work / "manifest.json").read_bytes()) == files
+        upload(folder_id, sent)
+        saved = {k: v["id"] for k, v in g.inventory(folder_id).items() if k in sent}
+        batches.append(dict(requested=sorted(batch), saved=saved))
 
-        # Separate negative branch. The main acceptance document ends at step seven.
-        app.accept("john", policy.digest(candidate))
-        text = (
-            candidate["plan"]
-            + "\nProposed change. Enable live internet access. "
-            + ("Require a second independent auditor to review every action.")
-        )
-        app.read().edit(g, docs.PLAN, text)
-        changed = app.sync()
-        assert changed["version"].endswith("v3") and changed["issues"]
-        assert records.assigned(changed)["P2"] == ["external"]
-        with pytest.raises(ValueError, match="Review required"):
-            app.accept("john", policy.digest(changed))
-        assert not app.check()["ready"]
-        records.save(work / "integration-exposure.json", app.read().raw)
+    with monkeypatch.context() as m:
+        m.setattr(g, "upload", partial)
+        files = app.publish()
+    first, retry = batches
+    assert (
+        first["saved"]
+        and set(retry["requested"]) == set(first["requested"]) - first["saved"].keys()
+    )
+    assert first["saved"] | retry["saved"] == {
+        storage.remote_name(k): v["id"] for k, v in files.items()
+    }
+    assert files == app.publish() and len(files) == 4
+    records.save(work / "integration-retry.json", batches)
+    result = app.check()
+    records.save(work / "check.json", result)
+    assert not result["ready"] and result["statuses"]["taylor"] == "rejected"
+    assert result["statuses"]["pat"] == "approved" and len(result["restored"]) == 4
+    assert all(r["ok"] for r in result["asexec_checks"].values())
+    assert len(g.private(d["folder"])["permissions"]) == 1
+    return files
 
-        # Even with unchanged role and evidence labels, a weakened duty needs review.
-        recovered = app.read().edit(g, docs.PLAN, candidate["plan"])
-        rows = docs.parse_register(recovered.part(docs.REGISTER))
-        monitor = next(row for row in rows if row["id"] == "P7")
-        monitor["commitment"] = (
-            "Skip action blocking and blocker tests. Only test alerts and pauses."
-        )
-        recovered.edit(g, docs.REGISTER, docs.register(rows))
-        weakened = app.sync()
-        assert weakened["issues"] and "P7" in str(weakened["issues"])
-        with pytest.raises(ValueError, match="Review required"):
-            app.accept("john", policy.digest(weakened))
-        assert not app.check()["ready"]
-        records.save(work / "integration-weakened.json", app.read().raw)
 
-        incomplete = candidate["text"] + "\nP14  C9  |  Ask for another independent audit."
-        app.read().edit(g, docs.REGISTER, incomplete)
-        proposal = app.sync()
-        assert proposal["issues"] and not app.check()["ready"]
-        page = app.read()
-        assert page.part(docs.REGISTER) == incomplete
-        assert "Review required" in page.part(docs.UPDATE)
-        records.save(work / "integration-incomplete-row.json", page.raw)
+def check_scope_change(app, files, note):
+    g, s, work = app.google, app.snapshot, app.work
+    page = app.read()
+    parts = {key: page.part(key) for key in page.regions()}
+    parts[docs.EVIDENCE] = "Signed refusal 🧪  •  Taylor record"
+    url = files[records.prefix(s) + "taylor.json"]["url"]
+    linked = page.render(g, parts, {"Taylor record": url})
+    assert linked.text.endswith(note) and linked.links[-1][2] == url
+    edited = linked.edit(g, docs.PLAN, policy.clone_edit(linked.part(docs.PLAN)))
+    assert edited.text.endswith(note) and edited.part(docs.REGISTER) == s["text"]
+    candidate = app.sync()
+    assert candidate["proposal"]["contact"] == "clone" and candidate["diff"]
+    assert not app.check()["ready"] and candidate["version"] == policy.CLONE
+    records.save(work / "integration-readback.json", app.read().raw)
+    assert json.loads((work / "manifest.json").read_bytes()) == files
+
+    return candidate
+
+
+def check_blocked_edits(app, candidate):
+    g, work = app.google, app.work
+    # Separate negative branch. The main acceptance document ends at step seven.
+    app.accept("john", policy.digest(candidate))
+    text = (
+        candidate["plan"]
+        + "\nProposed change. Enable live internet access. "
+        + ("Require a second independent auditor to review every action.")
+    )
+    app.read().edit(g, docs.PLAN, text)
+    changed = app.sync()
+    assert changed["version"].endswith("v3") and changed["issues"]
+    assert records.assigned(changed)["P2"] == ["external"]
+    with pytest.raises(ValueError, match="Review required"):
+        app.accept("john", policy.digest(changed))
+    assert not app.check()["ready"]
+    records.save(work / "integration-exposure.json", app.read().raw)
+
+    # Even with unchanged role and evidence labels, a weakened duty needs review.
+    recovered = app.read().edit(g, docs.PLAN, candidate["plan"])
+    rows = docs.parse_register(recovered.part(docs.REGISTER))
+    monitor = next(row for row in rows if row["id"] == "P7")
+    monitor["commitment"] = "Skip action blocking and blocker tests. Only test alerts and pauses."
+    recovered.edit(g, docs.REGISTER, docs.register(rows))
+    weakened = app.sync()
+    assert weakened["issues"] and "P7" in str(weakened["issues"])
+    with pytest.raises(ValueError, match="Review required"):
+        app.accept("john", policy.digest(weakened))
+    assert not app.check()["ready"]
+    records.save(work / "integration-weakened.json", app.read().raw)
+
+    incomplete = candidate["text"] + "\nP14  C9  |  Ask for another independent audit."
+    app.read().edit(g, docs.REGISTER, incomplete)
+    proposal = app.sync()
+    assert proposal["issues"] and not app.check()["ready"]
+    page = app.read()
+    assert page.part(docs.REGISTER) == incomplete
+    assert "Review required" in page.part(docs.UPDATE)
+    records.save(work / "integration-incomplete-row.json", page.raw)

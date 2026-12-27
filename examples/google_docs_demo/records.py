@@ -3,6 +3,8 @@
 import json
 import os
 import re
+import tempfile
+from pathlib import Path
 
 from asexec import hashing, keys, manifest, verifier
 from asexec.canonical import serialize_canonical
@@ -22,12 +24,15 @@ def save(path, value, *, immutable=False):
     if immutable and path.exists():
         require(path.read_bytes() == data, f"Conflicting record {path.name}")
         return
-    tmp = path.with_suffix(".tmp")
-    with tmp.open("wb") as fp:
-        fp.write(data)
-        fp.flush()
-        os.fsync(fp.fileno())
-    tmp.replace(path)
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as fp:
+        tmp = Path(fp.name)
+        try:
+            fp.write(data)
+            fp.flush()
+            os.fsync(fp.fileno())
+            tmp.replace(path)
+        finally:
+            tmp.unlink(missing_ok=True)
 
 
 def load_json(path):
@@ -243,6 +248,17 @@ def body(root, s, actor, *, reject=False, report=None):
     )
 
 
+def confirm(root, path, key_id, expected):
+    """Check a single existing record before relying on it or acknowledging a retry."""
+    result = verifier.verify_paths([str(path)], PRE, str(root))
+    require(
+        result["ok"]
+        and result["manifests"][0]["keyid"] == key_id
+        and manifest.read_body(manifest.load(str(path)))[1] == expected,
+        f"Review the original signed commitment or result in {path.name}",
+    )
+
+
 def sign(work, s, actor, *, reject=False, report=None, reviewed=None):
     root = work / "files"
 
@@ -256,18 +272,13 @@ def sign(work, s, actor, *, reject=False, report=None, reviewed=None):
         inside(root, prefix(s) + "plan.json").read_bytes() == serialize_canonical(s),
         "Review changed plan snapshot",
     )
+    key_id = s["registry"][actor]["key"]
     if report is not None:
-        pre = str(inside(root, prefix(s) + actor + ".json"))
-        result = verifier.verify_paths([pre], PRE, str(root))
-        require(
-            result["ok"]
-            and result["manifests"][0]["keyid"] == s["registry"][actor]["key"]
-            and manifest.read_body(manifest.load(pre))[1] == body(root, s, actor),
-            "Review the original signed commitment",
-        )
+        pre = inside(root, prefix(s) + actor + ".json")
+        confirm(root, pre, key_id, body(root, s, actor))
     path = inside(root, prefix(s) + actor + ("-" + report["phase"] if report else "") + ".json")
     if path.exists():
-        require(manifest.read_body(manifest.load(str(path)))[1] == expected, "Conflicting response")
+        confirm(root, path, key_id, expected)
         return
     secret = work / "keys" / f"{actor}.key"
     require(secret.resolve() == secret and not secret.stat().st_mode & 0o077, "Unsafe key")

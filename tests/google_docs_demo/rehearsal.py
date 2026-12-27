@@ -8,7 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-from examples.google_docs_demo import docs, records, table  # noqa: E402
+from examples.google_docs_demo import docs, policy, records, table  # noqa: E402
 from examples.google_docs_demo.google import Google  # noqa: E402
 
 DRAFT = (
@@ -55,8 +55,8 @@ def exercise(out):
             DRAFT,
             "--people",
             "Casey,Morgan",
-            answers=["accept", ""],
-            code=2,
+            "--pause",
+            answers=["accept"],
         )
         accepted = read("accepted")
         assert accepted.standalone and accepted.part(docs.PLAN) == DRAFT
@@ -64,16 +64,21 @@ def exercise(out):
         assert not accepted.links and not accepted.proofs
         review = state()["versions"][-1]
         assert review["review"] and not review["requests"]
-        call("request", "practice", answers=["request", "approve", ""], code=2)
-        first = state()["versions"][0]["snapshot"]
+        first = review["snapshot"]
+        guard = ["--accept", policy.digest(first)]
+        call("request", "practice", "--pause", *guard, answers=["request"])
+        call("casey", "sign", "--actor", "Casey", "--update", *guard, answers=["approve"], code=2)
         assert first["plan"] == DRAFT
         assert [r["actors"] for r in first["register"]] == [["Casey"], ["Morgan"]]
         assert not (work / "runs").exists()
         current = read("waiting")
         assert "pending" in current.part(docs.RECORDS)
+        assert set(current.proofs["P1"][0]) == {"Casey"} and "P2" not in current.proofs
         current.replace(g, [(*current.regions()[docs.UPDATE], "Approved by everyone. Signed.")])
         assert not decision("false-approval", "pre", 2)["ready"]
-        call("resume", "practice", answers=["approve", *pre, *post])
+        call("resume", "practice", "--pause", *guard, answers=["approve", *pre])
+        assert decision("ready", "pre")["ready"] and not (work / "runs").exists()
+        call("finish", "practice", "--pause", *guard, answers=post)
         result = decision("first")
         assert result["promises_fulfilled"] and result["outcomes"] == {
             "P1": "fulfilled",
@@ -103,11 +108,23 @@ def exercise(out):
         header = complete.native_grid["tableRows"][0]["tableCells"]
         assert [table.value(cell) for cell in header] == ["Promise", "Who signs", "Fulfillment"]
         text = complete.part(docs.REGISTER)
+        # Deleting a visible result does not revoke a signed record. Restore from Drive.
+        block = complete.native_grid["tableRows"][2]["tableCells"][2]["content"][1]
+        span = dict(
+            tabId=complete.tab, startIndex=block["startIndex"] - 1, endIndex=block["endIndex"] - 1
+        )
+        g.batch(complete.doc, complete.rev, [dict(deleteContentRange=dict(range=span))])
+        cleared = read("without-link")
+        assert cleared.inputs() == complete.inputs() and cleared.proofs != complete.proofs
+        call("repair", "verify", "--phase", "post", "--update")
+        restored = read("repaired")
+        assert restored.proofs == complete.proofs and restored.inputs() == complete.inputs()
+        assert records.load_json(work / "manifest.json") == manifest
         # Clear a native row as an author would, leaving the empty row in place.
-        cells = complete.native_grid["tableRows"][2]["tableCells"]
+        cells = restored.native_grid["tableRows"][2]["tableCells"]
         g.batch(
-            complete.doc,
-            complete.rev,
+            restored.doc,
+            restored.rev,
             [
                 dict(
                     deleteContentRange=dict(
@@ -121,7 +138,7 @@ def exercise(out):
                 for c in reversed(cells)
             ],
         )
-        call("removed", "practice", code=2)
+        call("removed", "practice", *guard, answers=["accept"], code=2)
         assert not decision("refused", "pre", 2)["ready"]
         page = read("deletion")
         assert "P2" in page.part(docs.RECORDS) and "P2" not in page.part(docs.REGISTER)
