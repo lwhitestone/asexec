@@ -159,11 +159,11 @@ REFERENCE = re.compile(
 )
 PLACEHOLDER_WORDS = frozenset(
     """a an the this it is are was were be been has have to for any yet still see here
-    no not none nothing missing pending unknown unavailable absent na tbd todo determined later
-    supporting evidence proof report attachment link log file doc note url placeholder
+    no not none nothing missing pending awaiting unknown unavailable absent na tbd todo
+    supporting evidence proof report reports attachment link log logs file doc note url placeholder
     provided supplied available collected attached uploaded submitted required needed given
     reported done ok pass passed failed fulfilled violated blocked verified reviewed applicable
-    signed result
+    signed result determined later
     """.split()
 )
 

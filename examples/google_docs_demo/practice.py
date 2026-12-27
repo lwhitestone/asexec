@@ -117,8 +117,6 @@ def fulfillments(app, phase, accept=None):
         app.work, "fulfillment cells", lambda: records.inspect_results(s, phase, notes)
     )
     reasons = []
-    if missing:
-        reasons.append("Complete the Fulfillment column for " + ", ".join(missing))
     if not due:
         reasons.append("No results due at this stage")
     if not page.matches(s):
@@ -131,7 +129,7 @@ def fulfillments(app, phase, accept=None):
         / records.prefix(s)
         / ("preflight.json" if phase == "before" else "results.json")
     )
-    if not reasons:
+    if not reasons and not missing:
         app._matches(s, page=page)
         if phase == "before":
             require(not observed(app.work, s), "The practice experiment already started")
@@ -145,6 +143,11 @@ def fulfillments(app, phase, accept=None):
             decision = app.check()
             if decision["reasons"] != ["Pre-run fulfillment pending"]:
                 reasons.extend(decision["reasons"] or ["Check current commitments"])
+        if not path.exists() and not reasons:
+            for pid in app.evidence_gaps(s, phase, outcomes, evidence):
+                missing[pid] = "Add the required evidence below the outcome"
+    if missing:
+        reasons.append("Complete the Fulfillment column for " + ", ".join(missing))
     token = digest([s, phase, notes]) if not reasons else None
     if accept and token:
         require(accept == token, "Fulfillment changed. Check again before requesting.")
@@ -163,7 +166,7 @@ def fulfillments(app, phase, accept=None):
         version=s["version"],
         phase=phase,
         due=len(due),
-        complete=len(outcomes),
+        complete=len(due) - len(missing),
         evidence_complete=bool(due) and not missing,
         missing=missing,
         reasons=reasons,
@@ -207,6 +210,11 @@ def report(app, phase):
         if outcome != "fulfilled":
             exceptions[pid] = outcome
     if page.grid:
+        gaps = app.evidence_gaps(app.snapshot, phase, exceptions, notes)
+        require(
+            not gaps,
+            "Add evidence for " + ", ".join(gaps) + " using practice --promise ID.",
+        )
         current = app.read()
         require(current.matches(app.snapshot), "Review the current register")
         additions = {}

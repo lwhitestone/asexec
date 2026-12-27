@@ -29,7 +29,8 @@ Keep this checkout and CLI version for a whole run. Beta records are version-spe
    local app server's experimental `mcpServer/tool/call` interface and the
    Google Drive upload tool. An API key alone is insufficient.
 3. Run `scripts/dev-setup.sh`. Keep credentials in Codex's own credential store.
-   Use only synthetic data. Both the model service and Google receive demo content.
+   Use only synthetic data. The model service and Google receive demo content,
+   including required evidence notes.
    The orchestration process has network access.
 
 ## Run with an agent
@@ -105,9 +106,11 @@ uv run python -m examples.google_docs_demo fulfillments --work "$work" --phase b
 uv run python -m examples.google_docs_demo fulfillments --work "$work" --phase before --accept "$result_token"
 ```
 
-The first command lists gaps. The second freezes the report, links it in the
-Doc and requests signatures locally. Neither signs anything. A complete
-report can describe a failed check. Review it before signing.
+The first command lists gaps. The agent checks required notes against the
+promise and outcome. A promise to send evidence later cannot support
+success. The second command rechecks the entries, freezes the report,
+links it in the Doc and requests signatures locally. Neither signs anything.
+A complete report can describe a failed check. Review it before signing.
 
 **One person at a time.** Requests stay in the local work directory.
 The register lists pending signers. There are no emails or Google alerts.

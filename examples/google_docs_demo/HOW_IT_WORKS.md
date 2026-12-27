@@ -40,9 +40,11 @@ In **Fulfillment**, below the timing. Tell the agent what happened or
 type `Fulfilled` and put the evidence on the next line. Report failures
 honestly. Ask **“Check the results due now. If complete, request signatures.”**
 
-The app checks the live cells. A missing outcome blocks the request.
-If evidence is due, a blank, a bare URL or a placeholder like “TBD” also
-blocks it. The agent never opens pasted links. Signers judge the evidence.
+The app checks the live cells before requesting signatures. It blocks
+missing outcomes and, when evidence is due, blanks, bare URLs and placeholders.
+The agent checks the note against the promise. “Log coming later” cannot
+support success. “No leaks observed” reports a finding. Signers judge the
+evidence. The agent never opens pasted links.
 
 Click a name under **Promise signatures** for “I agree” or under
 **Fulfillment signatures** for “Here’s what happened.” Requesting never signs.
@@ -73,8 +75,9 @@ author links. Font changes and generated links do not change the version.
 
 Steps 1–7 check each proposed output until **three reviews in a row**
 agree, up to 50. A correction resets the count. Unsettled output stays
-unpublished. Extraction and material edits use fresh agents. Other checks
-run locally. Reviews never repeat a signature, edit or experiment.
+unpublished. Fresh agents review extraction, edits and required evidence
+notes. The app checks record integrity locally. Reviews never repeat a
+signature, edit or experiment.
 
 An earlier two-person practice test took **3 min 36 sec** at the median
 over 16 runs. Median step times were 8, 22, 8, 43, 41, 21 and 42 seconds.

@@ -118,6 +118,8 @@ def proposal(plan, previous=None, proposed=None):
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     def clean(step, source, candidate):
+        if step == "evidence":
+            return reviews.EvidenceReview(missing=[])
         if step == "proposal":
             return reviews.Revision(
                 unchanged=True,

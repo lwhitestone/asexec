@@ -111,6 +111,7 @@ class Workflow:
         self.state = load_json(self.file) if self.file.exists() else {}
         self.google = google
         self.agent = agent
+        self._evidence_reviews = {}
 
     def log(self, event, **info):
         self.state.setdefault("events", []).append(dict(event=event, at=fixture.now(), **info))
@@ -1000,6 +1001,28 @@ class Workflow:
         )
         return report
 
+    def evidence_gaps(self, s, phase, outcomes, evidence):
+        """Review one due batch before writing it or requesting any signatures."""
+        records.practice_notes(s, evidence, phase)
+        claims = {
+            pid: dict(
+                promise=row["commitment"],
+                required=row["evidence"],
+                outcome=outcomes.get(pid, "fulfilled"),
+                note=evidence[pid],
+            )
+            for row in s["register"]
+            if (pid := row["id"]) in evidence and row["evidence"] != "Signed result"
+        }
+        if not claims:
+            return ()
+        # Reuse only an identical language review within this process. A readback or
+        # a signature still checks the live fields and the exact frozen bytes.
+        key = digest([s["run"], phase, claims])
+        if key not in self._evidence_reviews:
+            self._evidence_reviews[key] = tuple(reviews.missing_evidence(self.work, claims))
+        return self._evidence_reviews[key]
+
     @history.operation
     def report(
         self,
@@ -1022,6 +1045,9 @@ class Workflow:
         for k, v in (exceptions or {}).items():
             require(k in outcomes and v in ("blocked", "violated", "not verified"), "Bad outcome")
             outcomes[k] = v
+        if s.get("practice"):
+            gaps = self.evidence_gaps(s, phase, outcomes, evidence)
+            require(not gaps, "Add the missing evidence for " + ", ".join(gaps))
         page = self.read()
         fields = {}
         if s.get("practice") and (page.grid or doc_notes is not None):

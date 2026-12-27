@@ -6,7 +6,7 @@ from copy import deepcopy
 
 import pytest
 
-from examples.google_docs_demo import acceptance, docs, history, policy, practice, records
+from examples.google_docs_demo import acceptance, docs, history, policy, practice, records, reviews
 from examples.google_docs_demo.__main__ import operate, sign, verify
 
 PEOPLE = ["Ari", "Jo"]
@@ -759,6 +759,8 @@ def test_check_request_sign_and_change_evidence_separately(custom, monkeypatch):
         "Fulfilled\nNo evidence provided",
         "Fulfilled\nNo supporting evidence was provided.",
         "Fulfilled\nThe evidence is missing.",
+        "Fulfilled\nNo logs provided.",
+        "Fulfilled\nAwaiting evidence.",
         "Fulfilled\nNot provided yet.",
         "Fulfilled\nReport pending. See example.org/log",
         "Fulfilled\nMissing evidence",
@@ -808,6 +810,37 @@ def test_check_request_sign_and_change_evidence_separately(custom, monkeypatch):
     cells["P1"] = saved
     cells["P2"] = dict(text="First draft for later", links=[])
     assert app.check()["ready"]
+
+
+def test_evidence_review_checks_actual_claims_before_any_request(custom, monkeypatch):
+    app, s = custom, custom.snapshot
+    app.accept("john", policy.digest(s))
+    for actor, req in app.request(s["version"]).items():
+        app.respond(actor, req)
+    app.publish()
+    page = app.read()
+    monkeypatch.setattr(app, "read", lambda: page)
+    checks = []
+
+    def review(step, claims, candidate):
+        assert step == "evidence" and set(claims) == {"P1"}
+        claim = claims["P1"]
+        assert claim["promise"] == "Inspect pump" and claim["required"] == "Inspection"
+        checks.append(claim)
+        return reviews.EvidenceReview(missing=["P1"] if claim["outcome"] == "fulfilled" else [])
+
+    monkeypatch.setattr(reviews, "inspect", review)
+    for note in ("Missing pump inspection logs", "The technician will send them tomorrow."):
+        page.result_notes = {"P1": dict(text="Fulfilled\n" + note, links=[])}
+        blocked = practice.fulfillments(app, "before")
+        assert not blocked["can_request"] and not blocked["review"] and blocked["complete"] == 0
+        assert set(blocked["missing"]) == {"P1"} and checks[-1]["note"] == note
+        with pytest.raises(ValueError, match="missing evidence for P1"):
+            app.report("john", phase="before", evidence={"P1": note})
+    assert not (app.work / "files" / records.prefix(s) / "preflight.json").exists()
+    page.result_notes["P1"]["text"] = "Not verified\n" + note
+    assert practice.fulfillments(app, "before")["can_request"]
+    assert checks[-1]["outcome"] == "not verified" and not app.check()["ready"]
 
 
 @pytest.mark.parametrize("removed", ["Inspect pump", "Ari + Jo", "Before launch", "Inspection"])

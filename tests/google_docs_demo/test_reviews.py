@@ -13,6 +13,18 @@ def receipts(work):
     return [json.loads(line) for line in (work / "reviews.jsonl").read_text().splitlines()]
 
 
+def test_evidence_review_rejects_an_unknown_duty_or_unsettled_interpretation(app, monkeypatch):
+    replies = iter([["P3"], *([["P1"], []] * 25)])
+    monkeypatch.setattr(
+        reviews, "inspect", lambda *_: reviews.EvidenceReview(missing=next(replies))
+    )
+    with pytest.raises(ValueError, match="Invalid evidence review"):
+        reviews.missing_evidence(app.work, {"P1": {}})
+    with pytest.raises(reviews.ReviewFailed, match="50 reviews"):
+        reviews.missing_evidence(app.work, {"P1": {}})
+    assert not (app.work / "reviews.jsonl").exists() and not app.google.files
+
+
 @pytest.mark.parametrize("last,success", [(0, True), (3, True), (47, True), (48, False)])
 def test_only_three_consecutive_unchanged_reviews_publish(app, monkeypatch, last, success):
     replay(app, until=1)
