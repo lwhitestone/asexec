@@ -37,9 +37,10 @@ background, objectives, implementation details or a hypothetical fallback.
 Limit issues to concise actionable conflicts, unassigned duties and review gaps.
 
 When fictional_signers is supplied this is a standalone practice plan. Ignore
-example mappings. Use names exactly as in that trusted roster. A named owner
-of a duty must sign it in this mode even without the word "sign". Do not add
-an unrelated signer. Flag a genuinely ambiguous or missing owner. Do not flag
+example mappings. Use exact names from that roster. Apply the same owner
+default and explicit signer rule above. A sole designated signer signs both
+the promise and the result for that duty. Do not add a second signer or a
+duplicate duty. Flag a genuinely ambiguous or missing owner. Do not flag
 merely absent real authority, future evidence or lack of an experiment target.
 Practice checks approvals, prerequisites and final outcomes. In issues flag
 mandatory calendar deadlines, elapsed time limits and separate gates between

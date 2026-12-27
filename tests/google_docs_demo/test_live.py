@@ -2,11 +2,12 @@
 
 import json
 import os
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
 
-from examples.google_docs_demo import docs, policy, records, storage
+from examples.google_docs_demo import docs, policy, practice, records, storage
 from examples.google_docs_demo.acceptance import replay
 from examples.google_docs_demo.google import Google
 from examples.google_docs_demo.workflow import Workflow
@@ -208,3 +209,26 @@ def check_blocked_edits(app, candidate):
     assert page.part(docs.REGISTER) == incomplete
     assert "Review required" in page.part(docs.UPDATE)
     records.save(work / "integration-incomplete-row.json", page.raw)
+
+
+def test_explicit_signer_for_another_persons_check():
+    work = Path(os.environ["ASEXEC_LIVE_DIR"]).resolve() / "delegation"
+    assert not work.exists()
+    draft = "Before the show, Mia checks the lamp and Ravi alone signs the result of that check."
+    with Google() as g:
+        app = Workflow(work, g)
+        practice.start(
+            app, Namespace(people="Mia,Ravi", draft=draft, destination=None, parent=None)
+        )
+        s = app.sync()
+        (duty,) = s["register"]
+        assert not s["issues"] and duty["actors"] == ["Ravi"] and "Mia" in duty["commitment"]
+        assert duty["applies"] == "Before launch"
+        app.accept("john", policy.digest(s))
+        requests = app.request(s["version"])
+        assert set(requests) == {"signer2"}
+        app.respond("signer2", requests["signer2"])
+        app.report("john", phase="before", evidence={duty["id"]: "Mia checked the lamp."})
+        app.fulfill("signer2", phase="before")
+        app.publish()
+        assert app.check()["ready"]
