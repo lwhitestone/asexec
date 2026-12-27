@@ -443,6 +443,10 @@ class Page:
             for i, (start, end, new) in enumerate(changes):
                 if start < right and end > left:
                     require(
+                        not self.result_notes and not table.author_links(self.native_grid),
+                        "Edit the native cells directly to preserve notes and author links.",
+                    )
+                    require(
                         left <= start <= end <= right and not replaced,
                         "Review overlapping table edits",
                     )
@@ -645,7 +649,7 @@ class Page:
                 requests.extend(
                     table.record_links(self.tab, self.native_grid, delta, proofs, self.table_rows)
                 )
-            if len(self.native_grid["tableRows"][0]["tableCells"]) == 4:
+            if table.headers(self.native_grid) == table.LEGACY_TIMED:
                 block = next(
                     b
                     for b in self.raw["tabs"][0]["body"]["content"]

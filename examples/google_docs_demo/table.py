@@ -2,11 +2,16 @@
 
 import re
 
-from .policy import PHASES, require
+from .policy import require
 
 LEGACY_TIMED = ["Promise", "Who signs", "Commitment", "Fulfillment"]
 TIMED = ["Promise", "Who signs", "Fulfillment"]
+SIGNATURES = ["Promise", "Promise signatures", "Fulfillment", "Fulfillment signatures"]
 GUIDE = (
+    "A ✓ links to a signed promise. Add notes below the timing. "
+    "The last column links to signed results."
+)
+THREE_COLUMN_GUIDE = (
     "Sign each promise first. For checks and later work, sign the result when due. "
     "Evidence links appear below the signed result."
 )
@@ -40,9 +45,9 @@ LEGEND = (
 )
 
 
-GUIDES = (GUIDE, LEGACY_GUIDE, OLD_GUIDE, DIRECT, LEGEND)
+GUIDES = (GUIDE, THREE_COLUMN_GUIDE, LEGACY_GUIDE, OLD_GUIDE, DIRECT, LEGEND)
 RECEIPT = re.compile(
-    r"Evidence · (?:Pre|Post)-run|Review · [^·]+|Result · [^·]+ · "
+    r"Evidence · (?:Pre|Post)-run|Review · (?:Jane Doe|Alex Sample)|Result · [^·]+ · "
     r"(?:fulfilled|violated|blocked|not verified|reviewed not applicable)"
 )
 
@@ -52,8 +57,24 @@ def status(names, count, evidence):
     return prefix if evidence == "Signed decision" else f"{prefix}. {evidence}"
 
 
+def result_signatures(row, proofs):
+    """Visible fourth column. Only the verifier supplies receipt URLs."""
+    if row["applies"] == "Approval":
+        return {"Covered by approval": None}
+    signed = {
+        key.removeprefix("Result · "): url
+        for key, url in proofs.items()
+        if key.startswith("Result · ")
+    }
+    reviewers = [k.removeprefix("Review · ") for k in proofs if k.startswith("Review · ")]
+    for name in reviewers or row["actors"]:
+        if not any(k.startswith(name + " · ") for k in signed):
+            signed[name + " · Pending"] = None
+    return signed or {"Signer needed": None}
+
+
 def cells(promises):
-    matrix = [TIMED]
+    matrix = [SIGNATURES]
     for row in promises:
         names = row["actors"]
         heading = row["id"]
@@ -67,7 +88,14 @@ def cells(promises):
             result = TIMING[timing]
         else:
             heading += "  " + timing
-        matrix.append([heading + "\n" + action, "\n".join(names) or "Unassigned", result])
+        matrix.append(
+            [
+                heading + "\n" + action,
+                "\n".join(names) or "Unassigned",
+                result,
+                "\n".join(result_signatures(row, {})),
+            ]
+        )
     return matrix
 
 
@@ -84,7 +112,7 @@ def insert(tab, at, matrix, width):
         return dict(tabId=tab, startIndex=i, endIndex=i + n)
 
     n = len(matrix[0])
-    widths = (0.49, 0.21, 0.3)
+    widths = (0.397, 0.192, 0.218, 0.193) if n == 4 else (0.49, 0.21, 0.3)
     start = loc(at + 1)
     batch = [dict(insertTable=dict(rows=len(matrix), columns=n, location=loc(at)))]
     for col, fraction in enumerate(widths):
@@ -184,12 +212,13 @@ def add_link(result, field, offset, label, target):
 def author_links(grid):
     """Author cells include the promise and timing. Name links and result lines are generated."""
     result = []
+    split = headers(grid) == SIGNATURES
     for row in populated(grid)[1:]:
         cells = row["tableCells"]
         pid = value(cells[0]).split()[0]
         for field, blocks in (
             ("promise", cells[0]["content"]),
-            ("timing", cells[-1]["content"][:1]),
+            ("timing", cells[2 if split else -1]["content"][:1]),
         ):
             offset = 0
             for block in blocks:
@@ -255,7 +284,7 @@ def decode(table, ranges, proofs=None, notes=None):
     grid = [[value(c) for c in row["tableCells"]] for row in physical]
     require(
         grid
-        and grid[0] in (TIMED, LEGACY_TIMED, HEADER, [*HEADER[:2], "Required evidence"])
+        and grid[0] in (SIGNATURES, TIMED, LEGACY_TIMED, HEADER, [*HEADER[:2], "Required evidence"])
         and all(len(row) == len(grid[0]) for row in grid),
         "Restore the promise columns and header row",
     )
@@ -272,21 +301,22 @@ def decode(table, ranges, proofs=None, notes=None):
             "Ambiguous source reference",
         )
         sources[pid] = clauses
+    split = grid[0] == SIGNATURES
     rows = []
     for i, row in enumerate(grid[1:], 1):
         action, names, *tail = row
-        evidence = tail[-1]
+        evidence = tail[0] if split else tail[-1]
         heading, _, commitment = action.partition("\n")
         require(heading.strip(), "Restore the promise ID or clear the entire row for review")
         pid, *fields = heading.split(maxsplit=1)
         # For added rows, authors can enter the source immediately after the ID.
         require(
-            re.fullmatch(r"P[1-9]\d*", pid) and (fields or grid[0] == TIMED),
+            re.fullmatch(r"P[1-9]\d*", pid) and (fields or split or grid[0] == TIMED),
             "Use a promise ID and timing on the first line",
         )
         timing = fields[0] if fields else ""
         clauses = sources.get(pid, [])
-        if grid[0] == TIMED and re.fullmatch(r"[LC]\d+(?: [LC]\d+)*", timing):
+        if (split or grid[0] == TIMED) and re.fullmatch(r"[LC]\d+(?: [LC]\d+)*", timing):
             clauses = timing.split()
             timing = ""
         elif match := re.fullmatch(r"((?:[LC]\d+ )+)(.+)", timing):
@@ -296,19 +326,30 @@ def decode(table, ranges, proofs=None, notes=None):
         actors = [name.strip() for name in names.split("\n")]
         if proofs is not None:
             require(pid not in proofs, "Duplicate promise ID")
+        if split:
+            actors = [name.removesuffix(" ✓") for name in actors]
+            if proofs is not None:
+                for block in physical[i]["tableCells"][3]["content"]:
+                    caption = value({"content": [block]})
+                    label = "Result · " + caption
+                    if RECEIPT.fullmatch(label):
+                        proofs.setdefault(pid, [{}, {}])[1][label] = link(block)
+        if proofs is not None:
             cells_in_row = physical[i]["tableCells"]
             signed = {}
             for j, block in enumerate(cells_in_row[1]["content"]):
                 if (url := link(block)) is not None:
                     signed[actors[j]] = url
-            results = {}
+            results = proofs.get(pid, [{}, {}])[1]
             draft = []
             links = []
             evidence, *lines = evidence.split("\n")
-            for line, block in zip(lines, cells_in_row[-1]["content"][1:], strict=True):
-                if not RECEIPT.fullmatch(line):
+            for line, block in zip(
+                lines, cells_in_row[2 if split else -1]["content"][1:], strict=True
+            ):
+                if not receipt(line, pid, split):
                     require(
-                        not line.startswith(("Result ·", "Evidence ·", "Review ·")),
+                        split or not line.startswith(("Result ·", "Evidence ·")),
                         "Review unexpected text in the result cell",
                     )
                     draft.append(line)
@@ -363,6 +404,18 @@ def decode(table, ranges, proofs=None, notes=None):
     return rows
 
 
+def receipt(line, pid, split):
+    if line.startswith("Review · ") and pid != "P2":
+        return False
+    if split and line.startswith("Result · "):
+        return False
+    return RECEIPT.fullmatch(line)
+
+
+def headers(grid):
+    return [value(c) for c in grid["tableRows"][0]["tableCells"]]
+
+
 def link(block):
     links = {
         (style.get("url", "") if (style := e["textRun"].get("textStyle", {}).get("link")) else None)
@@ -378,7 +431,7 @@ def format_requests(tab, start, end, rows, style):
     width -= sum(style.get(k, {}).get("magnitude", 72) for k in ("marginLeft", "marginRight"))
     require(width >= 200, "Insufficient space for the register")
     grid = cells(rows)
-    legend = GUIDE if all(row["applies"] in PHASES for row in rows) else LEGEND
+    legend = GUIDE
     batch = [
         dict(deleteContentRange=dict(range=dict(tabId=tab, startIndex=start, endIndex=end))),
         dict(insertText=dict(location=dict(tabId=tab, index=start), text=legend)),
@@ -421,33 +474,44 @@ def record_links(tab, grid, delta, proofs, rows):
         style = dict(link=dict(url=url)) if url else {}
         batch.append(dict(updateTextStyle=dict(range=span(a, b), textStyle=style, fields="link")))
 
-    header = grid["tableRows"][0]["tableCells"][2]
-    current = (
-        "".join(
-            e["textRun"]["content"] for e in header["content"][0]["paragraph"]["elements"]
-        ).strip()
-        == HEADER[2]
-    )
+    def insert(pos, text):
+        batch.append(dict(insertText=dict(location=dict(tabId=tab, index=pos + delta), text=text)))
+        return pos + len(text.encode("utf-16-le")) // 2
+
+    def update_signatures(cell, labels):
+        existing = [(value({"content": [b]}), link(b)) for b in cell["content"]]
+        if existing == list(labels.items()):
+            return
+        pos, end = cell["content"][0]["startIndex"], cell["content"][-1]["endIndex"] - 1
+        if end > pos:
+            batch.append(dict(deleteContentRange=dict(range=span(pos, end))))
+        for i, (label, url) in enumerate(labels.items()):
+            end = insert(pos, ("\n" if i else "") + label)
+            set_link(pos + int(bool(i)), end, url)
+            pos = end
+
+    header = headers(grid)
+    split = header == SIGNATURES
     for row, item in reversed(list(zip(populated(grid)[1:], rows, strict=True))):
         _, names, count, *rest = row["tableCells"]
-        results = rest[0] if rest else count
+        results = rest[0] if rest and not split else count
         pid = item["id"]
         signed, outcomes = proofs.get(pid, ({}, {}))
+        if split:
+            update_signatures(rest[0], result_signatures(item, outcomes))
+            outcomes = {k: v for k, v in outcomes.items() if not k.startswith("Result · ")}
         pos = results["content"][-1]["endIndex"] - 1
         # The first line is the rule. Only generated receipts below it belong to us.
         for block in reversed(results["content"][1:]):
-            if RECEIPT.fullmatch(value({"content": [block]})):
+            if receipt(value({"content": [block]}), pid, split):
                 a, b = block["startIndex"] - 1, block["endIndex"] - 1
                 batch.append(dict(deleteContentRange=dict(range=span(a, b))))
                 pos -= b - a
         for line, url in outcomes.items():
-            batch.append(
-                dict(insertText=dict(location=dict(tabId=tab, index=pos + delta), text="\n" + line))
-            )
-            end = pos + 1 + len(line.encode("utf-16-le")) // 2
+            end = insert(pos, "\n" + line)
             set_link(pos + 1, end, url)
             pos = end
-        if current or rest:
+        if header in (HEADER, LEGACY_TIMED):
             first = count["content"][0]
             before = "".join(
                 e["textRun"]["content"] for e in first["paragraph"]["elements"]
@@ -464,9 +528,17 @@ def record_links(tab, grid, delta, proofs, rows):
                     dict(insertText=dict(location=dict(tabId=tab, index=start + delta), text=after))
                 )
                 set_link(start, start + len(after.encode("utf-16-le")) // 2, None)
-        for block in names["content"]:
-            name = "".join(e["textRun"]["content"] for e in block["paragraph"]["elements"]).strip()
+        for block in reversed(names["content"]):
+            text = value({"content": [block]})
+            name = text.strip().removesuffix(" ✓") if split else text.strip()
             url = signed.get(name)
-            if url != link(block):
-                set_link(block["startIndex"], block["endIndex"] - 1, url)
+            end = block["endIndex"] - 1
+            if split and text.endswith(" ✓") != bool(url):
+                if url:
+                    end = insert(end, " ✓")
+                else:
+                    batch.append(dict(deleteContentRange=dict(range=span(end - 2, end))))
+                    end -= 2
+            if url != link(block) or end != block["endIndex"] - 1:
+                set_link(block["startIndex"], end, url)
     return batch

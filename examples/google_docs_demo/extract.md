@@ -85,7 +85,9 @@ Write short, natural table entries. Use the prescribed timing in applies,
 an action with its success criteria in commitment and only explicitly required
 supporting material in evidence. Never invent an attachment, report or log.
 For work without a required supporting record use exactly "Signed result".
-Use three columns only: Promise, Who signs and Fulfillment. Keep signature counts out of the table. State what must be true and any record
+The four columns are Promise, Promise signatures, Fulfillment and Fulfillment
+signatures. Give signer names only. The tool displays the verified signatures.
+Keep signature counts out of the table. State what must be true and any record
 explicitly required. Keep an actual result separate from a proposal. Avoid repeating
 signer names, timing and the action in each field. Use the signed decision
 itself for an approval. Never imply the author required a form or document
