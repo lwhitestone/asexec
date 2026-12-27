@@ -10,7 +10,7 @@ def count(n, what):
     return f"{n} {what}" + ("" if n == 1 else "s")
 
 
-def checked(result):
+def checked(result, s):
     """Only summarize actual check results. Never promote historical success after edits."""
     if result.get("document_matches") is False:
         return "Plan or promises changed. Signatures out of date."
@@ -34,7 +34,13 @@ def checked(result):
     if result.get("report_pending") and len(result["reasons"]) == 1:
         return result["reasons"][0]
     if "rejected" in result.get("statuses", {}).values():
-        return "A signer declined. Launch blocked."
+        refusals = [
+            f"{s['registry'][actor]['name']} declined {pid}."
+            for pid, actors in result["promise_statuses"].items()
+            for actor, status in actors.items()
+            if status == "rejected"
+        ]
+        return "Launch blocked. " + " ".join(refusals)
     if "Unreviewed register" in result["reasons"]:
         return "Register awaiting review."
     if result["reasons"] == ["Pre-run fulfillment pending"]:
@@ -116,7 +122,7 @@ def milestones(app):
             action = event.get("phase", "pre")
             message = {"pre": "promise", "before": "pre-run", "post": "post-run"}[action]
         elif op == "check" and run == result.get("run"):
-            message = checked(result)
+            message = checked(result, s)
         elif op == "fulfillments":
             if result["missing"]:
                 missing = result["missing"]
@@ -179,7 +185,7 @@ def register(app, *, detail="", links=None, decision=None):
                 message = "Collected " + count(n, message + " signature") + "."
             if i == 0:
                 if decision:
-                    message = checked(decision)
+                    message = checked(decision, s)
                 if detail:
                     message = detail
             lines.append(at[11:16] + "    " + shorten(message, width=72, placeholder="…"))

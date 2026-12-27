@@ -110,6 +110,7 @@ def fulfillments(app, phase, accept=None):
     """Check the actual cells first. Only an explicit request freezes them for signing."""
     s = app.snapshot
     require(s.get("practice") and phase in ("before", "post"), "Select a practice result stage")
+    require(not s["issues"], "Review the register first. " + " ".join(s["issues"]))
     page = app.read()
     due = records.due(s, phase)
     notes = {pid: n for pid, n in page.result_notes.items() if pid in due}
@@ -157,7 +158,7 @@ def fulfillments(app, phase, accept=None):
         )
         if app.current.pop("drafts", None):
             app.log("report frozen for signing", phase=phase)
-        show_request(app, phase)
+        show_results(app, phase)
     return dict(
         version=s["version"],
         phase=phase,
@@ -177,8 +178,8 @@ def fulfillments(app, phase, accept=None):
     )
 
 
-def show_request(app, phase):
-    """Publish the frozen report for inspection before asking anyone to sign it."""
+def show_results(app, phase):
+    """Publish the frozen report and show any outstanding signatures."""
     app.publish()
     before = phase == "before"
     decision = app.check("pre" if before else "post")
@@ -258,15 +259,20 @@ def one_result(app, base, pid):
 
 
 def run(app):
-    """Record completion before waiting for the next person to provide results."""
+    """Close automatically when no duty remains. Otherwise show the pending report."""
     actual = app.launch()
     s = app.snapshot
-    if s.get("practice") and records.due(s, "post"):
-        path = records.inside(app.work / "files", records.prefix(s) + "results.json")
+    if not s.get("practice"):
+        return actual
+    path = records.inside(app.work / "files", records.prefix(s) + "results.json")
+    if not records.due(s, "post"):
         if not path.exists():
-            decision = app.check("post")
-            require(decision.get("report_pending"), "Run finished. Verify post-run records.")
-            display(app, 7, decision, checkpoint=False)
+            report(app, "post")
+        show_results(app, "post")
+    elif not path.exists():
+        decision = app.check("post")
+        require(decision.get("report_pending"), "Run finished. Verify post-run records.")
+        display(app, 7, decision, checkpoint=False)
     return actual
 
 
@@ -315,7 +321,7 @@ def guide(app, args, sign, verify):
                     " ".join(decision["reasons"]),
                 )
                 report(app, "before")
-            show_request(app, "before")
+            show_results(app, "before")
             collect(app, "before", sign)
         verify(app, "pre", True)
         require(
@@ -326,7 +332,8 @@ def guide(app, args, sign, verify):
     print(completed(app.work, s))
     if not (base / "results.json").exists():
         report(app, "post")
-    show_request(app, "post")
-    collect(app, "post", sign)
+    if records.due(s, "post"):
+        show_results(app, "post")
+        collect(app, "post", sign)
     verify(app, "post", True)
     print(app.state["doc_url"])

@@ -81,6 +81,11 @@ Use `violated`, `blocked` or `not verified` for an unsuccessful outcome.
 One operator enters all proposed results for a stage. Each signer checks
 their assigned results. One reply signs each result separately.
 
+To run a ready practice experiment separately, use
+`uv run python -m examples.google_docs_demo run --work "$work"`.
+It rechecks readiness, records the run and shows which results are pending.
+If nothing is due afterward, it closes without asking for another signature.
+
 **One result at a time.** After commitments are signed, draft a prerequisite
 result. Draft final outcomes only after the run. Use the ID from the table.
 
@@ -140,7 +145,7 @@ an interrupted run before taking further action.
 uv run python -m examples.google_docs_demo verify --work "$work" --phase pre --update
 # Review an edited draft
 uv run python -m examples.google_docs_demo sync --work "$work"
-# Verify a submitted report and refresh the register
+# Check post-run progress and refresh the register
 uv run python -m examples.google_docs_demo verify --work "$work" --phase post --update
 ```
 

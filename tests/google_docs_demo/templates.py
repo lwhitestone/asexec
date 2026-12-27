@@ -27,8 +27,8 @@ def sign_table(g, directory, meta, original):
     work = directory / "signed"
     command = [sys.executable, "-m", "examples.google_docs_demo", "--work", str(work)]
     proc = subprocess.run(
-        [*command, "practice", "--people", "Lee", "--destination", link],
-        input="accept\nrequest\napprove\nfulfilled\nFan OK, 19 °C. Signed C-05.\nfulfill\nrun\n",
+        [*command, "practice", "--people", "Lee", "--destination", link, "--pause"],
+        input="accept\nrequest\napprove\nfulfilled\nFan OK, 19 °C. Signed C-05.\nfulfill\n",
         text=True,
         capture_output=True,
         timeout=900,
@@ -37,12 +37,16 @@ def sign_table(g, directory, meta, original):
     if proc.stderr:
         (directory / "practice.stderr").write_text(proc.stderr)
     assert proc.returncode == 0, proc.stderr[-400:]
+    # No results due after this run. The standalone command must finish without a prompt.
+    actual = json.loads(subprocess.check_output([*command, "run"], timeout=440))
+    assert actual["output"] == 14
     result = json.loads(
         subprocess.check_output([*command, "verify", "--phase", "post"], timeout=440)
     )
     assert result["promises_fulfilled"] and len(result["outcomes"]) == 1
     page = docs.Page(g.read(copy["id"]))
     assert page.tables and page.part(docs.PLAN) == original.text
+    assert "2 signatures. 1 promise fulfilled." in page.part(docs.UPDATE).splitlines()[1]
     ((signed, results),) = page.proofs.values()
     assert set(signed) == {"Lee"} and "Result · Lee · fulfilled" in results
     assert "Lee decision" not in page.part(docs.RECORDS)

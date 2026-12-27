@@ -32,7 +32,8 @@ read. Someone may have edited the Doc since then.
 Ask **“Verify and refresh.”** The agent checks the current text and saved
 files, then updates the history and signature links. It groups repeated
 checks and batches of signatures. **Post-run report pending** means the
-experiment finished. Resume with the results. The
+experiment finished. Resume with the results. If nothing is due after
+the run, practice closes automatically. The
 [private log](README.md#inspect-history-offline) keeps individual actions and times.
 
 ## Where does evidence go?
@@ -80,7 +81,8 @@ unpublished. Fresh agents review extraction, edits and required evidence
 notes. The app checks record integrity locally. Reviews never repeat a
 signature, edit or experiment.
 
-An earlier two-person practice test took **3 min 36 sec** at the median
-over 16 runs. Median step times were 8, 22, 8, 43, 41, 21 and 42 seconds.
-The total includes agent replies and a final check. Larger registers and
-Google transfers take longer.
+One live Quickstart showed the register in **35 seconds** and finished
+in **8 min 5 sec**, including a final independent check. Across 16 earlier
+two-person runs, the median was 3 min 36 sec. Median times for steps 1–7
+were 8, 22, 8, 43, 41, 21 and 42 seconds. Allow extra time for larger
+registers, evidence review and Google transfers.

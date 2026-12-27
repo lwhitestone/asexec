@@ -305,6 +305,8 @@ def test_same_person_can_approve_one_and_decline_another(custom):
     _, links = acceptance.view(app, 6, result, app.read())
     proofs = acceptance.row_links(s, result, links)
     assert "Jo" in proofs["P1"][0] and "P2" not in proofs
+    line = acceptance.display(app, 6, result, checkpoint=False).part(docs.UPDATE).splitlines()[1]
+    assert "Jo declined P2" in line and "P1" not in line and "blocked" in line
     with pytest.raises(PermissionError):
         app.launch()
 
@@ -531,11 +533,10 @@ def test_approval_only_has_no_result_or_second_signature(app):
     app.publish()
     assert app.check()["ready"] and app.check()["outcomes"] == {"P1": "fulfilled"}
     assert not records.due(s, "before") and not records.due(s, "post")
-    app.launch()
-    app.report("john", evidence={})
-    app.publish()
+    operate(app, Namespace(operation="run"))
     check = app.check("post")
-    assert check["promises_fulfilled"]
+    assert check["promises_fulfilled"] and check["records_accounted_for"]
+    assert "2 signatures. 1 promise fulfilled." in app.read().part(docs.UPDATE)
     assert all(len(n["records"]["P1"]["refs"]) == 1 for n in check["asexec_checks"].values())
     assert not list((app.work / "files").rglob("*-post.json"))
 
@@ -566,13 +567,16 @@ def test_missing_second_pre_run_result_blocks_launch(custom):
     assert not (custom.work / "runs").exists()
 
 
-def test_changing_due_phase_requires_plan_review(custom):
+@pytest.mark.parametrize("when", ["After run", "During launch"])
+def test_changing_due_phase_requires_plan_review(custom, when):
     original = custom.snapshot
     custom.read().edit(
-        custom.google, docs.REGISTER, original["text"].replace("Before launch", "After run")
+        custom.google, docs.REGISTER, original["text"].replace("Before launch", when)
     )
     assert any("timing" in issue for issue in custom.sync()["issues"])
     assert not custom.check()["ready"]
+    with pytest.raises(ValueError, match="Review the register"):
+        practice.fulfillments(custom, "before")
 
 
 def test_attestation_only_can_omit_note(custom):

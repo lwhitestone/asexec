@@ -67,6 +67,7 @@ privately with its version and promise ID. Drafts can be corrected or cleared
 until submission. Never carry a draft into a new version or execution.
 Freeze one report per stage. Each signer signs each assigned result separately.
 When the practice experiment finishes, show any pending post-run report.
+If no result is due after the run, save the run log and close automatically.
 Keep the earlier signatures visible and closeout incomplete until results arrive.
 A signed statement can stand alone unless the promise calls for evidence.
 Require an explicit outcome. Where evidence is due, reject a blank, a bare
@@ -153,7 +154,8 @@ of signatures. Show who is waiting, which changes need review and what the
 last check established. Keep past versions visible. A later edit needs a
 new check. Rebuild from saved changes and the private journal on refresh.
 For a recovered run, use the recorded finish time. Show the run only once.
-Never use this editable summary as authorization or a source of signatures.
+Name the signer and promise on a refusal. Never use this editable summary
+as authorization or a source of signatures.
 Keep raw answers, credentials, work paths and detailed errors out of it.
 
 One operator controls the fictional keys. Load a private key only to sign
