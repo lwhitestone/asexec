@@ -26,7 +26,10 @@ def test_read_edits_without_promoting_status_or_changing_owners():
     rows = table.decode(body, mark)
     assert rows[0]["actors"] == ["Ari", "Sam"]
     assert rows[0]["clauses"] == ["L7"]
-    assert table.cells(rows) == [table.TIMED, [*grid[1][:2], "Signed log"]]
+    assert table.cells(rows) == [
+        table.SIGNATURES,
+        [*grid[1][:2], "Signed log", "Ari · Pending\nSam · Pending"],
+    ]
     grid[1][0] = "P1  After inspection\nRecord all readings"
     grid[1][1] = "Ari"
     grid[1][2] = "Signed record of all readings"
@@ -83,12 +86,12 @@ def test_marker_positions_use_utf16_and_keep_real_files_out_of_the_table():
     requests = table.format_requests("tab", 18, 190, rows, {})
     markers = [r["createNamedRange"] for r in requests if "createNamedRange" in r]
     assert markers[1]["name"] == "risk.sources.P2.L3.L4"
-    assert markers[1]["range"]["startIndex"] - markers[0]["range"]["startIndex"] == 7 + docs.units(
-        "Review 🛶\nJo\nLeeLogP2  After"
+    assert markers[1]["range"]["startIndex"] - markers[0]["range"]["startIndex"] == 9 + docs.units(
+        "Review 🛶\nJo\nLeeLogJo · Pending\nLee · PendingP2  After"
     )
     visible = [r["insertText"]["text"] for r in requests if "insertText" in r]
     assert not any("L1" in v or "|" in v for v in visible)
-    assert set(table.TIMED) <= set(visible)
+    assert set(table.SIGNATURES) <= set(visible)
     assert not any(" of 2 signed" in text for text in visible)
 
 
@@ -120,14 +123,20 @@ def test_timed_register_ignores_forged_counts_and_preserves_result_requirements(
         ),
     ]
     grid = table.cells(rows)
-    assert grid[0] == ["Promise", "Who signs", "Fulfillment"]
+    assert grid[0] == ["Promise", "Promise signatures", "Fulfillment", "Fulfillment signatures"]
     assert grid[1] == [
         "P1\nApprove plan",
         "Pat",
         "Fulfilled when everyone listed has signed.",
+        "Covered by approval",
     ]
-    assert grid[2] == ["P2\nTest stop\nEvidence needed · Log", "Jo", "Before experiment starts"]
-    assert grid[3] == ["P3\nArchive", "Jo", "After experiment completes"]
+    assert grid[2] == [
+        "P2\nTest stop\nEvidence needed · Log",
+        "Jo",
+        "Before experiment starts",
+        "Jo · Pending",
+    ]
+    assert grid[3] == ["P3\nArchive", "Jo", "After experiment completes", "Jo · Pending"]
     legacy = [table.LEGACY_TIMED] + [
         [
             r["id"] + "  " + r["applies"] + "\n" + r["commitment"],
@@ -261,6 +270,25 @@ def test_move_only_hidden_sources_for_unique_unchanged_lines():
     assert table.moved_sources(grid, earlier, "Inspect\nInspect", data) == data
     explicit = native([table.TIMED, ["P3 L3\nInspect", "Jo", "Before experiment starts"]])
     assert table.moved_sources(explicit, earlier, "Plan\nInspect", data) == data
+
+
+def test_four_columns_keep_human_review_and_distinguish_both_signatures():
+    grid = native(
+        [table.SIGNATURES, ["P2 L1\nInspect", "Jo ✓", "Before experiment starts", "Jo · blocked"]]
+    )
+    cells = grid["tableRows"][1]["tableCells"]
+    for i, url in [(1, "promise"), (3, "result")]:
+        cells[i]["content"][0]["paragraph"]["elements"][0]["textRun"]["textStyle"] = {
+            "link": {"url": url}
+        }
+    comment = "Review · Pressure exceeded limits. Stop and discuss."
+    cells[2]["content"].append(native([[comment]])["tableRows"][0]["tableCells"][0]["content"][0])
+    notes, proofs = {}, {}
+    (row,) = table.decode(grid, {}, proofs, notes)
+    assert row["actors"] == ["Jo"] and row["applies"] == "Before launch"
+    assert notes["P2"]["text"] == comment and not table.receipt(comment, "P2", True)
+    assert proofs["P2"] == [{"Jo": "promise"}, {"Result · Jo · blocked": "result"}]
+    assert table.result_signatures(row, proofs["P2"][1]) == {"Jo · blocked": "result"}
 
 
 @pytest.mark.parametrize("column", [0, 2])

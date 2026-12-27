@@ -169,16 +169,26 @@ def exercise(out):
             assert results[f"Evidence · {phase}"] == evidence["url"]
             assert evidence["promises"] == [pid]
         header = complete.native_grid["tableRows"][0]["tableCells"]
-        assert [table.value(cell) for cell in header] == ["Promise", "Who signs", "Fulfillment"]
+        assert [table.value(cell) for cell in header] == [
+            "Promise",
+            "Promise signatures",
+            "Fulfillment",
+            "Fulfillment signatures",
+        ]
+        for idx, name in enumerate(("Casey", "Morgan"), 1):
+            _, who, evidence, signature = complete.native_grid["tableRows"][idx]["tableCells"]
+            assert table.value(who) == name + " ✓"
+            assert "Evidence · " in table.value(evidence)
+            assert table.value(signature) == name + " · fulfilled"
         text = complete.part(docs.REGISTER)
         # Deleting a visible result does not revoke a signed record. Restore from Drive.
-        block = complete.native_grid["tableRows"][2]["tableCells"][2]["content"][1]
+        block = complete.native_grid["tableRows"][2]["tableCells"][3]["content"][0]
         span = dict(
-            tabId=complete.tab, startIndex=block["startIndex"] - 1, endIndex=block["endIndex"] - 1
+            tabId=complete.tab, startIndex=block["startIndex"], endIndex=block["endIndex"] - 1
         )
         # Remove only the hyperlink on the other result, retaining its visible caption.
         assert complete.result_notes == proposed.result_notes
-        first_result = complete.native_grid["tableRows"][1]["tableCells"][2]["content"][-2]
+        first_result = complete.native_grid["tableRows"][1]["tableCells"][3]["content"][0]
         unlink = dict(
             tabId=complete.tab,
             startIndex=first_result["startIndex"],
@@ -237,6 +247,22 @@ def exercise(out):
         )
         assert edited.splitlines()[2:] == text.splitlines()[2:]
         pre[1] = "Two clear tide checks logged before departure at 09:10 and 09:20."
+        try:
+            page.edit(g, docs.REGISTER, edited)
+        except policy.RuleError as exc:
+            assert "preserve notes" in str(exc)
+        else:
+            raise AssertionError("A logical table replacement would lose Casey's note")
+        # Casey deliberately clears the old note before the new check.
+        note_blocks = page.native_grid["tableRows"][1]["tableCells"][2]["content"]
+        clear = dict(
+            tabId=page.tab,
+            startIndex=note_blocks[0]["endIndex"] - 1,
+            endIndex=note_blocks[-1]["endIndex"] - 1,
+        )
+        g.batch(page.doc, page.rev, [dict(deleteContentRange=dict(range=clear))])
+        page = read("note-cleared")
+        assert not page.result_notes
         page.edit(g, docs.REGISTER, edited)
         call(
             "reapprove",
