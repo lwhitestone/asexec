@@ -212,7 +212,7 @@ def view(app, step, decision, page):
                 "Only the fixture ran. Scenario inspections and responsibilities are synthetic.",
             ]
         )
-    elif step == 7 and practice and decision.get("verified_results", {}).get("post"):
+    elif step == 7 and practice and "post" in decision.get("evidence_ids", {}):
         # A signed result may already have evidence while a coworker is still pending.
         link("Inputs, output and local log", base + "results.json")
     parts[docs.RECORDS] = "\n".join(lines)
@@ -324,7 +324,9 @@ def row_links(s, decision, links):
                 results["Review · " + name] = url
             for phase, suffix in (("before", " pre-run result"), ("post", " report")):
                 signed_outcomes = decision["verified_results"][phase].get(actor, {})
-                if pid in signed_outcomes:
+                if pid in decision.get("changed_fulfillments", []):
+                    results[f"Result · {name} · stale"] = None
+                elif pid in signed_outcomes:
                     results[f"Result · {name} · {signed_outcomes[pid]}"] = links[
                         f"{pid} · {name}" + suffix
                     ]
@@ -333,7 +335,8 @@ def row_links(s, decision, links):
             ("post", "Evidence · Post-run", "Inputs, output and local log"),
         ):
             if (
-                results
+                signed
+                and pid not in decision.get("changed_fulfillments", [])
                 and source in links
                 and pid in decision.get("evidence_ids", {}).get(phase, [])
             ):
@@ -356,8 +359,8 @@ def register_status(work, s, decision, links):
     if decision:
         status = "Blocked"
         action = "Resolve the outstanding items before continuing."
-        if notes := decision.get("unsigned_doc_notes"):
-            details.append("Unsigned Doc notes on " + ", ".join(notes) + ". Check linked results.")
+        if decision.get("unsigned_doc_notes"):
+            details.append("Reported results are drafts until signed in the last column.")
         if decision["phase"] == "post":
             status = "Results incomplete"
             if decision["records_accounted_for"]:
@@ -389,8 +392,17 @@ def register_status(work, s, decision, links):
         elif "pending" in decision["statuses"].values():
             status = "Signatures pending · Launch blocked"
             action = ""
+        missing = [reason for reason in decision["reasons"] if " result signature from " in reason]
+        if decision.get("changed_fulfillments"):
+            status = "Fulfillment changed · Review required"
+            action = "The saved signatures cover only the original results."
+        elif missing:
+            status = "Fulfillment signatures requested"
+            action = (
+                "Review the result and evidence in Fulfillment. Ask the agent to sign your result."
+            )
         if decision["reasons"] != ["Pre-run fulfillment pending"]:
-            details.extend(decision["reasons"])
+            details.extend(r for r in decision["reasons"] if r not in missing)
     if not action:
         details = [
             reason
@@ -452,6 +464,11 @@ def display(app, n, decision=None, *, checkpoint=True):
     if page.standalone:
         s = app.snapshot
         require(page.matches(s), "Author edits require sync")
+        if decision and "changed_fulfillments" in decision:
+            require(
+                decision["notes_digest"] == digest(page.result_notes),
+                "Fulfillment changed. Verify again.",
+            )
         if page.grid:
             # Names, results and supporting notes already link to their files in the table.
             linked = {url for pair in proofs.values() for group in pair for url in group.values()}

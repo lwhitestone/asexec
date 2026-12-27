@@ -139,6 +139,7 @@ class Page:
 
         self.grid = None
         self.proofs = {}
+        self.display_matches = True
         self.result_notes = {}
         self.standalone = list(self.anchors) == [REGISTER] or (
             not self.anchors
@@ -165,6 +166,7 @@ class Page:
                 self.native_grid, tab["namedRanges"], self.proofs, self.result_notes
             )
             self.table_rows = rows
+            self.display_matches = table.display_matches(self.native_grid, rows, self.proofs)
             text = register(rows, custom=True)
             delta = len(text) - (b - start)
             shift = units(self.text[start:b]) - units(text)
@@ -412,7 +414,7 @@ class Page:
         sources = None
         if self.grid and not reextract and s.get("practice") and self.part(REGISTER) != s["text"]:
             sources = s["register"]
-        if changes or self.proofs or sources:
+        if changes or self.proofs or sources or not self.display_matches:
             actual = self.replace(
                 google,
                 changes,
@@ -645,7 +647,7 @@ class Page:
                     + register(sources, custom=True)
                     + expected[at + self.grid[1] - start :]
                 )
-            if self.proofs != proofs:
+            if self.proofs != proofs or not self.display_matches:
                 requests.extend(
                     table.record_links(self.tab, self.native_grid, delta, proofs, self.table_rows)
                 )
@@ -706,7 +708,10 @@ class Page:
             "Unexpected readback. Sync again.",
         )
         if self.grid and not replaced and proofs is not None:
-            require(actual.proofs == proofs, "Mismatched promise or fulfillment links")
+            require(
+                actual.proofs == proofs and actual.display_matches,
+                "Mismatched promise or fulfillment links",
+            )
             require(actual.result_notes == self.result_notes, "Result notes changed. Read again.")
         for start, end, url in spans:
             require(
@@ -718,12 +723,58 @@ class Page:
     def update_status(self, google, header, links=None, proofs=None):
         start, end = self.regions()[UPDATE]
         has_links = any(a < end and b > start for a, b, _ in self.links)
-        if header == self.part(UPDATE) and not links and not has_links and proofs == self.proofs:
+        if (
+            header == self.part(UPDATE)
+            and not links
+            and not has_links
+            and proofs == self.proofs
+            and self.display_matches
+        ):
             return self
         actual = self.replace(google, [(start, end, header)], links=links, proofs=proofs)
         require(
             actual.inputs() == self.inputs() and actual.author_links() == self.author_links(),
             "Author inputs changed. Sync for review.",
+        )
+        return actual
+
+    def add_results(self, google, additions, *, append=False):
+        """Insert reviewed lines below the timing. Keep existing text and references intact."""
+        require(self.grid, "Use the native Fulfillment column")
+        expected = self.result_notes.copy()
+        requests = []
+        for row in reversed(table.populated(self.native_grid)[1:]):
+            cells = row["tableCells"]
+            pid = table.value(cells[0]).split()[0]
+            if pid not in additions:
+                continue
+            text = additions[pid].strip()
+            require(text and "\r" not in text, f"Review empty or invalid lines in {pid}")
+            prior = expected.get(pid, dict(text="", links=[]))
+            lines = [prior["text"], text] if append else [text, prior["text"]]
+            expected[pid] = dict(text="\n".join(lines).strip(), links=prior["links"])
+            at = cells[2]["content"][-1 if append else 0]["endIndex"] - 1
+            requests.append(
+                dict(insertText=dict(location=dict(tabId=self.tab, index=at), text="\n" + text))
+            )
+        require(len(requests) == len(additions), "Unknown promise in proposed results")
+        if not requests:
+            return self
+        history.note("Doc write", doc=self.doc, revision=self.rev, requests=requests)
+        try:
+            google.batch(self.doc, self.rev, requests)
+        except Exception:
+            # A timed-out write may already have landed. Reconcile, never replay.
+            pass
+        actual = Page(google.read(self.doc))
+        history.note("Doc readback", document=actual.raw)
+        require(
+            actual.doc == self.doc
+            and actual.tab == self.tab
+            and actual.inputs() == self.inputs()
+            and actual.author_links() == self.author_links()
+            and actual.result_notes == expected,
+            "Fulfillment write uncertain or changed. Read again before continuing.",
         )
         return actual
 

@@ -706,9 +706,9 @@ class Workflow:
             report = self._report_for_signing(s)
         else:
             require(version is self.current, "Stale request")
-            self._matches(s, public_only=True)
+            page = self._matches(s, public_only=True)
             if phase == "before":
-                report = self._before(s)
+                report = self._before(s, page)
         batch = reviews.checked(
             self.work,
             f"inspect {phase}",
@@ -842,8 +842,8 @@ class Workflow:
                 try:
                     page = self.read()
                     out.update(page.compare(s))
-                    if page.result_notes:
-                        out["unsigned_doc_notes"] = page.result_notes
+                    if s.get("practice"):
+                        self._compare_results(root, s, result, page, out)
                 except Exception as exc:
                     if phase != "post":
                         raise
@@ -956,15 +956,55 @@ class Workflow:
         self.log("restart proposed", run=s["run"])
         return s
 
-    def _before(self, s):
+    @staticmethod
+    def _compare_results(root, s, result, page, out):
+        """Keep authentic historical signatures separate from the current fulfillment cells."""
+        unsigned = page.result_notes.copy()
+        changed = []
+        for stage, name in (("before", "preflight"), ("post", "results")):
+            path = inside(root, prefix(s) + name + ".json")
+            if not path.exists():
+                continue
+            report = load_json(path)
+            changed.extend(records.changed_notes(report, page.result_notes))
+            for pid in report["outcomes"]:
+                if pid not in changed and any(
+                    pid in signed for signed in result["verified_results"][stage].values()
+                ):
+                    unsigned.pop(pid, None)
+        if unsigned:
+            out["unsigned_doc_notes"] = unsigned
+        out["changed_fulfillments"] = changed
+        out["notes_digest"] = digest(page.result_notes)
+        if changed:
+            result["ready"] = False
+            result["reasons"].append(
+                "Fulfillment changed for "
+                + ", ".join(changed)
+                + ". Restore the reviewed result or review a new version."
+            )
+
+    def _before(self, s, page):
         require(s.get("practice") and not observed(self.work, s), "Wrong phase")
         report = load_json(inside(self.work / "files", prefix(s) + "preflight.json"))
         records.validate_result(s, report, "before")
+        require(
+            not records.changed_notes(report, page.result_notes),
+            "Fulfillment changed. Review again.",
+        )
         return report
 
     @history.operation
     def report(
-        self, actor, *, exceptions=None, run=None, reviewed=None, evidence=None, phase="post"
+        self,
+        actor,
+        *,
+        exceptions=None,
+        run=None,
+        reviewed=None,
+        evidence=None,
+        phase="post",
+        doc_notes=None,
     ):
         s = self.select(run)["snapshot"]
         require(actor == "john", "Only John may submit the demo report")
@@ -976,12 +1016,20 @@ class Workflow:
         for k, v in (exceptions or {}).items():
             require(k in outcomes and v in ("blocked", "violated", "not verified"), "Bad outcome")
             outcomes[k] = v
+        page = self.read()
+        fields = {}
+        if s.get("practice") and (page.grid or doc_notes is not None):
+            live = {pid: n for pid, n in page.result_notes.items() if pid in outcomes}
+            require(
+                doc_notes == live, "Review the live Fulfillment cells before requesting signatures"
+            )
+            fields["doc_notes"] = live
         if phase == "before":
             require(
                 s is self.snapshot and outcomes and not observed(self.work, s),
                 "No pre-run checks due",
             )
-            self._matches(s)
+            self._matches(s, page=page)
             root = self.work / "files"
 
             def prepare():
@@ -992,6 +1040,7 @@ class Workflow:
                     phase="before",
                     outcomes=outcomes,
                     evidence=evidence,
+                    **fields,
                 )
                 records.validate_result(s, report, "before")
                 return report
@@ -999,7 +1048,7 @@ class Workflow:
             report = reviews.checked(self.work, "before launch", prepare)
             save(inside(root, prefix(s) + "preflight.json"), report, immutable=True)
             return report
-        observations = self.read().part(docs.OBS)
+        observations = page.part(docs.OBS)
         require(reviewed is None or reviewed == observations, "Review changed observations")
         require(
             observations == "—" or exceptions is not None,
@@ -1017,6 +1066,8 @@ class Workflow:
             )
             if s.get("practice"):
                 report["evidence"] = records.practice_notes(s, evidence, phase)
+                report.update(fields)
+                records.validate_result(s, report, phase)
             return report
 
         report = reviews.checked(self.work, "report", build)
@@ -1032,7 +1083,14 @@ class Workflow:
             and report["phase"] == "post",
             "Review actual results",
         )
-        require(self.read().part(docs.OBS) == report["observations"], "Review changed observations")
+        page = self.read()
+        require(page.part(docs.OBS) == report["observations"], "Review changed observations")
+        if s.get("practice"):
+            records.validate_result(s, report, "post")
+            require(
+                not records.changed_notes(report, page.result_notes),
+                "Fulfillment changed. Review again.",
+            )
         return report
 
     @history.operation
@@ -1041,8 +1099,8 @@ class Workflow:
         require(phase in ("before", "post"), "Wrong fulfillment phase")
         if phase == "before":
             require(s is self.snapshot, "Stale pre-run record")
-            self._matches(s, public_only=True)
-            report = self._before(s)
+            page = self._matches(s, public_only=True)
+            report = self._before(s, page)
         else:
             report = self._report_for_signing(s)
         records.sign(self.work, s, actor, report=report, reviewed=reviewed, promise=promise)

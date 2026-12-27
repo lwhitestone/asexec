@@ -8,6 +8,10 @@ LEGACY_TIMED = ["Promise", "Who signs", "Commitment", "Fulfillment"]
 TIMED = ["Promise", "Who signs", "Fulfillment"]
 SIGNATURES = ["Promise", "Promise signatures", "Fulfillment", "Fulfillment signatures"]
 GUIDE = (
+    "✓ opens a signed promise. Add the outcome and evidence below the timing. "
+    "The last column links to signed results."
+)
+FIRST_GUIDE = (
     "A ✓ links to a signed promise. Add notes below the timing. "
     "The last column links to signed results."
 )
@@ -45,10 +49,10 @@ LEGEND = (
 )
 
 
-GUIDES = (GUIDE, THREE_COLUMN_GUIDE, LEGACY_GUIDE, OLD_GUIDE, DIRECT, LEGEND)
+GUIDES = (GUIDE, FIRST_GUIDE, THREE_COLUMN_GUIDE, LEGACY_GUIDE, OLD_GUIDE, DIRECT, LEGEND)
 RECEIPT = re.compile(
     r"Evidence · (?:Pre|Post)-run|Review · (?:Jane Doe|Alex Sample)|Result · [^·]+ · "
-    r"(?:fulfilled|violated|blocked|not verified|reviewed not applicable)"
+    r"(?:fulfilled|violated|blocked|not verified|reviewed not applicable|stale)"
 )
 
 
@@ -328,26 +332,26 @@ def decode(table, ranges, proofs=None, notes=None):
             require(pid not in proofs, "Duplicate promise ID")
         if split:
             actors = [name.removesuffix(" ✓") for name in actors]
-            if proofs is not None:
+        if proofs is not None:
+            results = {}
+            if split:
                 for block in physical[i]["tableCells"][3]["content"]:
                     caption = value({"content": [block]})
                     label = "Result · " + caption
                     if RECEIPT.fullmatch(label):
-                        proofs.setdefault(pid, [{}, {}])[1][label] = link(block)
-        if proofs is not None:
+                        results[label] = link(block)
             cells_in_row = physical[i]["tableCells"]
             signed = {}
             for j, block in enumerate(cells_in_row[1]["content"]):
                 if (url := link(block)) is not None:
                     signed[actors[j]] = url
-            results = proofs.get(pid, [{}, {}])[1]
             draft = []
             links = []
             evidence, *lines = evidence.split("\n")
             for line, block in zip(
                 lines, cells_in_row[2 if split else -1]["content"][1:], strict=True
             ):
-                if not receipt(line, pid, split):
+                if not receipt(line, pid, split, actors):
                     require(
                         split or not line.startswith(("Result ·", "Evidence ·")),
                         "Review unexpected text in the result cell",
@@ -364,7 +368,9 @@ def decode(table, ranges, proofs=None, notes=None):
                 # Preserve the mismatch so verify --update repairs it from records.
                 results[line] = link(block)
             if notes is not None and (any(x.strip() for x in draft) or links):
-                notes[pid] = dict(text="\n".join(draft).strip(), links=links)
+                notes[pid] = dict(
+                    text="\n".join(line for line in draft if line.strip()).strip(), links=links
+                )
             if signed or results:
                 proofs[pid] = [signed, results]
         if not timing:
@@ -404,8 +410,8 @@ def decode(table, ranges, proofs=None, notes=None):
     return rows
 
 
-def receipt(line, pid, split):
-    if line.startswith("Review · ") and pid != "P2":
+def receipt(line, pid, split, actors=()):
+    if line.startswith("Review · ") and (pid != "P2" or "Authorized external owner" not in actors):
         return False
     if split and line.startswith("Result · "):
         return False
@@ -414,6 +420,23 @@ def receipt(line, pid, split):
 
 def headers(grid):
     return [value(c) for c in grid["tableRows"][0]["tableCells"]]
+
+
+def display_matches(grid, rows, proofs):
+    """An unlinked checkmark or a changed caption must also be repaired on refresh."""
+    if headers(grid) != SIGNATURES:
+        return True
+    for row, item in zip(populated(grid)[1:], rows, strict=True):
+        _, names, _, results = row["tableCells"]
+        signed, outcomes = proofs.get(item["id"], ({}, {}))
+        for line in names["content"]:
+            text = value({"content": [line]}).strip()
+            if text.endswith(" ✓") != bool(signed.get(text.removesuffix(" ✓"))):
+                return False
+        actual = [(value({"content": [block]}), link(block)) for block in results["content"]]
+        if actual != list(result_signatures(item, outcomes).items()):
+            return False
+    return True
 
 
 def link(block):
@@ -503,7 +526,7 @@ def record_links(tab, grid, delta, proofs, rows):
         pos = results["content"][-1]["endIndex"] - 1
         # The first line is the rule. Only generated receipts below it belong to us.
         for block in reversed(results["content"][1:]):
-            if receipt(value({"content": [block]}), pid, split):
+            if receipt(value({"content": [block]}), pid, split, item["actors"]):
                 a, b = block["startIndex"] - 1, block["endIndex"] - 1
                 batch.append(dict(deleteContentRange=dict(range=span(a, b))))
                 pos -= b - a

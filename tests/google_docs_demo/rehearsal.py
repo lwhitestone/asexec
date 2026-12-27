@@ -187,7 +187,8 @@ def exercise(out):
             tabId=complete.tab, startIndex=block["startIndex"], endIndex=block["endIndex"] - 1
         )
         # Remove only the hyperlink on the other result, retaining its visible caption.
-        assert complete.result_notes == proposed.result_notes
+        assert complete.result_notes["P1"]["text"] == "Reported · fulfilled\n" + note
+        assert complete.result_notes["P2"]["text"] == "Reported · fulfilled\nCounts archived"
         first_result = complete.native_grid["tableRows"][1]["tableCells"][3]["content"][0]
         unlink = dict(
             tabId=complete.tab,
@@ -208,7 +209,7 @@ def exercise(out):
         call("repair", "verify", "--phase", "post", "--update")
         restored = read("repaired")
         assert restored.proofs == complete.proofs and restored.inputs() == complete.inputs()
-        assert restored.result_notes == proposed.result_notes
+        assert restored.result_notes == complete.result_notes
         assert records.load_json(work / "manifest.json") == manifest
         # Clear a native row as an author would, leaving the empty row in place.
         cells = restored.native_grid["tableRows"][2]["tableCells"]

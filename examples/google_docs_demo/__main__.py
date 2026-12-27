@@ -203,6 +203,13 @@ def operate(app, args):
                     raise
                 history.note("paused")
                 print("\nPaused. Resume practice with the same work directory.")
+        case "fulfillments":
+            from .practice import fulfillments
+
+            result = fulfillments(app, args.phase, args.accept)
+            show(result)
+            if not result["can_request"]:
+                raise SystemExit(2)
         case "demo":
             require(
                 not app.state.get("existing"),
@@ -262,6 +269,7 @@ def main():
         choices=[
             "history",
             "practice",
+            "fulfillments",
             "demo",
             "sync",
             "clone",
@@ -303,8 +311,8 @@ def main():
         parser.error("Use sign --promise ID or practice --promise ID --accept TOKEN")
     if args.actor and args.operation != "sign":
         parser.error("Use sign --actor for one person's decision")
-    if args.accept and args.operation not in ("request", "sign", "practice"):
-        parser.error("--accept requires request, sign or practice")
+    if args.accept and args.operation not in ("request", "sign", "practice", "fulfillments"):
+        parser.error("--accept requires request, sign, practice or fulfillments")
     if args.update and args.operation not in ("verify", "sign"):
         parser.error("--update requires verify or sign")
     if args.operation == "history":
@@ -319,8 +327,10 @@ def main():
         parser.error("--event requires history")
     if args.run_id and (args.operation != "verify" or args.update):
         parser.error("--run-id requires read-only verify")
-    if args.phase == "before" and args.operation != "sign":
-        parser.error("Use sign --phase before or verify --phase pre")
+    if args.phase == "before" and args.operation not in ("sign", "fulfillments"):
+        parser.error("Use sign or fulfillments --phase before or verify --phase pre")
+    if args.operation == "fulfillments" and args.phase == "pre":
+        parser.error("Use fulfillments --phase before or --phase post")
     if args.reextract and args.operation != "sync":
         parser.error("--reextract requires sync")
     if args.operation == "sign" and not args.actor:
@@ -341,6 +351,7 @@ def main():
                 parser.error("Initialize with demo --until 1 first")
             if app.state.get("people") and args.operation not in (
                 "practice",
+                "fulfillments",
                 "sync",
                 "sign",
                 "verify",

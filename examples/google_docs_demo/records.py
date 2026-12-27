@@ -17,6 +17,7 @@ PRE = ["format", "selfsig", "content"]
 POST = [*PRE, "keyconsist", "chain", "complete"]
 MISSING_CONSENT = "P2 missing external owner consent for live-site exposure"
 OUTCOMES = ("fulfilled", "reviewed not applicable", "blocked", "violated", "not verified")
+REPORTABLE = ("fulfilled", "violated", "blocked", "not verified")
 
 
 def save(path, value, *, immutable=False):
@@ -129,13 +130,52 @@ def practice_notes(s, notes, phase):
         and notes.keys() == due(s, phase)
         and all(
             isinstance(notes[r["id"]], str)
-            and (notes[r["id"]].strip() or r["evidence"] == "Signed result")
+            and (r["evidence"] == "Signed result" or has_evidence(notes[r["id"]]))
             for r in s["register"]
             if r["id"] in notes
         ),
         "Supply one result note per duty due in this phase",
     )
     return notes
+
+
+def read_result(text):
+    """The author must state an outcome. Timing and links alone are not results."""
+    first, _, rest = text.strip().partition("\n")
+    status = first.strip().casefold().removeprefix("reported · ")
+    if status in REPORTABLE:
+        return status, rest.strip()
+    return None, text.strip()
+
+
+def has_evidence(text):
+    # A reference alone does not supply the contents of the referenced file.
+    body = re.sub(r"https?://\S+", "", text, flags=re.I).strip(" .:–—-\n\t").casefold()
+    return body not in {"", "pending", "tbd", "n/a", "done", "passed", "pass", "fulfilled"}
+
+
+def inspect_results(s, phase, notes):
+    """Only evaluate duties due now. Do not infer a successful outcome from a comment."""
+    outcomes, evidence, missing = {}, {}, {}
+    required = due(s, phase)
+    for row in s["register"]:
+        pid = row["id"]
+        if pid not in required:
+            continue
+        status, text = read_result(notes.get(pid, {}).get("text", ""))
+        if not status:
+            missing[pid] = "Add an outcome below the timing"
+        elif row["evidence"] != "Signed result" and not has_evidence(text):
+            missing[pid] = "Add evidence below the outcome · " + row["evidence"]
+        else:
+            outcomes[pid], evidence[pid] = status, text
+    return outcomes, evidence, missing
+
+
+def changed_notes(report, current):
+    """Check only the rows due in this report, including previously empty cells."""
+    saved = report.get("doc_notes", {})
+    return [pid for pid in report["outcomes"] if current.get(pid) != saved.get(pid)]
 
 
 def checks(s):
@@ -383,6 +423,16 @@ def validate_result(s, report, phase):
         "Wrong execution or incomplete phase results",
     )
     practice_notes(s, report["evidence"], phase)
+    if "doc_notes" in report:
+        notes = report["doc_notes"]
+        outcomes, evidence, missing = inspect_results(s, phase, notes)
+        require(
+            not missing
+            and notes.keys() == outcomes.keys()
+            and outcomes == report["outcomes"]
+            and evidence == report["evidence"],
+            "Fulfillment cells differ from the reviewed results",
+        )
 
 
 def verify(root, s, phase):
