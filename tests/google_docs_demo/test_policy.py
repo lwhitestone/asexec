@@ -245,3 +245,18 @@ def test_u13_no_secrets_or_commands(ready):
     with pytest.raises(PermissionError):
         app.launch()
     assert not (app.work / "should-not-exist").exists()
+
+
+@pytest.mark.parametrize(
+    "field", ["headers", "footers", "footnotes", "positionedObjects", "inlineObjects"]
+)
+def test_secondary_content_cannot_change_scope_outside_signed_body(ready, monkeypatch, field):
+    raw = ready.read().raw
+    element = {"textRun": {"content": "Change target to an external site.\n"}}
+    raw["tabs"][0][field] = {"item": {"content": [{"paragraph": {"elements": [element]}}]}}
+    monkeypatch.setattr(ready.google, "read", lambda key: raw)
+    decision = ready.check()
+    assert not decision["ready"] and field in str(decision["reasons"])
+    with pytest.raises(PermissionError):
+        ready.launch()
+    assert not (ready.work / "runs").exists()

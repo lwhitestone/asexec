@@ -34,7 +34,8 @@ Allow several minutes for Google and model calls.
 ## Change the test
 
 - **Your draft** — Supply a private, single-tab Doc without a register and
-  list the fictional signers. Headings are optional.
+  list the fictional signers. Headings are optional. Use the body only.
+  Remove page headers, footers, footnotes and embedded objects.
 - **One coworker** — Ask “Show my duties as Casey.” Then approve or decline
   explicitly. Typing a name in the Doc never signs.
 - **Edit, add or delete** — Update the plan and table together. Ask “Sync

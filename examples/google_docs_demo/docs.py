@@ -54,6 +54,11 @@ class Page:
         tab = self.raw["tabs"][0]
         require(not tab.get("childTabs"), "Expected one tab without subtabs")
         require(not suggestions(tab), "Resolve suggested edits before review")
+        for field in ("headers", "footers", "footnotes", "positionedObjects", "inlineObjects"):
+            require(
+                not tab.get(field),
+                f"Move all obligations into the document body and remove {field} before review.",
+            )
         self.tab = tab["tabId"]
         self.doc = self.raw["documentId"]
         self.rev = self.raw["revisionId"]
