@@ -142,7 +142,11 @@ def test_timed_register_ignores_forged_counts_and_preserves_result_requirements(
     assert table.decode(native(grid), ranges, proofs) == rows and not proofs
     assert table.decode(native(legacy), ranges, {}) == rows
     previous = deepcopy(grid)
-    for label in ("Not required", "Fulfilled when all required signatures are verified."):
+    for label in (
+        grid[1][2].removesuffix("."),
+        "Not required",
+        "Fulfilled when all required signatures are verified.",
+    ):
         previous[1][2] = label
         assert table.cells(table.decode(native(previous), ranges, {})) == grid
     previous[1][2] = "Fulfilled"

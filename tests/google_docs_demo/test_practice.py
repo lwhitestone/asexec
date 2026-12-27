@@ -7,7 +7,7 @@ from copy import deepcopy
 import pytest
 
 from examples.google_docs_demo import acceptance, docs, policy, practice, records
-from examples.google_docs_demo.__main__ import sign, verify
+from examples.google_docs_demo.__main__ import operate, sign, verify
 
 PEOPLE = ["Ari", "Jo"]
 PLAN = "Ari and Jo must check the pump. Jo must sign the count after shutdown."
@@ -164,12 +164,25 @@ def test_signature_substitution_and_evidence(custom, attack):
         app.launch()
 
 
-def test_declared_external_scope_and_untrusted_names(custom):
+def test_declared_external_scope(custom):
     s = custom.snapshot
     proposal = deepcopy(s["proposal"])
     proposal["contact"] = "live"
     assert policy.practice_issues(PLAN, s["register"], proposal, PEOPLE, None)
-    for names in (["Ari", "ari"], ["../Jo"], ["Unassigned"], ["external"], [""]):
+
+
+def test_roster_keeps_names_distinct_from_synthetic_ids():
+    names = ["Zoë O'Connor", "Jean-Luc", "María", "Kai", "Kai Lee"]
+    assert list(policy.roster(names).values()) == names
+    for names in (
+        ["Ari", "ari"],
+        ["../Jo"],
+        ["Unassigned"],
+        ["external"],
+        [""],
+        ["O'Connor", "O’Connor"],
+        ["Signer2", "Alex"],
+    ):
         with pytest.raises(ValueError):
             policy.roster(names)
 
@@ -269,24 +282,34 @@ def test_overlapping_signer_names_have_distinct_links(app, monkeypatch):
         destination=None,
         parent=None,
     )
-    answers = iter(
-        [
-            "accept",
-            "request",
-            "approve",
-            "approve",
-            "fulfilled",
-            "Pump fine",
-            "fulfill",
-            "fulfill",
-            "run",
-            "fulfilled",
-            "Count signed",
-            "fulfill",
-        ]
-    )
-    monkeypatch.setattr("builtins.input", lambda _: next(answers))
-    practice.guide(app, args, sign, verify)
+    args.operation = "practice"
+    args.pause = True
+
+    def turn(*answers):
+        replies = iter(answers)
+
+        def read(_):
+            try:
+                return next(replies)
+            except StopIteration:
+                raise EOFError from None
+
+        monkeypatch.setattr("builtins.input", read)
+        operate(app, args)
+
+    turn()
+    assert not app.current["requests"]
+    args.accept = policy.digest(app.snapshot)
+    turn("accept", "request")
+    with pytest.raises(ValueError, match="full name"):
+        sign(app, "Mary", "pre")
+    monkeypatch.setattr("builtins.input", lambda _: "approve")
+    sign(app, "Mary Ann", "pre")
+    base = app.work / "files" / records.prefix(app.snapshot)
+    assert (base / "signer2.json").exists() and not (base / "signer1.json").exists()
+    turn("approve", "fulfilled", "Pump fine", "fulfill", "fulfill")
+    assert app.check()["ready"] and not (app.work / "runs").exists()
+    turn("run", "fulfilled", "Count signed", "fulfill")
     page = app.read()
     assert len({url for _, _, url in page.links}) == 8
     assert {
@@ -457,3 +480,37 @@ def test_approval_cannot_discharge_a_separate_evidence_requirement(custom, timin
     proposal["promises"][0].update(applies=timing, evidence=criterion)
     issues = policy.practice_issues(PLAN, proposal["promises"], proposal, PEOPLE, None)
     assert any("P1" in issue and "separate approval" in issue for issue in issues)
+
+
+@pytest.mark.parametrize(
+    "limit", ["by 2027-01-05 at noon", "within 15 minutes", "no later than 1 January 2025"]
+)
+def test_deadlines_need_review_even_if_the_agent_misses_them(limit):
+    proposal = propose(PLAN, None, None, people=PEOPLE)
+    rows = proposal["promises"]
+    draft = "Revision of 2025-01-01 by 2 people. " + PLAN
+    assert not policy.practice_issues(draft, rows, proposal, PEOPLE, None)
+    assert policy.practice_issues(draft + " Sign " + limit, rows, proposal, PEOPLE, None)
+    rows[1]["commitment"] += " " + limit
+    assert policy.practice_issues(draft, rows, proposal, PEOPLE, None)
+
+
+def test_paused_agent_does_not_accept_changed_register(custom):
+    args = Namespace(
+        operation="practice",
+        pause=True,
+        people=None,
+        destination=None,
+        draft=None,
+        parent=None,
+        accept=policy.digest(custom.snapshot),
+    )
+    page = custom.read()
+    page.edit(
+        custom.google,
+        docs.REGISTER,
+        custom.snapshot["text"].replace("Inspect pump", "Inspect pump twice"),
+    )
+    with pytest.raises(ValueError, match="plan changed"):
+        operate(custom, args)
+    assert not custom.current["requests"] and not custom.current.get("review")

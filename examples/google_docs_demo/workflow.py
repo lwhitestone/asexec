@@ -206,10 +206,7 @@ class Workflow:
                 reviews.stable(
                     self.work,
                     "draft",
-                    dict(
-                        original=draft_input or draft,
-                        task="Compare draft and original verbatim. Only check equality.",
-                    ),
+                    dict(original=draft_input or draft),
                     draft_input or draft,
                 )
             self.state = dict(

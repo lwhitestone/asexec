@@ -67,14 +67,10 @@ def inspect(step, source, candidate):
             dict(inputs=inputs, candidate=candidate),
             Revision,
         )
-    instruction = (
-        "For draft, only compare the exact string to inputs.original. Do not review its substance. "
-        if step == "draft"
-        else ""
-    )
-    return policy.ask(
-        AUDIT + instruction, dict(step=step, inputs=source, candidate=candidate), Verdict
-    )
+    require(step == "draft", "Unknown review step")
+    # A verbatim copy has an exact test. Never ask a model to compare identical strings.
+    same = source["original"] == candidate
+    return Verdict(unchanged=same, problem="" if same else "Draft differs from its source")
 
 
 def revise(candidate, verdict):

@@ -12,7 +12,7 @@ from subprocess import SubprocessError
 from . import docs, history, records
 from .acceptance import display, export_pdf, replay
 from .google import Google
-from .policy import digest, require
+from .policy import digest, name_key, require
 from .workflow import Workflow, completed, observed
 
 
@@ -38,17 +38,29 @@ def request(app, token):
 
 
 def sign(app, actor, phase):
+    if app.snapshot.get("practice") and actor not in app.snapshot["registry"]:
+        by_name = {
+            name_key(person["name"]): key for key, person in app.snapshot["registry"].items()
+        }
+        require(name_key(actor) in by_name, "Use a listed signer’s full name")
+        actor = by_name[name_key(actor)]
     packet = app.review(actor, phase)
     req = packet["request"]
-    print(f"{packet['name']} / {packet['role']} / {phase}")
-    print(docs.badge(app.snapshot))
-    print(f"Run {req['run']}\nRequest {req['request']}\nSetup {req['setup']}\nKey {req['key']}")
-    print(f"Read the plan in {packet['doc']}")
-    print(f"Frozen snapshot in {app.work / 'files' / records.prefix(app.snapshot) / 'plan.json'}")
     practice = app.snapshot.get("practice")
+    if practice:
+        task = {"pre": "promises", "before": "before launch", "post": "after run"}[phase]
+        print(f"{packet['name']} · {app.snapshot['version']} · {task}")
+    else:
+        print(f"{packet['name']} / {packet['role']} / {phase}")
+        print(docs.badge(app.snapshot))
+        print(f"Run {req['run']}\nRequest {req['request']}\nSetup {req['setup']}\nKey {req['key']}")
+        print(
+            f"Frozen snapshot in {app.work / 'files' / records.prefix(app.snapshot) / 'plan.json'}"
+        )
+        scenario = packet["scenario"]
+        print(f"Modeled target {scenario['target']} / {scenario['network']}")
+    print(f"Read the plan in {packet['doc']}")
     print(docs.PRACTICE if practice else docs.NOTICE)
-    scenario = packet["scenario"]
-    print(f"Modeled target {scenario['target']} / {scenario['network']}")
     evidence = packet["evidence"]
     if phase == "pre":
         print("Proposed decisions if you approve. Declining rejects all listed duties.")
@@ -58,17 +70,23 @@ def sign(app, actor, phase):
             else "Synthetic preflight evidence. No external consent has been granted."
         )
     else:
-        print(f"Fulfills {packet['fulfills']}. Review the observations and proposed outcomes.")
+        print("Review the proposed results before signing.")
         if phase == "post":
             print(evidence["observations"])
             show(evidence["observed"])
     for row in packet["duties"]:
         pid = row["id"]
         who = " + ".join(app.snapshot["registry"][a]["name"] for a in row["reviewers"])
-        print(f"\n{pid} / {' '.join(row['clauses'])} / {who} / {packet['declaration'][pid]}")
-        print(f"{row['commitment']}  [{row['applies']}]")
-        if practice and phase != "pre":
-            print(row["evidence"], evidence["evidence"][pid])
+        if practice:
+            print(f"{pid} · {who} · {row['applies']} · {row['commitment']}")
+            if row["evidence"] not in ("By approval", "Signed result"):
+                print(f"Evidence needed · {row['evidence']}")
+            if phase != "pre":
+                note = evidence["evidence"][pid] or "Signed statement"
+                print(f"Result · {packet['declaration'][pid]} · {note}")
+        else:
+            print(f"\n{pid} / {' '.join(row['clauses'])} / {who} / {packet['declaration'][pid]}")
+            print(f"{row['commitment']}  [{row['applies']}]")
         if phase == "pre" and not practice:
             print(f"{row['evidence']} / {evidence['results'].get(pid, 'missing')}")
             observation = evidence["observations"].get(pid)
@@ -86,7 +104,7 @@ def sign(app, actor, phase):
     else:
         require(action == "fulfill", "Expected fulfill")
         app.fulfill(actor, reviewed=packet["review"], phase=phase)
-    print(f"Signed locally for {actor}. Use verify --update to publish and verify the records.")
+    print(f"Signed locally for {packet['name'] if practice else actor}.")
 
 
 def report(app):
@@ -164,7 +182,13 @@ def operate(app, args):
         case "practice":
             from .practice import guide
 
-            guide(app, args, sign, verify)
+            try:
+                guide(app, args, sign, verify)
+            except EOFError:
+                if not args.pause:
+                    raise
+                history.note("paused")
+                print("\nPaused. Resume practice with the same work directory.")
         case "demo":
             require(
                 not app.state.get("existing"),
@@ -185,7 +209,9 @@ def operate(app, args):
                 print(docs.badge(s), app.state["doc_url"], s["proposal"]["summary"], sep="\n")
                 print("\n".join(s["diff"]) or s["text"])
                 print(*s["issues"], sep="\n")
-                if token:
+                if token and s.get("practice"):
+                    print("Resume with practice to review this register.")
+                elif token:
                     print(f"After reviewing the register, use request --accept {token}")
             else:
                 show(dict(proposal=s, review=token))
@@ -246,7 +272,7 @@ def main():
     parser.add_argument("--phase", choices=["pre", "before", "post"], default="pre")
     parser.add_argument("--actor")
     parser.add_argument("--run-id", help="Verify one execution against its saved records")
-    parser.add_argument("--accept", help="review token from sync or clone")
+    parser.add_argument("--accept", help="bind decisions to the reviewed snapshot")
     parser.add_argument("--update", action="store_true", help="publish and refresh on verify")
     parser.add_argument("--event", type=int, help="Read one full private history entry")
     args = parser.parse_args()

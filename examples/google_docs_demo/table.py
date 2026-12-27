@@ -20,6 +20,7 @@ TIMING = {
     "After run": "After experiment completes",
 }
 BY_LABEL = {label: key for key, label in TIMING.items()}
+BY_LABEL[TIMING["Approval"].removesuffix(".")] = "Approval"
 # Older documents used these labels for approval by signature.
 BY_LABEL["Not required"] = "Approval"
 BY_LABEL["Fulfilled when all required signatures are verified."] = "Approval"

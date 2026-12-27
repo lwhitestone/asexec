@@ -38,6 +38,13 @@ example mappings. Use names exactly as in that trusted roster. A named owner
 of a duty must sign it in this mode even without the word "sign". Do not add
 an unrelated signer. Flag a genuinely ambiguous or missing owner. Do not flag
 merely absent real authority, future evidence or lack of an experiment target.
+Practice can check only approvals, prerequisites and final outcomes. Flag any
+mandatory calendar deadline, elapsed time limit or intermediate sign-off gate
+in issues, even in the future. Preserve the exact restriction. A date used
+only as background or a request to record a time is fine. An immediate duty
+with a final report is also fine unless a separate intermediate decision is
+required. A conditional stop and its log can be reported together if the
+same person reports the same facts. Include the no-trigger case when given.
 Use contact live for exposure to external systems or a need for real consent.
 For change review compare proposed entries with the plan. Keep proposed wording,
 IDs, signers, evidence and sources exactly if adequate. Retain added duties
@@ -68,6 +75,9 @@ Use exactly one of these three values in applies. Preserve more precise
 conditions in commitment. Classify the deadline for submitting the result.
 - Approval. Signing is itself the entire duty (approve a plan or give consent).
   Set evidence to "By approval". Never treat a test or inspection as approval.
+  A decision that requires prior findings or cites another record is a result,
+  even if the action is phrased as "sign" or "approve". Keep the cited evidence
+  and select the stage when those findings must be available.
 - Before launch. The signer promises to perform a prerequisite, then signs
   its result BEFORE starting. Include checks due before departure or deployment.
 - After run. Sign the promise before launch and the result after the activity.

@@ -452,15 +452,22 @@ def decisions(actor, assigned, scope):
     return result
 
 
+def name_key(name):
+    """Compare roster entries without confusing capitalization or smart apostrophes."""
+    return " ".join(name.casefold().replace("’", "'").split())
+
+
 def roster(people):
     """Only local operator input selects keys. Names never become file paths."""
     require(
         people
-        and len({name.casefold() for name in people}) == len(people)
+        and len({name_key(name) for name in people}) == len(people)
         and all(
             name == name.strip()
-            and re.fullmatch(r"[\w .’-]{1,80}", name)
-            and name.casefold() not in {"external", "unassigned", "authorized external owner"}
+            and re.fullmatch(r"[\w .'’-]{1,80}", name)
+            and any(c.isalpha() for c in name)
+            and not re.fullmatch(r"signer\d+", name, re.IGNORECASE)
+            and name_key(name) not in {"external", "unassigned", "authorized external owner"}
             for name in people
         ),
         "Supply distinct fictional names separated by commas",
@@ -482,10 +489,25 @@ def practice_setup(plan):
     )
 
 
+# Backstop the semantic review for explicit time limits. A date on its own
+# (e.g., a document revision) says nothing about when a result must be signed.
+TIME_LIMIT = re.compile(
+    r"\b(?:(?:by|no later than|due(?: on| at)?)\s+"
+    r"(?:\d{4}-\d\d-\d\d|\d{1,2}:\d\d|\d{1,2}\s*(?:am|pm)\b"
+    r"|\d{1,2}\s+[a-z]+\s+\d{4}\b)"
+    r"|within\s+\d+\s*(?:seconds?|minutes?|hours?|days?|weeks?)\b)",
+    re.IGNORECASE,
+)
+
+
 def practice_issues(plan, rows, proposal, people, previous):
     """Require full review of edits. Never infer a signer or waive a missing row."""
     roster(people)
     issues = review_candidates(plan, proposal, people)
+    if TIME_LIMIT.search(plan) or any(
+        TIME_LIMIT.search(r[field]) for r in rows for field in ("commitment", "evidence")
+    ):
+        issues.append("Practice cannot verify deadlines. Review the timing before signing.")
     if proposal["contact"] == "live" or profile(plan) != "unknown":
         issues.append("External exposure or reserved example. Practice cannot grant consent.")
     expected = {r["id"]: r for r in proposal["promises"]}

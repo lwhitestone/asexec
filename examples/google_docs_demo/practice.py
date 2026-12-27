@@ -68,6 +68,10 @@ def guide(app, args, sign, verify):
     s = app.sync()
     print(docs.badge(s), s["plan"], s["text"], sep="\n")
     require(not s["issues"], "\n".join(s["issues"]))
+    if getattr(args, "pause", False):
+        print("Review token", digest(s), flush=True)
+    if token := getattr(args, "accept", None):
+        require(token == digest(s), "The plan changed. Review the new register first.")
     base = app.work / "files" / records.prefix(s)
     if not app.current["requests"]:
         if app.current.get("review") != digest(s):
