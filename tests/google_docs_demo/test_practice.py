@@ -107,7 +107,8 @@ def test_generic_round_trip_and_reapproval(custom):
 
 
 @pytest.mark.parametrize(
-    "attack", ["display", "name", "duplicate", "missing", "downgrade", "source", "outside"]
+    "attack",
+    ["display", "name", "duplicate", "missing", "downgrade", "source", "outside", "evidence"],
 )
 def test_register_cannot_grant_authority(custom, attack):
     app = custom
@@ -117,6 +118,7 @@ def test_register_cannot_grant_authority(custom, attack):
         name=("Ari", "Mallory"),
         duplicate=("Ari", "Jo"),
         downgrade=("Ari + Jo", "Jo"),
+        evidence=("Inspection", "Signed result"),
         missing=("P2", "P3"),
         source=("L1", "L99"),
         outside=("Jo", "../Jo"),
@@ -363,6 +365,11 @@ def test_missing_second_pre_run_result_blocks_launch(custom):
     custom.publish()
     check = custom.check()
     assert not check["ready"] and "Jo" in str(check["reasons"])
+    assert check["outcomes"]["P1"] == "not verified"
+    _, links = acceptance.view(custom, 6, check, custom.read())
+    _, results = acceptance.row_links(s, check, links)["P1"]
+    assert results["Result · Ari · fulfilled"] == links["Ari pre-run result"]
+    assert not any("Jo" in label for label in results)
     with pytest.raises(PermissionError):
         custom.launch()
     assert not (custom.work / "runs").exists()
@@ -439,3 +446,14 @@ def test_approval_survives_pending_inspection_and_no_invented_restart_roles(app)
     with pytest.raises(ValueError, match="fixed example"):
         app.restart_review("john", "Rechecked")
     assert app.snapshot == s
+
+
+@pytest.mark.parametrize(
+    "timing,criterion", [("Approval", "Inspection report"), ("After run", "By approval")]
+)
+def test_approval_cannot_discharge_a_separate_evidence_requirement(custom, timing, criterion):
+    s = custom.snapshot
+    proposal = deepcopy(s["proposal"])
+    proposal["promises"][0].update(applies=timing, evidence=criterion)
+    issues = policy.practice_issues(PLAN, proposal["promises"], proposal, PEOPLE, None)
+    assert any("P1" in issue and "separate approval" in issue for issue in issues)

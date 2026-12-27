@@ -302,13 +302,10 @@ def row_links(s, decision, links):
                 signed[name] = url
             elif pid == "P2" and decision["exemption_verified"]:
                 results["Review · " + name] = url
-            if pid in records.due(s, "before", actor) and name + " pre-run result" in links:
-                results[f"Result · {name} · {decision['outcomes'][pid]}"] = links[
-                    name + " pre-run result"
-                ]
-            if name + " report" in links and pid in records.due(s, "post", actor):
-                outcome = decision["outcomes"][pid]
-                results[f"Result · {name} · {outcome}"] = links[name + " report"]
+            for phase, suffix in (("before", " pre-run result"), ("post", " report")):
+                signed_outcomes = decision["verified_results"][phase].get(actor, {})
+                if pid in signed_outcomes:
+                    results[f"Result · {name} · {signed_outcomes[pid]}"] = links[name + suffix]
         for phase, label, source in (
             ("before", "Evidence · Pre-run", "Synthetic checks"),
             ("post", "Evidence · Post-run", "Inputs, output and local log"),

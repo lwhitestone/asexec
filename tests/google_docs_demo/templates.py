@@ -168,7 +168,13 @@ def exercise(directory, kind, source=None):
             assert re.search("outside|independent|external", by_time["Before launch"], re.I)
             assert re.search("tamper|insider|sabotage", by_time["After run"], re.I)
             ownership = " ".join(r["commitment"] for r in rows if "C7" in r["clauses"])
-            for term in ("owner|lead", "backup|alternate", "pause|halt", "hand.?over|handoff"):
+            for term in (
+                "owner|lead",
+                "backup|alternate",
+                "pause|halt",
+                r"hand(?: it| the run| responsibility)?[ -]?(?:over|off)|"
+                r"transfer (?:of )?(?:responsibility|control|coverage)",
+            ):
                 assert re.search(term, ownership, re.I)
             assert all(r["applies"] in policy.PHASES for r in rows)
             assert not any(

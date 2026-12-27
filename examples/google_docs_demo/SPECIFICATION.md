@@ -55,7 +55,9 @@ honor a negative decision. Only a fixed local sum can run.
 | Before experiment starts | All sign the promise and the pre-run result before launch. |
 | After experiment completes | All sign the promise before launch and the result after the run. |
 
-Enter outcomes and fictional evidence once per stage. Each person signs their
+Split an approval that also requires supporting evidence into separate duties.
+An individual result link shows what that signer reported. The overall result
+stays unverified until everyone signs. Enter outcomes and fictional evidence once per stage. Each person signs their
 own assigned results together. A signed statement can stand alone unless the
 promise calls for evidence. Require a nonempty note for required evidence.
 A note cannot prove its own truth. Keep exact triggers and dates in the promise.

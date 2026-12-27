@@ -493,7 +493,8 @@ def practice_issues(plan, rows, proposal, people, previous):
     if rows != proposal["promises"]:
         issues.extend(review_candidates(plan, {**proposal, "issues": [], "promises": rows}, people))
     missing = set(expected) - set(actual)
-    if previous and previous["plan"] == plan:
+    unchanged = previous and previous["plan"] == plan
+    if unchanged:
         for prior in previous["register"]:
             pid = prior["id"]
             if pid not in actual:
@@ -505,17 +506,22 @@ def practice_issues(plan, rows, proposal, people, previous):
     if missing:
         issues.append("Review missing duties " + ", ".join(sorted(missing)))
     for pid, row in actual.items():
+        if (row["applies"] == "Approval") != (row["evidence"] == "By approval"):
+            issues.append(f"{pid} must separate approval from checks and supporting evidence")
         if row["applies"] not in PHASES:
             issues.append(f"{pid} needs Approval, Before launch or After run")
-        if (
-            previous
-            and previous["plan"] == plan
-            and any(p["id"] == pid and p["applies"] != row["applies"] for p in previous["register"])
-        ):
+        required = [expected[pid]] if pid in expected else []
+        if unchanged:
+            required.extend(p for p in previous["register"] if p["id"] == pid)
+        if any(p["applies"] != row["applies"] for p in required):
             issues.append(f"Explain the changed timing for {pid} in the plan")
+        if row["evidence"] == "Signed result" and any(
+            p["evidence"] != "Signed result" for p in required
+        ):
+            issues.append(f"Restore the required evidence for {pid} or revise the plan")
         if len(set(row["actors"])) != len(row["actors"]):
             issues.append(f"{pid} duplicate signer")
-        if row != expected.get(pid) and pid not in proposal["covered_edits"]:
+        if pid not in expected or (row != expected[pid] and pid not in proposal["covered_edits"]):
             issues.append(f"Review {pid} against the proposed duty")
         if not set(expected.get(pid, row)["actors"]) <= set(row["actors"]):
             issues.append(f"Restore required signers for {pid}")

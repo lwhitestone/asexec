@@ -350,7 +350,7 @@ def verify(root, s, phase):
             ),
             "Unreviewed exception",
         )
-    verified_results = {"before": [], "post": []}
+    verified_results = {"before": {}, "post": {}}
     for actor, identity in s["registry"].items():
         # Verify the available prefix. An unsigned later result cannot undo a
         # verified earlier one, and cannot be skipped to verify a later link.
@@ -389,8 +389,9 @@ def verify(root, s, phase):
             reasons.append(f"{actor} {statuses[actor]} decision, execution or binding")
         else:
             statuses[actor] = "approved"
-            for stage, _, _ in steps[1 : len(paths)]:
-                verified_results[stage].append(actor)
+            for index, record in enumerate(signed[1:], 1):
+                stage = steps[index][0]
+                verified_results[stage][actor] = record["declaration"]
     if post or s.get("practice") or s.get("review_only"):
         signed_by = {
             pid: actors for stage, actors in verified_results.items() for pid in due(s, stage)
