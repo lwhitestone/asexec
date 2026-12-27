@@ -148,7 +148,8 @@ For a recovered run, use the recorded finish time. Show the run only once.
 Never use this editable summary as authorization or a source of signatures.
 Keep raw answers, credentials, work paths and detailed errors out of it.
 
-One operator controls the fictional keys. Keep keys, tokens and private data
+One operator controls the fictional keys. Load a private key only to sign
+as that person. Verify with public keys. Keep keys, tokens and private data
 out of Git. Upload only approved artifacts to owner-only Drive. Retain the
 original paths, hashes, Drive IDs, actors, versions and runs. Restore and
 compare downloaded bytes before checking the signatures.

@@ -246,14 +246,28 @@ def test_i2_other_execution(ready, tmp_path):
     assert not other.check("post")["records_accounted_for"]
 
 
-def test_u13_key_replacement(ready):
+@pytest.mark.parametrize("phase", ["pre", "post"])
+def test_u13_key_replacement(ready, phase):
+    if phase == "post":
+        assert close(ready)["ready"]
     path = ready.work / "keys" / "alex.key"
     path.unlink()
     Path(str(path) + ".pub").unlink()
     keys.save(keys.generate()[0], str(path))
-    assert not ready.check()["ready"]
+    result = ready.check(phase)
+    assert not result["ready"] and not result["commitment_current"]["alex"]
+    assert "signer keys" in result["reasons"][0]
     with pytest.raises(ValueError, match="signer keys"):
         ready.sync()
+
+
+def test_public_key_cannot_redirect_verification_to_a_private_key(ready):
+    folder = ready.work / "keys"
+    path = folder / "jane.key.pub"
+    path.unlink()
+    # Both key files contain the valid public key. Never read the secret via its alias.
+    path.hardlink_to(folder / "jane.key")
+    assert not ready.check()["ready"]
 
 
 @pytest.mark.parametrize("change", ["plan", "runtime_change"])

@@ -252,11 +252,11 @@ def test_each_actor_sees_own_request_and_can_cancel_or_decline(app, monkeypatch,
 
 
 def test_actor_handler_loads_only_its_own_private_key(pending, monkeypatch):
+    from argparse import Namespace
     from pathlib import Path
 
     from asexec import keys
 
-    pending.request(pending.snapshot["version"])
     opened = []
     load = keys.load_signing_key
 
@@ -265,12 +265,20 @@ def test_actor_handler_loads_only_its_own_private_key(pending, monkeypatch):
         return load(path)
 
     monkeypatch.setattr(keys, "load_signing_key", trace)
+    monkeypatch.setattr("builtins.input", lambda _: "approve")
+    pending.request(pending.snapshot["version"])
     for actor in policy.ROLES:
-        packet = pending.review(actor)
         assert not opened
-        pending.respond(actor, packet["request"], reviewed=packet["review"])
+        args = Namespace(operation="sign", actor=actor, phase="pre", accept=None, update=True)
+        if actor == next(reversed(policy.ROLES)):
+            cli.operate(pending, args)
+        else:
+            with pytest.raises(SystemExit) as paused:
+                cli.operate(pending, args)
+            assert paused.value.code == 2
         assert opened == [actor]
         opened.clear()
+    assert pending.check()["ready"] and not opened
 
 
 def test_wrong_phase_update_cannot_rewind_doc(ready):

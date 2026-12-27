@@ -48,11 +48,15 @@ def load_json(path):
 def public_id(work, actor):
     require(re.fullmatch(r"[a-zA-Z0-9_-]+", actor), "Unsafe signer ID")
     public = work / "keys" / f"{actor}.key.pub"
-    require(public.resolve() == public, "Unsafe public key path")
+    require(
+        public.resolve() == public and public.is_file() and public.stat().st_nlink == 1,
+        "Unsafe public key path",
+    )
     return keys.derive_keyid(bytes.fromhex(json.loads(public.read_bytes())["public_key"]))
 
 
-def registry(work, *, public_only=False, people=None):
+def registry(work, *, people=None):
+    """Check public identities. Only sign() opens a participant's secret."""
     folder = work / "keys"
     folder.mkdir(mode=0o700, exist_ok=True)
     require(not folder.is_symlink() and not folder.stat().st_mode & 0o077, "Unsafe key directory")
@@ -65,12 +69,7 @@ def registry(work, *, public_only=False, people=None):
             require(not (work / "session.json").exists(), "Missing actor key")
             keys.save(keys.generate()[0], str(path))
         require(not path.is_symlink() and not path.stat().st_mode & 0o077, "Unsafe key")
-        if public_only:
-            key_id = public_id(work, actor)
-        else:
-            _, pub = keys.load_signing_key(str(path))
-            key_id = keys.derive_keyid(pub)
-        trust[actor] = dict(role=role, key=key_id, name=name)
+        trust[actor] = dict(role=role, key=public_id(work, actor), name=name)
     require(len({r["key"] for r in trust.values()}) == len(names), "Duplicate actor key")
     return trust
 
@@ -148,29 +147,28 @@ def read_result(text):
     return None, text.strip()
 
 
+# A link, field label or status alone supplies no observation, in any word order.
+REFERENCE = re.compile(
+    r"(?<![\w.-])(?:[a-z][\w+.-]*://|www\.|(?:[\w-]+\.)+[a-z]{2,}\b|"
+    r"(?:\d{1,3}\.){3}\d{1,3}[:/])\S*",
+    re.I,
+)
+PLACEHOLDER_WORDS = frozenset(
+    """a an the this it is are was were be been has have to for any yet still see here
+    no not none nothing missing pending unknown unavailable absent na tbd todo determined later
+    supporting evidence proof report attachment link log file doc note url placeholder
+    provided supplied available collected attached uploaded submitted required needed given
+    reported done ok pass passed failed fulfilled violated blocked verified reviewed applicable
+    signed result
+    """.split()
+)
+
+
 def has_evidence(text):
-    """Reject empty references and commonplace placeholders. Signers assess the facts."""
-    body = re.sub(r"\b(?:[a-z][\w+.-]*://|www\.)\S+", "", text, flags=re.I)
-    for line in body.casefold().splitlines():
-        words = " ".join(re.findall(r"[^\W_]+", line))
-        # Labels like "Evidence: [missing]" are not observations.
-        words = re.sub(
-            r"\b(?:(?:supporting )?evidence|report|attachment|link|log|file|doc)"
-            r"(?: (?:is|was|has been))?\b",
-            "",
-            words,
-        )
-        status = " ".join(words.split()).removeprefix("reported ")
-        if not status or status in OUTCOMES:
-            continue
-        if not re.fullmatch(
-            r"pending|tbd|t b d|to be determined|n a|na|missing|unknown|unavailable|"
-            r"done|passed|pass|failed|(?:no|not|none)(?: yet)?"
-            r"(?: provided| supplied| available| applicable| collected| attached)?",
-            status,
-        ):
-            return True
-    return False
+    """Require content beyond common placeholders. Signers judge its substance."""
+    body = REFERENCE.sub("", text.casefold())
+    body = re.sub(r"\b(?:t\W+b\W+d|n\W+a)\b", "", body)
+    return any(word not in PLACEHOLDER_WORDS for word in re.findall(r"[^\W_]+", body))
 
 
 def inspect_results(s, phase, notes):
@@ -398,7 +396,13 @@ def sign(work, s, actor, *, reject=False, report=None, reviewed=None, promise=No
     if not missing:
         return
     secret = work / "keys" / f"{actor}.key"
-    require(secret.resolve() == secret and not secret.stat().st_mode & 0o077, "Unsafe key")
+    require(
+        secret.resolve() == secret
+        and secret.is_file()
+        and secret.stat().st_nlink == 1
+        and not secret.stat().st_mode & 0o077,
+        "Unsafe key",
+    )
     key = keys.load_signing_key(str(secret))
     require(keys.derive_keyid(key[1]) == key_id, "Wrong signing key")
     # Pin the decision before signing. Save the signed bytes privately before

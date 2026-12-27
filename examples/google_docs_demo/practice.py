@@ -132,7 +132,7 @@ def fulfillments(app, phase, accept=None):
         / ("preflight.json" if phase == "before" else "results.json")
     )
     if not reasons:
-        app._matches(s, page=page, public_only=True)
+        app._matches(s, page=page)
         if phase == "before":
             require(not observed(app.work, s), "The practice experiment already started")
         else:

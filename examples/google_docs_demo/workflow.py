@@ -593,13 +593,13 @@ class Workflow:
             self.state["proposal_visible"] = True
             save(self.file, self.state)
 
-    def _matches(self, s, *, public_only=False, page=None):
+    def _matches(self, s, *, page=None):
         page = page or self.read()
         require(
             page.matches(s),
             "Material Doc change. Sync for review.",
         )
-        trust = self.trust(s, public_only)
+        trust = self.trust(s)
         scenario = (
             policy.practice_setup(s["plan"]) if s.get("practice") else policy.scenario(s["plan"])
         )
@@ -613,10 +613,10 @@ class Workflow:
         )
         return page
 
-    def trust(self, s, public_only=False):
+    def trust(self, s):
         people = self.state.get("people")
         require(people == s.get("practice"), "Wrong signing policy")
-        trust = records.registry(self.work, people=people, public_only=public_only)
+        trust = records.registry(self.work, people=people)
         require(trust == self.state["registry"], "Review changed signer keys")
         if people:
             require(
@@ -701,7 +701,7 @@ class Workflow:
             report = self._report_for_signing(s)
         else:
             require(version is self.current, "Stale request")
-            page = self._matches(s, public_only=True)
+            page = self._matches(s)
             if phase == "before":
                 report = self._before(s, page)
         batch = reviews.checked(
@@ -741,7 +741,7 @@ class Workflow:
             "Missing or stale request",
         )
         require(type(approve) is bool, "Expected explicit approval or refusal")
-        self._matches(s, public_only=True)
+        self._matches(s)
         records.sign(self.work, s, actor, reject=not approve, reviewed=reviewed, promise=promise)
 
     @history.operation
@@ -781,6 +781,7 @@ class Workflow:
             archive = s.get("review_only") is True
             require(phase == "post" or version is self.current or archive, "Stale execution")
             out.update(version=s["version"], run=s["run"], setup=s["setup"])
+            out["commitment_current"] = dict.fromkeys(s["registry"], False)
             require(
                 phase in ("pre", "post")
                 and s["experiment"] == self.state["experiment"]
@@ -804,10 +805,10 @@ class Workflow:
                     ),
                     "Review only. Check phase, folder and registered keys.",
                 )
-            elif s.get("practice"):
-                require(self.trust(s, True) == s["registry"], "Changed signer keys")
             else:
-                policy.validate(s["plan"], s["register"])
+                require(self.trust(s) == s["registry"], "Changed signer keys")
+                if not s.get("practice"):
+                    policy.validate(s["plan"], s["register"])
             require(
                 version["requests"] == {a: records.request(s, a) for a in s["registry"]},
                 "Awaiting current approvals and evidence",
@@ -1094,7 +1095,7 @@ class Workflow:
         require(phase in ("before", "post"), "Wrong fulfillment phase")
         if phase == "before":
             require(s is self.snapshot, "Stale pre-run record")
-            page = self._matches(s, public_only=True)
+            page = self._matches(s)
             report = self._before(s, page)
         else:
             report = self._report_for_signing(s)

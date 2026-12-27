@@ -52,7 +52,8 @@ Click a name under **Promise signatures** for “I agree” or under
 Each signature covers the UTC date and time from the operator’s clock.
 It can detect a changed timestamp but cannot prove the clock was correct.
 The app retrieves signed files from owner-only Drive storage and checks
-them against private local copies. The signing keys stay on the computer.
+them against private local copies. Private keys stay on the computer.
+Signing opens only that person’s key. Verification uses public keys.
 
 ## What if someone edits the Doc?
 
