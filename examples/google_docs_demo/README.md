@@ -93,8 +93,10 @@ It remembers completed entries, asks for the rest and freezes the report for
 signatures. An unsigned draft cannot satisfy a promise. Once the report is
 frozen, preserve it and review corrections separately.
 
-**One person at a time.** Once requests exist, use a full name. Read the
-listed duties before responding. Enter alone cancels. Use `pre` to sign
+**One person at a time.** Requests stay in the local work directory.
+The register lists pending signers. There are no emails or Google alerts.
+Use a full name and show all assigned duties before responding. Enter alone
+cancels. One decision covers that person's whole list. Use `pre` to sign
 promises, `before` for a proposed prerequisite result or `post` for a proposed
 final result. With `--update` the Doc refreshes and exit 2 means verification
 is still negative. Check who is missing before retrying.
@@ -104,7 +106,9 @@ uv run python -m examples.google_docs_demo sign --work "$work" --actor "Casey" -
 ```
 
 **Check an existing signature** with `verify`. Add `--update` to mark outdated
-signatures or restore verified links. After edits, run `sync` to review changes
+signatures or restore verified links. `document_matches` compares current
+author inputs with the recorded version even after closeout. `commitment_current`
+checks each signer separately. After edits, run `sync` to review changes
 and get a fresh token. Use `post` only for a completed execution. Investigate
 an interrupted run before taking further action.
 

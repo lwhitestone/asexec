@@ -179,14 +179,34 @@ def test_nested_tab_cannot_hide_duties(app):
         docs.Page(doc)
 
 
-def test_review_does_not_invent_a_demo_owner():
-    draft = "Before opening, the CEO must approve the plan. Name to follow."
+@pytest.mark.parametrize(
+    "draft,actor",
+    [
+        ("Before opening, the CEO must approve the plan. Name to follow.", "pat"),
+        ("Joanne must check the props.", "Ann"),
+        ("Before the show, inspect the sleeve.", "Lee"),
+        ("Check the props.", "external"),
+    ],
+)
+def test_review_does_not_invent_a_demo_owner(draft, actor):
     _, job = policy.task(draft)
     assert job["source_names_only"] and not {"names", "roles", "fictional_signers"} & job.keys()
     response = survey(draft)
-    response["promises"][0]["actors"] = ["pat"]
+    response["promises"][0]["actors"] = [actor]
     with pytest.raises(ValueError, match="absent"):
         policy.review_candidates(draft, response)
+
+
+def test_named_owner_that_matches_a_demo_id_stays_literal(app):
+    replay(app, until=1)
+    app.google.text = "john must check equipment."
+    response = survey(app.google.text)
+    response["promises"][0]["actors"] = ["john"]
+    app.agent = lambda *_: response
+    snapshot = app.sync()
+    assert snapshot["issues"] and not app.current["requests"]
+    assert "john  |" in app.read().part(docs.REGISTER)
+    assert "John Smith" not in snapshot["text"]
 
 
 def test_long_notice_prioritizes_deletions_and_groups_missing_signers():

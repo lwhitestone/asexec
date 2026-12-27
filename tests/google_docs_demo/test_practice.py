@@ -68,7 +68,7 @@ def approve(app):
     assert app.check()["ready"]
 
 
-def test_generic_round_trip_and_reapproval(custom):
+def test_generic_round_trip_and_reapproval(custom, monkeypatch):
     app = custom
     approve(app)
     old = app.snapshot
@@ -88,6 +88,17 @@ def test_generic_round_trip_and_reapproval(custom):
     app.publish()
     result = app.check("post")
     assert result["promises_fulfilled"] and result["outcomes"]["P2"] == "fulfilled"
+    assert result["document_matches"] and all(result["commitment_current"].values())
+    with monkeypatch.context() as m:
+
+        def offline(_):
+            raise OSError("Unavailable")
+
+        m.setattr(app.google, "read", offline)
+        unavailable = app.check("post")
+        assert unavailable["records_accounted_for"] and not unavailable["ready"]
+        assert unavailable["document_matches"] is None
+        assert not any(unavailable["commitment_current"].values())
     _, links = acceptance.view(app, 7, result, app.read())
     proofs = acceptance.row_links(old, result, links)
     assert proofs["P1"][1]["Evidence · Pre-run"] == links["Synthetic checks"]
@@ -101,7 +112,10 @@ def test_generic_round_trip_and_reapproval(custom):
     )
     s = app.sync()
     assert s["number"] == 2 and not app.check()["ready"]
-    assert s["run"] != old["run"] and app.check("post", run=old["run"])["ready"]
+    historical = app.check("post", run=old["run"])
+    assert s["run"] != old["run"] and historical["ready"]
+    assert historical["changed_promises"] == ["P1"] and not historical["document_matches"]
+    assert not any(historical["commitment_current"].values())
     approve(app)
     assert not app.check("post")["ready"]
 
@@ -311,6 +325,8 @@ def test_overlapping_signer_names_have_distinct_links(app, monkeypatch):
     assert not app.current["requests"]
     args.accept = policy.digest(app.snapshot)
     turn("accept", "request")
+    notice = app.read().part(docs.UPDATE)
+    assert "Waiting for Ann, Mary Ann." in notice and "No notifications sent" in notice
     with pytest.raises(ValueError, match="full name"):
         sign(app, "Mary", "pre")
     monkeypatch.setattr("builtins.input", lambda _: "approve")
@@ -324,10 +340,13 @@ def test_overlapping_signer_names_have_distinct_links(app, monkeypatch):
         operate(app, single)
     assert blocked.value.code == 2
     assert "Missing promise signature from Ann" in app.check()["reasons"]
+    notice = app.read().part(docs.UPDATE)
+    assert "Waiting for Ann." in notice and "Waiting for Ann, Mary Ann." not in notice
     base = app.work / "files" / records.prefix(app.snapshot)
     assert (base / "signer2.json").exists() and not (base / "signer1.json").exists()
     turn("approve", "fulfilled", "Pump fine", "fulfill", "fulfill")
     assert app.check()["ready"] and not (app.work / "runs").exists()
+    assert "Waiting for" not in app.read().part(docs.UPDATE)
     turn("run", "fulfilled", "Count signed", "fulfill")
     page = app.read()
     assert len({url for _, _, url in page.links}) == 8
@@ -619,6 +638,22 @@ def test_link_changes_bind_destinations_not_font_runs(app, monkeypatch):
     assert updated["number"] == signed["number"] + 1
     assert updated["content"] != signed["content"] and not app.current["requests"]
     assert updated["author_links"][0]["target"] == link + "-changed"
+    assert any("link" in line.lower() for line in updated["diff"])
+
+
+def test_status_conflict_cannot_hide_an_author_link_change(custom, monkeypatch):
+    page = custom.read()
+    links = {"Signed plan": "https://example.org/receipt"}
+    page = page.update_status(custom.google, "Version 1\nSigned plan", links, {})
+
+    def conflicting_write(*args):
+        custom.google.links.append((0, 3, "https://example.org/changed"))
+        raise ValueError("Stale revision")
+
+    monkeypatch.setattr(custom.google, "batch", conflicting_write)
+    with pytest.raises(ValueError, match="Sync"):
+        page.update_status(custom.google, "Version 1\nSigned plan", links, {})
+    assert custom.read().author_links()[0]["target"].endswith("/changed")
 
 
 def test_deletion_blocks_without_reinterpreting_other_rows_then_plan_retires_it(custom):

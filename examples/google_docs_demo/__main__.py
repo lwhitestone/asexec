@@ -158,9 +158,9 @@ def verify(app, phase, update, *, run=None):
             n, complete = 4, result["reasons"] == [records.MISSING_CONSENT]
         else:
             n, complete = 6, result["ready"]
-        if phase == "post":
-            # The archived execution can be complete even when the live plan moved on.
-            result.update(app.read().compare(app.snapshot))
+        if phase == "post" and result.get("document_matches") is None:
+            show(result)
+            raise SystemExit(2)
         display(app, n, result, checkpoint=complete and app.state["stage"] == n - 1)
         if n == 7 and complete and result["document_matches"]:
             export_pdf(app)

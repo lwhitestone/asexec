@@ -16,8 +16,8 @@ take longer.
 | --- | --- | --- | --- | ---: |
 | 1. Draft | Use this Doc for practice with Casey and Morgan. | Save the original. Create a key per fictional signer. Review-only drafts get no keys. | Check a new copy against its source. | 8 sec |
 | 2. Extract | Find promises and flag gaps. | Read paragraphs, lists and tables. Add the register at the end. Leave missing owners unassigned. | Fresh agents check duties, sources, signers, evidence and timing. | 22 sec |
-| 3. Request | I accept this register. Request signatures. | Save the version and show pending requests. | Check the version and each recipient. | 8 sec |
-| 4. Sign | Show Casey’s duties. Then approve or decline. | AsExec signs the decision. A refusal blocks launch. Pure approvals finish when everyone signs. | Check keys and commitments. Upload and verify records. | 43 sec |
+| 3. Request | I accept this register. Request signatures. | Save one local request per signer. Show who still needs to sign. | Check the version, names and assigned promises. | 8 sec |
+| 4. Sign | Show Casey’s duties. Then approve or decline. | Each signer signs all their promises together. A refusal blocks launch. Pure approvals finish when everyone signs. | Check keys and commitments. Upload and verify records. | 43 sec |
 | 5. Verify | Sign the tide reading and check readiness. | Sign prerequisite results with any required evidence. Missing or failed checks block launch. | Verify Drive files and compare the Doc with the signed version. | 41 sec |
 | 6. Run | If ready, run once. | Record the attempt. Run only the local sum. Save logs and output **14**. | Recheck the Doc, setup and launch decision. | 21 sec |
 | 7. Close | Sign the final report and verify closeout. | Show signed results under **Fulfillment**. A signed failure can be accounted for and still fail the promise. | Verify each result against its signer, commitment and run. | 42 sec |
@@ -29,6 +29,18 @@ A correction resets the count. If the output never settles, it stays
 unpublished. Step 2 and edits that change meaning use fresh agents. Other
 checks run locally. Reviews never repeat a signature, Doc edit or launch.
 
+## Why do several rows open the same signature?
+
+Each signer uses one key. Their first signature covers every promise ID
+assigned to them and the exact plan and register. Click their name on any
+of those rows to see the same AsExec record. They sign their results
+separately, once per stage.
+
+**When did they sign?** Ask the agent to show the `signed` event in the
+[private history](README.md#inspect-history-offline). It records the
+machine’s UTC time. The operator controls that clock and can edit the log.
+This demo cannot prove that a deadline was met.
+
 ## After an edit
 
 - **“Sync and show what changed.”** The agent rereads the Doc and compares
@@ -36,6 +48,8 @@ checks run locally. Reviews never repeat a signature, Doc edit or launch.
   signing. Restore it or retire the duty in the plan and sync again.
 - **“Verify and refresh.”** Mark old signatures stale and restore verified
   links. Review the new version before requesting fresh signatures.
+- **“Check the completed run.”** Verify the frozen results and show whether
+  the current Doc still matches. Editing the Doc cannot rewrite a past run.
 
 The tool hashes the plan text above the register with SHA-256. One combined
 fingerprint covers the plan, promises, setup, runtime, keys and author links.

@@ -108,12 +108,16 @@ def exercise(out):
         first = review["snapshot"]
         guard = ["--accept", policy.digest(first)]
         call("request", "practice", "--pause", *guard, answers=["request"])
+        requested = read("requested")
+        assert "Waiting for Casey, Morgan." in requested.part(docs.UPDATE)
+        assert not requested.proofs and "No notifications sent" in requested.part(docs.UPDATE)
         call("casey", "sign", "--actor", "Casey", "--update", *guard, answers=["approve"], code=2)
         assert first["plan"] == DRAFT
         assert [r["actors"] for r in first["register"]] == [["Casey"], ["Morgan"]]
         assert not (work / "runs").exists()
         current = read("waiting")
         assert "pending" in current.part(docs.RECORDS)
+        assert "Waiting for Morgan." in current.part(docs.UPDATE)
         assert set(current.proofs["P1"][0]) == {"Casey"} and "P2" not in current.proofs
         current.replace(g, [(*current.regions()[docs.UPDATE], "Approved by everyone. Signed.")])
         assert not decision("false-approval", "pre", 2)["ready"]
@@ -194,6 +198,11 @@ def exercise(out):
                 )
                 for c in reversed(cells)
             ],
+        )
+        historical = decision("edited-after-closeout")
+        assert historical["promises_fulfilled"] and not historical["document_matches"]
+        assert historical["changed_promises"] == ["P2"] and not any(
+            historical["commitment_current"].values()
         )
         call("removed", "practice", *guard, answers=["accept"], code=2)
         assert not decision("refused", "pre", 2)["ready"]

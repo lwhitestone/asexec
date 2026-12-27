@@ -366,13 +366,17 @@ class Workflow:
             if baseline and not draft
             else None
         )
+        comparison = docs.compare_inputs(baseline, plan, text, author_links) if previous else {}
+        if previous and comparison["links_changed"]:
+            previous["changed_link_fields"] = comparison["link_fields"]
         rows = None
         issues = []
         suggestions = []
         flexible = bool(people) or policy.profile(plan) == "unknown"
+        literal_names = bool(people) or (flexible and not policy.example_cast(plan))
         if not draft:
             try:
-                rows = docs.parse_register(text, custom=bool(people))
+                rows = docs.parse_register(text, custom=literal_names)
                 if not flexible:
                     policy.validate(plan, rows)
             except ValueError as exc:
@@ -466,7 +470,10 @@ class Workflow:
                         ]
             if draft:
                 rows = response["promises"]
-                text = docs.register(rows) or "No clear duties found. Review required."
+                text = (
+                    docs.register(rows, custom=literal_names)
+                    or "No clear duties found. Review required."
+                )
             if not flexible:
                 issues = policy.assess(plan, rows, response, previous)
         if review_only and not issues:
@@ -486,6 +493,7 @@ class Workflow:
             version = f"practice-v{number}"
         old = baseline["plan"] + "\n" + baseline["text"] if baseline else ""
         diff = list(difflib.unified_diff(old.splitlines(), (plan + "\n" + text).splitlines(), n=0))
+        diff.extend(f"Link changed in {field}" for field in comparison.get("link_fields", []))
         snap = dict(
             experiment=self.state["experiment"],
             source=self.state["source"],
@@ -527,11 +535,13 @@ class Workflow:
         snap["setup"] = digest([scenario, snap["demo_runtime"]])
         if author_links:
             snap["author_links"] = author_links
+        if comparison.get("links_changed"):
+            snap["link_fields"] = comparison["link_fields"]
         snap["content"] = content_fingerprint(snap)
         snap["scenario_hash"] = digest(scenario)
         snap["runtime_hash"] = digest(snap["demo_runtime"])
         if approved:
-            snap["changed_promises"] = docs.changed_promises(approved["text"], text)
+            snap["changed_promises"] = comparison["changed_promises"]
             snap["prior_number"] = approved["number"]
             changed = set(response["affected"]) | {
                 p["id"] for p in rows if p not in approved["register"]
@@ -811,10 +821,19 @@ class Workflow:
                         digest(report["observed"]) == digest(completed(self.work, s)),
                         "Unconfirmed local execution",
                     )
-                else:
+                try:
                     page = self.read()
                     out.update(page.compare(s))
-                    if not out["document_matches"] or version is not self.current:
+                except Exception as exc:
+                    if phase != "post":
+                        raise
+                    # Preserve the frozen execution's accounting even when the live Doc is lost.
+                    out["document_matches"] = None
+                    result["ready"] = False
+                    result["reasons"].append("Current Doc unavailable. " + policy.explanation(exc))
+                current = out["document_matches"] is True and version is self.current
+                if phase == "pre":
+                    if not current:
                         details = ", ".join(out["changed_promises"]) or (
                             "author links" if out["links_changed"] else "plan or version"
                         )
@@ -834,9 +853,9 @@ class Workflow:
                             observed(self.work, s) is None,
                             "Already attempted. Review before restart.",
                         )
-                    out["commitment_current"] = {
-                        a: status == "approved" for a, status in result["statuses"].items()
-                    }
+                out["commitment_current"] = {
+                    a: current and status == "approved" for a, status in result["statuses"].items()
+                }
                 out.update(result, restored=paths)
         except reviews.ReviewFailed:
             raise

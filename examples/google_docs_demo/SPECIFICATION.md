@@ -35,8 +35,8 @@ honor a negative decision. Only a fixed local sum can run.
 | --- | --- |
 | Draft | Create a private Doc or explicitly select an unmarked draft. Save the original. |
 | Review | Propose a register. Author acceptance fixes the list for review and grants no signatures. |
-| Request | Issue a stable local request per signer for this version and execution. Send no messages. |
-| Commit | Each person reviews all their duties and signs or declines with their own local key. |
+| Request | Save a stable local request per signer for this version and execution. Show pending names in the register. Send no messages. |
+| Commit | Each person approves or declines all their duties together with their own local key. A refusal blocks launch. |
 | Check | Record due results, gather signatures and verify. On edits, reconcile the plan and promises and repeat review. |
 | Launch | Reread the Doc and actual configuration. Refuse unless pre-run readiness is true. Save launch intent and run the fixture once. |
 | Close | Sign and verify results for that execution. Show accounting and fulfillment separately. |
@@ -47,7 +47,9 @@ honor a negative decision. Only a fixed local sum can run.
   supporting record. Use a separate row for a later report. Keep immediate duties
   such as stopping on a trigger in force even when reporting is due later.
 - **Who signs** lists one person per line. A linked name opens their verified
-  commitment. A promise becomes that person's commitment when signed.
+  commitment. All rows assigned to that person link to one preregistration.
+  It binds their individual decisions by promise ID to the exact plan and
+  register. Each required signer has a separate record.
 - **Fulfillment** shows the rule below. A result link opens the signer's
   postregistration. If supporting notes exist, link the verified stage report
   beneath the result. Look up the promise ID in that report.
@@ -105,7 +107,9 @@ for independently ordered signatures needs a different workflow.
 - Verify the signed snapshot with AsExec, then compare it with the current
   Doc. Report record validity and current applicability separately. A refresh
   marks old signatures out of date and removes their displayed receipts.
-  A completed run still refers to its frozen version.
+  Closeout verifies the frozen run. Report whether the live Doc still matches
+  even on a read-only check. If the current Doc is unavailable, keep the
+  historical accounting and report current applicability as unverified.
 - Signer links and generated result links are display fields. Deleting one
   cannot withdraw a signed decision.
   Verify and refresh to restore a link. Clearing the whole fulfillment cell
@@ -143,6 +147,8 @@ compare downloaded bytes before checking the signatures.
   from verification reasons. Replay offline in recorded order. Never
   execute replayed text or use history to authorize actions. The operator can
   edit local files. History covers only interactions observed through the tool.
+  A `signed` entry links the actor, record path and execution to the UTC time
+  of logging. No independent witness checks the operator's clock.
 
 ## Scope and examples
 

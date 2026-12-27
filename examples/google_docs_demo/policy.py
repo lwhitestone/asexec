@@ -310,6 +310,11 @@ def validate(plan, rows):
     return by_id
 
 
+def example_cast(plan):
+    """Only the named example uses shorthand actor IDs."""
+    return "Epoch" in plan and all(NAMES[a] in plan for a in ROLES)
+
+
 def task(plan, previous=None, proposed=None, *, people=None):
     job = dict(
         mode="change review" if previous else "extraction",
@@ -326,7 +331,7 @@ def task(plan, previous=None, proposed=None, *, people=None):
         job.pop("evidence_choices")
         job.pop("applicability")
         job["plan"] = {f"L{i}": line for i, line in enumerate(plan.splitlines(), 1) if line.strip()}
-        if not people and all(NAMES[a] in plan for a in ROLES):
+        if not people and example_cast(plan):
             # A rewritten example may retain the entire original cast and IDs.
             job["names"] = NAMES
         else:
@@ -397,6 +402,8 @@ def review_candidates(plan, response, people=None):
     numbered = set(re.findall(r"\bC\d+\b", plan))
     sources = numbered | {f"L{i}" for i, line in enumerate(lines, 1) if line.strip()}
     issues = list(parsed.issues)
+    example = not people and example_cast(plan)
+    source = name_key(plan)
     ids = set()
     covered = set()
     for row in parsed.promises:
@@ -414,9 +421,12 @@ def review_candidates(plan, response, people=None):
             )
         if not people:
             for actor in row.actors:
-                name = NAMES.get(actor, actor)
+                if example and actor == "external" and row.id == "P2" and "C2" in row.clauses:
+                    continue
+                name = NAMES.get(actor, actor) if example else actor
                 require(
-                    actor == "external" or name_key(name) in name_key(plan),
+                    name_key(actor) != "external"
+                    and re.search(rf"(?<![\w'-]){re.escape(name_key(name))}(?![\w-])", source),
                     f"Review {row.id}. Proposed signer is absent from the source.",
                 )
         if not row.actors or (people and set(row.actors) - set(people)):

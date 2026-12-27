@@ -31,8 +31,9 @@ Open **Promise register** at the end. Check each duty, signer and timing.
 > their promises. As Casey, report “Tide checked at 08:00” and sign that
 > result. Verify readiness and stop before launch.
 
-Click a name to open a signed promise. Look under **Fulfillment** for
-signed results and evidence. An approval is complete when everyone signs.
+**Waiting for** lists pending signers. Click a linked name to see that
+person’s signature covering all their promises. Look under **Fulfillment**
+for results and evidence. An approval is complete when everyone signs.
 
 **3. Run and close**
 
@@ -47,8 +48,8 @@ Allow several minutes for Google and model calls.
 - **Your draft** — Supply a private, single-tab Doc without a register and
   list the fictional signers for practice. Headings are optional. Use the body only.
   Remove page headers, footers, footnotes and embedded objects.
-- **One coworker** — Ask “Show my duties as Casey.” Then approve or decline
-  explicitly. Typing a name in the Doc never signs.
+- **One coworker** — Ask “Show me what I need to sign as Casey.” Approve
+  or decline the whole list. Typing a name in the Doc never signs.
 - **Check signatures** — Ask “Verify signatures against this Doc and refresh
   the register.” Changed wording or link destinations make earlier signatures
   stale. A linked name opens a verified record after a successful refresh.

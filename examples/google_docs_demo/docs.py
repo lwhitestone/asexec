@@ -306,24 +306,7 @@ class Page:
         require(
             self.doc == snapshot["doc"] and self.tab == snapshot["tab"], "Wrong document or tab"
         )
-        plan, text = self.inputs()
-        links = self.author_links()
-        previous = snapshot.get("author_links", [])
-        changed = changed_promises(snapshot["text"], text)
-        if links != previous:
-            for item in previous + links:
-                if item in previous and item in links:
-                    continue
-                pid = item["field"].split()[0]
-                if re.fullmatch(r"P\d+", pid) and pid not in changed:
-                    changed.append(pid)
-        return dict(
-            document_matches=plan == snapshot["plan"]
-            and text == snapshot["text"]
-            and links == previous,
-            changed_promises=changed,
-            links_changed=links != previous,
-        )
+        return compare_inputs(snapshot, *self.inputs(), self.author_links())
 
     def matches(self, snapshot):
         return self.compare(snapshot)["document_matches"]
@@ -365,7 +348,9 @@ class Page:
             mode = "Fictional exercise only." if s.get("practice") else "Review only."
             stale = []
             if s.get("prior_number"):
-                change = ", ".join(s["changed_promises"]) or "Plan or setup"
+                change = ", ".join(s["changed_promises"]) or (
+                    "Plan links" if s.get("link_fields") else "Plan or setup"
+                )
                 stale = [
                     f"{change} changed. Version {s['prior_number']} signatures are stale."
                     " Review and sign again."
@@ -422,7 +407,10 @@ class Page:
                 fields[UPDATE] += "\n" + "\n".join(s["suggestions"])
         changes = [(*self.regions()[k], v) for k, v in fields.items() if v != self.part(k)]
         if changes or self.proofs:
-            self.replace(google, changes, grid_text=s["text"] if reextract else None, proofs={})
+            actual = self.replace(
+                google, changes, grid_text=s["text"] if reextract else None, proofs={}
+            )
+            require(actual.matches(s), "Author inputs changed. Sync for review.")
 
     def replace(
         self, google, changes, *, headings=(), links=None, wrap=False, grid_text=None, proofs=None
@@ -701,7 +689,12 @@ class Page:
         has_links = any(a < end and b > start for a, b, _ in self.links)
         if header == self.part(UPDATE) and not links and not has_links and proofs == self.proofs:
             return self
-        return self.replace(google, [(start, end, header)], links=links, proofs=proofs)
+        actual = self.replace(google, [(start, end, header)], links=links, proofs=proofs)
+        require(
+            actual.inputs() == self.inputs() and actual.author_links() == self.author_links(),
+            "Author inputs changed. Sync for review.",
+        )
+        return actual
 
     def edit(self, google, key, new):
         require(key in (PLAN, REGISTER, OBS), "Edit an author region")
@@ -759,6 +752,28 @@ class Page:
         )
         require({k: actual.part(k) for k in actual.regions()} == parts, "Unexpected regions")
         return actual
+
+
+def compare_inputs(snapshot, plan, text, links):
+    previous = snapshot.get("author_links", [])
+    fields = list(
+        dict.fromkeys(
+            item["field"] for item in previous + links if item not in previous or item not in links
+        )
+    )
+    changed = changed_promises(snapshot["text"], text)
+    for field in fields:
+        pid = field.split()[0]
+        if re.fullmatch(r"P\d+", pid) and pid not in changed:
+            changed.append(pid)
+    return dict(
+        document_matches=plan == snapshot["plan"]
+        and text == snapshot["text"]
+        and links == previous,
+        changed_promises=changed,
+        links_changed=links != previous,
+        link_fields=fields,
+    )
 
 
 def changed_promises(before, after):

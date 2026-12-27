@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+from datetime import UTC, datetime
 
 import pytest
 
@@ -20,7 +21,14 @@ def test_replay_without_keys_or_google(ready):
     path = app.work / "history.jsonl"
     rows = entries(app)
     assert any(r["event"] == "Doc readback" for r in rows)
-    assert any(r["event"] == "signed" and r["actor"] == "alex" for r in rows)
+    alex = [
+        r
+        for r in rows
+        if r["event"] == "signed" and r["actor"] == "alex" and r["run"] == app.snapshot["run"]
+    ]
+    assert alex and all(datetime.fromisoformat(r["at"]).tzinfo == UTC for r in alex)
+    for event in alex:
+        assert event["record"] == records.load_json(app.work / "files" / event["path"])
     assert not path.stat().st_mode & 0o077
     original = path.read_bytes()
     for key in (app.work / "keys").glob("*.key"):

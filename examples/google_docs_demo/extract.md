@@ -37,6 +37,7 @@ background, objectives, implementation details or a hypothetical fallback.
 Limit issues to concise actionable conflicts, unassigned duties and review gaps.
 
 When source_names_only is supplied, copy full names exactly from the plan.
+Never use the example IDs or the "external" placeholder in this mode.
 Never invent names or use a demo roster. Keep a role without a named person
 in the action, leave its signer list empty and flag the missing name.
 A placeholder or a suggested name is not an assigned signer.
@@ -104,6 +105,7 @@ edit alone. Keep proposed edits that meet this contract.
 On a change review, honor a removed row when the revised plan no longer
 requires that duty. Do not recreate retired requirements from the earlier
 plan or turn optional background into work. Keep surviving IDs stable.
-A deletion in the table alone does not retire a duty in the plan. If the
+A change to a link requires review of the affected field. Never visit the link
+or assume what it contains. A deletion in the table alone does not retire a duty in the plan. If the
 intent is ambiguous, flag it for the author. Distinguish producing a
 separate document from doing the underlying work.

@@ -274,6 +274,7 @@ def stage(app, n):
             app.fulfill(a, reviewed=app.review(a, "post")["review"])
         app.publish()
         decision = app.check("post")
+        require(decision.get("document_matches"), "Author edits require sync before closeout")
         require(
             decision["records_accounted_for"] and decision["promises_fulfilled"],
             f"Closeout failed {decision['reasons']}",
@@ -328,8 +329,13 @@ def row_links(s, decision, links):
 def register_status(work, s, decision, links):
     """A short handoff above the table. Names and results link to the verified records."""
     status = "Signatures requested · Responses pending"
-    action = "Next, review and sign each request in the terminal."
+    action = ""
     details = []
+    waiting = [
+        person["name"]
+        for actor, person in s["registry"].items()
+        if not decision or decision["statuses"].get(actor) == "pending"
+    ]
     if decision:
         status = "Blocked"
         action = "Resolve the outstanding items before continuing."
@@ -363,8 +369,20 @@ def register_status(work, s, decision, links):
             action = "A signer declined. Revise the plan and request fresh signatures."
         elif "pending" in decision["statuses"].values():
             status = "Signatures pending · Launch blocked"
-            action = "Next, collect the remaining signatures."
+            action = ""
         details.extend(decision["reasons"])
+    if not action:
+        duplicate = {
+            "Pre-run fulfillment pending",
+            *(f"Missing promise signature from {name}" for name in waiting),
+        }
+        details = [reason for reason in details if reason not in duplicate]
+        action = (
+            f"Waiting for {', '.join(waiting)}.\n"
+            "Ask the agent “Show me what I need to sign as [name].” "
+            "Review your promises, then approve or decline.\n"
+            "One signature covers all your promises in this version. No notifications sent."
+        )
     if links:
         details.append("   •   ".join(links))
     return "\n".join(
