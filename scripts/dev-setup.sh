@@ -5,9 +5,7 @@
 # Usage:
 #   scripts/dev-setup.sh
 #
-# What it does:
-#   - Installs uv if it isn't already on PATH (via the official installer)
-#   - Runs `uv sync --all-extras --dev` to create the venv and install deps
+# Audit the locked dependencies before installing them with pinned tools.
 #
 # Run this once per clone (or after pulling dependency changes). It does
 # NOT run lint or tests — use scripts/check.sh for that.
@@ -22,9 +20,14 @@ fi
 
 set -euo pipefail
 
+cd "$(dirname "$0")/.."
+readonly uv_version=0.13.7
+# Keep this local to setup so CI can still test other supported Python versions.
+export UV_PYTHON=3.12.16
+
 if ! command -v uv >/dev/null 2>&1; then
-    echo "uv not found — installing it now..."
-    curl -LsSf https://astral.sh/uv/install.sh | sh
+    echo "Installing uv $uv_version..."
+    curl -LsSf "https://astral.sh/uv/$uv_version/install.sh" | sh
 
     # The installer places uv in ~/.local/bin (or ~/.cargo/bin on older
     # versions); that dir may not be on PATH yet in this shell.
@@ -39,8 +42,17 @@ if ! command -v uv >/dev/null 2>&1; then
     echo "uv installed: $(uv --version)"
 fi
 
+actual_uv=$(uv --version)
+if [[ "$actual_uv" != "uv $uv_version" && "$actual_uv" != "uv $uv_version "* ]]; then
+    echo "Expected uv $uv_version, found $actual_uv. Put uv $uv_version on PATH and retry." >&2
+    exit 1
+fi
+
+echo "Auditing locked dependencies..."
+uv audit --locked
+
 echo "Syncing dependencies (including dev + extras)..."
-uv sync --all-extras --dev
+uv sync --locked --all-extras --dev
 
 echo
 echo "Dev environment ready. Common commands:"
