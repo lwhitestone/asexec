@@ -1,11 +1,13 @@
 """Use the signed-in local Codex Google Drive app. No tokens cross this boundary."""
 
 import base64
+import hashlib
 import json
 import re
 import subprocess
 import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
@@ -19,6 +21,10 @@ def identifier(value):
     if not re.fullmatch(r"[\w-]+", value, re.ASCII):
         raise ValueError("Invalid Google ID")
     return value
+
+
+class UploadRequired(Exception):
+    """The calling Codex session must perform the write with its Drive connector."""
 
 
 class Google:
@@ -191,24 +197,73 @@ class Google:
             raise ValueError("Wrong Drive file")
         return base64.b64decode(data["b64_string"], validate=True)
 
-    def download_all(self, items):
-        """Fetch independent records with at most three serial app sessions."""
+    def read_record(self, item, previous):
+        """Only reuse previously downloaded bytes after checking the current Drive content."""
+        if previous is not None:
+            meta = self.call(
+                "get_file_metadata",
+                fileId=identifier(item["id"]),
+                fields="id,sha256Checksum,trashed,shared",
+            )
+            if meta.get("id") != item["id"] or meta.get("trashed") or meta.get("shared"):
+                raise ValueError("Wrong or unavailable Drive record")
+            checksum = meta.get("sha256_checksum")
+            if checksum:
+                if checksum != hashlib.sha256(previous).hexdigest():
+                    raise ValueError("Drive evidence changed")
+                return previous
+        return self.download(item)
 
-        def read(client, part):
-            return {key: client.download(items[key]) for key in part}
+    def download_all(self, items, *, previous=None):
+        """Balance slow reads across at most three independent serial app sessions."""
+        pending = Queue()
+        for key in items:
+            pending.put(key)
 
-        keys = list(items)
-        if len(keys) < 4:
-            return read(self, keys)
+        def read(client):
+            result = {}
+            while True:
+                try:
+                    key = pending.get_nowait()
+                except Empty:
+                    return result
+                result[key] = client.read_record(items[key], (previous or {}).get(key))
 
-        def worker(part):
-            with Google() as client:
-                return read(client, part)
+        if len(items) < 4:
+            return read(self)
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            left = pool.submit(worker, keys[1::3])
-            right = pool.submit(worker, keys[2::3])
-            return read(self, keys[::3]) | left.result() | right.result()
+        with ExitStack() as stack, ThreadPoolExecutor(max_workers=2) as pool:
+            jobs = [pool.submit(read, stack.enter_context(Google())) for _ in range(2)]
+            result = read(self)
+            for job in jobs:
+                result.update(job.result())
+            return result
+
+    def request_upload(self, work, folder, files):
+        """Stage exactly the validated batch for the active connector, outside the key tree."""
+        identifier(folder)
+        for name in files:
+            if not re.fullmatch(r"[\w.-]+\.json", name, re.ASCII):
+                raise ValueError("Invalid artifact name")
+        stage = Path(tempfile.mkdtemp(prefix="upload-", dir=work))
+        requests = []
+        for name, data in files.items():
+            path = stage / name
+            path.write_bytes(data)
+            requests.append(
+                dict(
+                    file_uri=str(path),
+                    file_name=name,
+                    parent_folder_id=folder,
+                    mime_type="application/json",
+                )
+            )
+        request = stage / "requests.jsonl"
+        request.write_text("".join(json.dumps(r) + "\n" for r in requests))
+        raise UploadRequired(
+            f"Use google_drive.upload_file once per line in {request} "
+            f"({len(files)} private records). Resume to reconcile before retrying any upload."
+        )
 
     def upload(self, folder, files):
         """The app's file_uri conversion runs in Codex tool calls, not raw JSON-RPC."""
@@ -228,7 +283,7 @@ class Google:
                 "Return only failed names or OK. Absolute paths:\n"
                 + "\n".join(str(Path(tmp) / n) for n in files)
             )
-            subprocess.run(
+            result = subprocess.run(
                 [
                     "codex",
                     "exec",
@@ -244,7 +299,10 @@ class Google:
                 input=prompt,
                 text=True,
                 stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
                 timeout=360,
-                check=True,
+                check=False,
             )
+            if "MCP tool call requires approval" in result.stderr:
+                raise UploadRequired("Drive upload needs the calling session")
+            result.check_returncode()

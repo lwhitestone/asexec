@@ -269,6 +269,30 @@ and run `sync --commitments --reextract --work "$work"`. This regenerates the
 table from the plan and discards unsigned table edits. Later syncs remember
 the choice. An accepted or requested register cannot be re-extracted.
 
+**Private evidence files.** For document commitments, each publication groups
+new records in one JSON file. A checked name opens its batch. Look under
+`records` for the promise ID and signer ID from the plan's registry. Each
+decision still has its own signature. A later batch leaves earlier links
+intact. The simulation has a separate file containing its report and all
+fictional signatures. Keep the original work directory for verification.
+
+**Drive uploads in Codex.** For document commitments, the CLI uses the active
+Codex session for uploads when `CODEX_THREAD_ID` is set. A nested CLI that
+reports an approval requirement also hands off missing uploads. Exit 3 means
+publication is pending. The CLI prints the path to a private `requests.jsonl`.
+In the active session, call `google_drive.upload_file` once per line using
+each JSON object as its arguments. Only use the newly printed batch for this
+operation. Check the destination against the session's private folder.
+Do not upload the directory, the request list, or any keys.
+
+Resume the interrupted command after the uploads. For `sign --update`, resume
+with `verify --phase pre --update` so nobody has to sign twice. For
+`fulfillments --accept`, repeat the command with the same token. For Step 6,
+run simulated verification after uploading the file requested by `sign --publish`. If a transfer was interrupted, resume first
+to get a fresh list of missing files. Never replay a previous batch. The
+CLI checks the Drive inventory and reads newly published records back
+before reporting verification.
+
 Only after the author confirms that exact proposal, use the review token
 and the same directory. Substitute the proposed signer and promise ID.
 
@@ -279,7 +303,17 @@ uv run python -m examples.google_docs_demo verify --work "$work" --phase pre --u
 ```
 
 Each decision covers one promise. Omit `--promise` to review all duties for
-one signer. For Step 4a, enter each pre-run result below its timing in
+one signer. In this workflow you can repeat `--actor` to share one CLI and
+Drive session. Each person still gets a separate review and prompt in the
+order given. A blank reply stops the batch and retains earlier decisions.
+Use the same form with `--phase before` for signers on the confirmed report.
+
+```sh
+uv run python -m examples.google_docs_demo sign --work "$work" --phase pre \
+  --accept "$token" --actor "Alex Sample" --actor "Chris Example"
+```
+
+For Step 4a, enter each pre-run result below its timing in
 **Fulfillment**. Put the outcome on its own line, then give the simulated
 observations and any required evidence. Check the report before requesting
 any result signatures.
@@ -318,14 +352,13 @@ input=examples/google_docs_demo/simulated-results.json
 uv run python -m examples.simulated_closeout prepare --work "$work" --input "$input"
 # Review the displayed observations and signers. After approval, set
 # result_token to the review digest printed by prepare.
-uv run python -m examples.simulated_closeout sign --work "$work" --input "$input" --accept "$result_token"
+uv run python -m examples.simulated_closeout sign --publish --work "$work" --input "$input" --accept "$result_token"
 uv run python -m examples.simulated_closeout verify --work "$work" --input "$input"
 ```
 
 Verify checks the signature pairs and private Drive copies, then refreshes the
-register. If uploads are unavailable, copy only missing files listed by sign
-from `$work/files` to the private evidence folder, replacing the path separator
-with `--` in each filename. Retry verify. Repeat verify after a regular status
+register. For exit 3, use the upload instructions above and run verify.
+Repeat verify after a regular status
 refresh to restore simulation links. These separate files never count toward
 execution readiness or real post-run verification.
 
@@ -498,6 +531,19 @@ Use only fictional material. Never enter credentials at a workflow prompt.
   The Epoch replay also saves steps 2–7. Keep the directory private. Only the explicitly selected record files
   are staged for upload via Codex. The caller checks the inventory and reads
   back the bytes itself. Google access controls do not make files immutable.
+
+In the document commitment workflow, `downloaded.json` records which Drive
+IDs and SHA-256 hashes have already passed a byte comparison. On later
+checks the CLI requests the current Drive checksum for each matching ID.
+It reuses local bytes only when the live checksum and recorded hash both
+match. Missing checksums trigger a full download. A mismatch blocks
+verification. Signatures and document inputs are checked again each time.
+
+A successful language review can be reused across commands for the same
+snapshot, review prompt, phase and claims. Editing the evidence triggers
+a new review. This local receipt never authorizes a signature or a launch.
+Batch signing shares a preview and checks the live Doc after each decision
+prompt. Changes during signing stop the batch.
 
 AsExec verifies records. The demo checks required assertions and honors false. No scientific
 conclusions, real consent, OS isolation or adversarial containment test follows.

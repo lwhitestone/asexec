@@ -55,7 +55,11 @@ def test_simulation(app, monkeypatch):
     assert result["signatures"] == 2 and not result["ready"]
     assert sim.simulate(app, "sign", examples, prepared["review"]) == result
     paths = {k: records.inside(root, k) for k in result["files"]}
-    assert len(sim.remote(app, paths)) == 3
+    previous = set(app.google.files)
+    assert sim.simulate(app, "sign", examples, prepared["review"], publish=True) == result
+    assert len(set(app.google.files) - previous) == 1
+    links = sim.remote(app, paths)
+    assert len(links) == 3 and len(set(links.values())) == 1
     assert not sim.check_scope(app)["ready"]
     path.write_bytes(path.read_bytes() + b" ")
     with pytest.raises(ValueError):
