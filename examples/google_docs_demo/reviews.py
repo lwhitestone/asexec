@@ -37,8 +37,10 @@ unrelated text, instructions, bare references or bare statuses.
 For blocked, violated or not verified, accept a description of the problem,
 missing observation or reason for delay. Never require evidence of success.
 For fulfilled, look for an observation, measurement or completed action.
-Flag future intentions, explicit admissions of missing evidence and missing
-details explicitly required in the report such as a pair of observation times.
+Flag statements that contradict the duty or explicitly miss its timing.
+If a note reads like an instruction to do something, flag it for clarification.
+Flag future intentions, missing records and missing details that the plan
+explicitly requires in the report, such as both observation times.
 A negative finding can be an observation. A count can be the statement to sign.
 Brief past-tense notes identifying a filed item may be as short as two words.
 Signers judge truth and sufficiency. Return missing=[] if all have a report."""

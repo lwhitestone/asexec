@@ -34,8 +34,8 @@ Open **Promise register** at the end. Check each duty, signer and timing.
 
 **Promise signatures** shows who agreed. An approval ends there.
 For checks, put the outcome and any required evidence in **Fulfillment**.
-Describe what happened. The agent checks the entries before asking for
-**Fulfillment signatures**.
+The agent checks the report before requesting **Fulfillment signatures**.
+If it flags a gap, clarify what happened and check again.
 
 **3. Run and close**
 

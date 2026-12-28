@@ -19,6 +19,15 @@ pytestmark = pytest.mark.skipif(
 
 def test_agent_reviews_unsigned_statements_and_unsuccessful_checks(tmp_path):
     # This review happens before a signature can exist. Keep an unknown result reportable.
+    inspection = dict(
+        promise="Check the bulbs and file a written inspection note before opening.",
+        required="Written inspection note",
+    )
+    count = dict(
+        promise="Count the cards and record the value before opening.",
+        required="Recorded card count",
+        outcome="fulfilled",
+    )
     claims = {
         "P1": dict(
             promise="Sign a statement about the count after the exercise.",
@@ -26,23 +35,21 @@ def test_agent_reviews_unsigned_statements_and_unsuccessful_checks(tmp_path):
             outcome="fulfilled",
             note="Count was 14.",
         ),
-        "P2": dict(
-            promise="Check the bulbs and file a written inspection note before opening.",
-            required="Written inspection note",
-            outcome="not verified",
-            note="No measurement. Awaiting supervisor.",
-        ),
+        "P2": dict(inspection, outcome="not verified", note="No measurement. Awaiting supervisor."),
         "P3": dict(
             promise="Inspeccionar la bomba y registrar el resultado.",
             required="Registro de inspección",
             outcome="fulfilled",
             note="Falta el registro. Se entregará mañana.",
         ),
+        "P4": dict(
+            inspection, outcome="fulfilled", note="Fictional inspection: bulbs checked. Both lit."
+        ),
+        "P5": dict(count, note="I only counted 14 cards two hours late."),
+        "P6": dict(count, note="Count the cards at opening."),
+        "P7": dict(count, note="I counted 14 cards before opening."),
     }
-    claims["P4"] = dict(
-        claims["P2"], outcome="fulfilled", note="Fictional inspection: bulbs checked. Both lit."
-    )
-    assert reviews.missing_evidence(tmp_path, claims) == ["P3"]
+    assert reviews.missing_evidence(tmp_path, claims) == ["P3", "P5", "P6"]
 
 
 def test_i3_i4_i5_live(monkeypatch):

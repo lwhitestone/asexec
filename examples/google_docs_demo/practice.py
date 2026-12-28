@@ -4,8 +4,10 @@ import json
 
 from . import docs, history, records, reviews
 from .acceptance import display
-from .policy import digest, require, roster
+from .policy import RuleError, digest, require, roster
 from .workflow import completed, observed
+
+REPORT_HELP = "Describe what happened, including the requested details, or explain the problem."
 
 
 def start(app, args):
@@ -142,7 +144,7 @@ def fulfillments(app, phase, accept=None):
                 reasons.extend(decision["reasons"] or ["Check current commitments"])
         if not path.exists() and not reasons:
             for pid in app.evidence_gaps(s, phase, outcomes, evidence):
-                missing[pid] = "Add the required evidence below the outcome"
+                missing[pid] = REPORT_HELP
     if missing:
         reasons.append("Complete the Fulfillment column for " + ", ".join(missing))
     token = digest([s, phase, notes]) if not reasons else None
@@ -208,10 +210,11 @@ def report(app, phase):
             exceptions[pid] = outcome
     if page.grid:
         gaps = app.evidence_gaps(app.snapshot, phase, exceptions, notes)
-        require(
-            not gaps,
-            "Add evidence for " + ", ".join(gaps) + " using practice --promise ID.",
-        )
+        if gaps:
+            raise RuleError(
+                f"Review evidence for {', '.join(gaps)}. {REPORT_HELP} "
+                f"Use practice --promise {gaps[0]}."
+            )
         current = app.read()
         require(current.matches(app.snapshot), "Review the current register")
         additions = {}

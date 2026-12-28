@@ -45,8 +45,9 @@ honestly. Ask **“Check the results due now. If complete, request signatures.�
 The app checks the live cells before requesting signatures. It blocks
 missing outcomes and, when evidence is due, blanks, bare URLs and placeholders.
 The note is the statement to sign. The agent checks it against the promise.
-“Log coming later” cannot support success. “Meter unavailable” can explain
-a blocked check. Signers judge the evidence. The agent never opens pasted links.
+“Log coming later” or “I checked too late” cannot support success.
+“Meter unavailable” can explain a blocked check. Signers judge the
+evidence. The agent never opens pasted links.
 
 Click a name under **Promise signatures** for “I agree” or under
 **Fulfillment signatures** for “Here’s what happened.” Requesting never signs.
