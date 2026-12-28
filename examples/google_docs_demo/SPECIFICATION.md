@@ -98,8 +98,9 @@ for independently ordered signatures needs a different workflow.
   fingerprint covers the entire set of author inputs, setup, runtime and keys.
   A separate hash per promise is unnecessary. Use no author identity inferred
   from Google revision IDs.
-- In practice, when only whole rows disappear, compare with the previous
-  reviewed list. This shortcut can only block signing. Restore the rows or
+- In practice, check deleted rows against the latest accepted register,
+  even before the first request. Losing a link with a row does not retire
+  its duty. This check can only block signing. Restore the rows or
   revise the plan. Review changes to the plan or surviving rows with the agent.
   Move hidden line references with a uniquely matching source paragraph.
   Preserve explicit author references. Resolve ambiguous sources before signing.
@@ -113,8 +114,9 @@ for independently ordered signatures needs a different workflow.
   deterministic outputs. Never repeat a side effect as a review. On instability
   or an invalid response, stop before publishing the step. Reconcile conflicts
   and uncertain writes against actual readbacks. Retry only missing uploads.
-- Reading and verification are separate. Read linked text in the plan and
-  promises. Bind author link positions, labels and destinations to the signed
+- Reading and verification are separate. Extract duties from visible text.
+  Show changed links for author review without blocking a complete draft
+  solely because a citation changed. Bind positions, labels and destinations to the signed
   version. Never treat a linked page as verified evidence. Changing a target
   with the same visible words requires fresh review. Splitting a text run by
   changing its font has no effect.

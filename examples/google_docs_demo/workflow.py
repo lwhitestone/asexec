@@ -354,9 +354,11 @@ class Workflow:
         initial = self.state["stage"] == 1 and not any(
             v["requests"] for v in self.state["versions"]
         )
-        if initial:
+        # A practice register can be revised and accepted before the first request.
+        # Keep that exact version as the reference for later edits.
+        if initial and not people:
             approved = None
-        elif not draft:
+        if not initial and not draft:
             require(approved, "Unexpected initial register")
         baseline = approved or (
             self.state["versions"][0]["snapshot"] if prior and not reextract else None
@@ -366,9 +368,8 @@ class Workflow:
             if baseline and not draft
             else None
         )
+        # The agent reads visible text. Compare and bind destinations separately.
         comparison = docs.compare_inputs(baseline, plan, text, author_links) if previous else {}
-        if previous and comparison["links_changed"]:
-            previous["changed_link_fields"] = comparison["link_fields"]
         rows = None
         issues = []
         suggestions = []
@@ -394,13 +395,7 @@ class Workflow:
             and text != approved["text"]
         )
         removed = []
-        if (
-            people
-            and previous
-            and rows is not None
-            and plan == previous["plan"]
-            and author_links == baseline.get("author_links", [])
-        ):
+        if people and previous and rows is not None and plan == previous["plan"]:
             kept = {r["id"] for r in rows}
             original = previous["register"]
             if rows == [r for r in original if r["id"] in kept]:
@@ -426,8 +421,8 @@ class Workflow:
                 ),
             )
         elif removed:
-            # The author removed rows but left their duties in the plan. This
-            # can only block. A revised plan still needs fresh language review.
+            # A link disappears with its row. Neither change retires a duty.
+            # This can only block. A revised plan still needs language review.
             response = reviews.checked(
                 self.work,
                 "deleted promises",

@@ -69,7 +69,11 @@ def proposal(previous, current):
             changes.append(label + " " + what)
     if changes:
         return ". ".join(changes)
-    return "Revised the plan" if previous["plan"] != current["plan"] else "Reviewed the setup"
+    if previous["plan"] != current["plan"]:
+        return "Revised the plan"
+    if previous.get("author_links", []) != current.get("author_links", []):
+        return "Changed document links"
+    return "Reviewed the setup"
 
 
 def milestones(app):

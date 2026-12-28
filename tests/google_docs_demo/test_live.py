@@ -310,6 +310,19 @@ def test_retire_a_middle_paragraph_and_preserve_the_surviving_row():
         first = app.sync()
         assert [r["id"] for r in first["register"]] == ["P1", "P2", "P3"]
         app.accept("john", policy.digest(first))
+        # Accept a second draft, including a citation in P2, before any requests.
+        lines[1] += " (Practice only.)"
+        page = app.read().edit(g, docs.PLAN, "\n".join(lines))
+        action = page.native_grid["tableRows"][2]["tableCells"][0]["content"][1]
+        span = dict(
+            tabId=page.tab, startIndex=action["startIndex"], endIndex=action["endIndex"] - 1
+        )
+        link = dict(range=span, fields="link", textStyle={"link": {"url": app.state["doc_url"]}})
+        g.batch(page.doc, page.rev, [dict(updateTextStyle=link)])
+        accepted = app.sync()
+        assert not accepted["issues"] and accepted["link_fields"] == ["P2 promise"]
+        assert accepted["author_links"][0]["target"] == app.state["doc_url"]
+        app.accept("john", policy.digest(accepted))
         page = app.read()
         table_start = next(
             block["startIndex"]
@@ -320,7 +333,11 @@ def test_retire_a_middle_paragraph_and_preserve_the_surviving_row():
             tableStartLocation=dict(tabId=page.tab, index=table_start), rowIndex=2, columnIndex=0
         )
         g.batch(page.doc, page.rev, [dict(deleteTableRow=dict(tableCellLocation=cell))])
-        assert app.sync()["issues"]
+        deleted = app.sync()
+        assert deleted["previous"] == policy.digest(accepted)
+        assert "P2" in str(deleted["issues"]) and not app.current["requests"]
+        assert not app.check()["ready"]
+        records.save(work / "linked-removal.json", dict(before=page.raw, after=app.read().raw))
         app.read().edit(g, docs.PLAN, "\n".join(lines[::2]))
         revised = app.sync()
         assert not revised["issues"] and not app.current["requests"]

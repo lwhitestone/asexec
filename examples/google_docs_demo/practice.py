@@ -284,6 +284,8 @@ def guide(app, args, sign, verify):
     print(docs.PRACTICE)
     s = app.sync()
     print(docs.badge(s), s["plan"], s["text"], sep="\n")
+    if s.get("link_fields") and not app.current.get("review"):
+        print("Review changed links in " + ", ".join(s["link_fields"]) + ".")
     print("Practice experiment", s["demo_runtime"]["fixture"], s["demo_runtime"]["input"])
     require(not s["issues"], "\n".join(s["issues"]))
     if getattr(args, "pause", False):

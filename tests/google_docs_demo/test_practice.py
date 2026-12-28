@@ -915,6 +915,7 @@ def test_link_changes_bind_destinations_not_font_runs(app, monkeypatch):
     assert updated["content"] != signed["content"] and not app.current["requests"]
     assert updated["author_links"][0]["target"] == link + "-changed"
     assert any("link" in line.lower() for line in updated["diff"])
+    assert "Changed document links." in app.read().part(docs.UPDATE)
 
 
 def test_status_conflict_cannot_hide_an_author_link_change(custom, monkeypatch):
@@ -932,8 +933,16 @@ def test_status_conflict_cannot_hide_an_author_link_change(custom, monkeypatch):
     assert custom.read().author_links()[0]["target"].endswith("/changed")
 
 
-def test_deletion_blocks_without_reinterpreting_other_rows_then_plan_retires_it(custom):
+@pytest.mark.parametrize("accepted_revision", [False, True])
+def test_deletion_blocks_without_reinterpreting_other_rows_then_plan_retires_it(
+    custom, accepted_revision
+):
     app = custom
+    if accepted_revision:
+        app.read().edit(app.google, docs.PLAN, "Trial A. " + PLAN)
+        revised = app.sync()
+        app.accept("john", policy.digest(revised))
+        assert not app.current["requests"]
     original = app.snapshot
     app.read().edit(app.google, docs.REGISTER, docs.register(original["register"][:1], custom=True))
     calls = []
@@ -941,6 +950,7 @@ def test_deletion_blocks_without_reinterpreting_other_rows_then_plan_retires_it(
     def review_retirement(plan, previous, rows, *, people):
         calls.append(plan)
         assert "count" not in plan
+        assert previous["plan"] == original["plan"]
         response = propose(plan, previous, rows, people=people)
         response.update(promises=rows, affected=["P2"])
         return response
@@ -953,7 +963,7 @@ def test_deletion_blocks_without_reinterpreting_other_rows_then_plan_retires_it(
     with pytest.raises(ValueError, match="Review required"):
         app.accept("john", policy.digest(deleted))
 
-    revised = PLAN.split(". ")[0] + "."
+    revised = original["plan"].split(" Jo must")[0]
     app.read().edit(app.google, docs.PLAN, revised)
     retired = app.sync()
     assert calls == [revised] and not retired["issues"]
