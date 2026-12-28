@@ -73,7 +73,9 @@ def test_recovery_keeps_the_original_signed_time(pending, monkeypatch, capsys):
         patch.setattr(history, "note", interrupt)
         with pytest.raises(KeyboardInterrupt):
             app.respond("alex", request, promise="P5")
-    saved = next((app.work / "intents").glob("*/alex-P5-signed.json"))
+    # Earlier runs also contain Alex's P5 signature.
+    run_dir = records.prefix(app.snapshot)
+    saved = app.work / "intents" / run_dir / "alex-P5-signed.json"
     original = saved.read_bytes()
     app.respond("alex", request, promise="P5")
     capsys.readouterr()
@@ -81,6 +83,7 @@ def test_recovery_keeps_the_original_signed_time(pending, monkeypatch, capsys):
     summary = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
     (event,) = [e for e in summary if e["event"] == "restored signature"]
     assert event["actor"] == "alex" and event["promise"] == "P5" and event["phase"] == "pre"
+    assert event["path"] == run_dir + "alex-P5.json"
     assert event["signed_at"] == records.read_decision(saved)[1]
     assert (app.work / "files" / event["path"]).read_bytes() == original
 
