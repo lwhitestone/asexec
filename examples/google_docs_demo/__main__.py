@@ -15,7 +15,7 @@ from . import docs, history, records
 from .acceptance import display, export_pdf, replay
 from .google import Google
 from .policy import NO_EXECUTION, digest, explanation, name_key, named_signers, require
-from .workflow import Workflow, completed, observed
+from .workflow import Workflow, completed, observed, verification_phase
 
 
 def show(data):
@@ -149,6 +149,8 @@ def verify(app, phase, update, *, run=None):
     if update:
         require(app.current["requests"], "Review and request approvals first")
         s = app.snapshot
+        if phase is None:
+            phase = verification_phase(app.work, s)
         if phase == "post":
             completed(app.work, s)
             report_file = app.work / "files" / records.prefix(s) / "results.json"
@@ -326,7 +328,11 @@ def main():
     )
     parser.add_argument("--pause", action="store_true")
     parser.add_argument("--until", type=int, choices=range(1, 8), default=7)
-    parser.add_argument("--phase", choices=["pre", "before", "post"], default="pre")
+    parser.add_argument(
+        "--phase",
+        choices=["pre", "before", "post"],
+        help="verify automatically selects pre or post for the selected run",
+    )
     parser.add_argument("--actor")
     parser.add_argument("--promise", help="Sign one promise or draft one practice result")
     parser.add_argument("--run-id", help="Verify one execution against its saved records")
@@ -334,6 +340,8 @@ def main():
     parser.add_argument("--update", action="store_true", help="publish and refresh on verify")
     parser.add_argument("--event", type=int, help="Read one full private history entry")
     args = parser.parse_args()
+    if args.operation != "verify" and args.phase is None:
+        args.phase = "pre"
     if args.promise is not None and (
         not args.promise
         or args.operation not in ("practice", "sign")

@@ -217,6 +217,9 @@ def test_u10_restart(ready):
     app.publish()
     result = close(app)
     assert result["ready"]
+    stopped = app.check_records(old["experiment"], old["setup"], run=old["run"])
+    assert not stopped["ready"] and "stopped" in stopped["reasons"][0]
+    assert app.check_records(s["experiment"], s["setup"])["records_accounted_for"]
     parts, _ = view(app, 7, result, app.read())
     text = parts[docs.RECORDS]
     assert old["run"] in text and s["run"] in text and old["version"] in text

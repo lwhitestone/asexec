@@ -132,6 +132,11 @@ is still negative. Check who is missing before retrying.
 uv run python -m examples.google_docs_demo sign --work "$work" --actor "Casey" --promise P1 --phase pre --accept "$token" --update
 ```
 
+For “Verify”, run `uv run python -m examples.google_docs_demo verify --work "$work"`.
+Let the app select readiness before launch or results after completion.
+Use `--run-id ID` for a saved execution. Override with `--phase pre` or
+`--phase post` only when the user asks for that specific check.
+
 **Check an existing signature** with `verify`. Add `--update` to refresh the
 [dated history](HOW_IT_WORKS.md#reading-the-register) under **Promise register**,
 mark outdated signatures and restore verified links. `document_matches` compares current
@@ -144,11 +149,11 @@ an interrupted run before taking further action.
 
 ```sh
 # Check and refresh the current requests before launch
-uv run python -m examples.google_docs_demo verify --work "$work" --phase pre --update
+uv run python -m examples.google_docs_demo verify --work "$work" --update
 # Review an edited draft
 uv run python -m examples.google_docs_demo sync --work "$work"
 # Check post-run progress and refresh the register
-uv run python -m examples.google_docs_demo verify --work "$work" --phase post --update
+uv run python -m examples.google_docs_demo verify --work "$work" --update
 ```
 
 ## Practice with your own plan
