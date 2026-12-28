@@ -39,7 +39,13 @@ A signer can decline or approve each promise independently. Prerequisite
 reports are separate. A verified commitment never grants execution authority.
 Launch and restart are disabled for these documents.
 
-## Seven steps
+For the [document workflow](QUICKSTART.md), verify commitments and outcomes
+separately. A missing execution policy always keeps `ready=false`. Optional
+simulated results require current approvals, fulfilled prerequisites and no
+other blockers. Bind each fictional result to its original promise and verify
+the saved files separately. Never count these as actual post-run results.
+
+## Seven steps for the separate acceptance test
 
 | Step | Rule |
 | --- | --- |
@@ -59,13 +65,12 @@ Launch and restart are disabled for these documents.
 - **Promise signatures** lists one person per line. A checked name opens their verified
   commitment. Each signer uses one key. Each promise gets a separate
   preregistration per signer binding the decision to the plan and register.
-  On resume, guided practice asks only for outstanding decisions.
 - **Fulfillment** shows the timing, reported outcome and evidence. Check
   every due entry and link the saved report before collecting signatures.
 - **Fulfillment signatures** shows pending names and links each signed
   outcome to that person's postregistration. An approval needs no second signature.
 
-| Practice rule | Completion |
+| Timing or approval rule | Completion |
 | --- | --- |
 | Fulfilled when everyone listed has signed. | All required approvals verify. No second signature. |
 | Before experiment starts | All sign the promise and the pre-run result before launch. |
@@ -77,8 +82,6 @@ stays unverified until everyone signs. Save each complete draft answer
 privately with its version and promise ID. Drafts can be corrected or cleared
 until submission. Never carry a draft into a new version or execution.
 Freeze one report per stage. Each signer signs each assigned result separately.
-When the practice experiment finishes, show any pending post-run report.
-If no result is due after the run, save the run log and close automatically.
 Keep the earlier signatures visible and closeout incomplete until results arrive.
 A signed statement can stand alone unless the promise calls for evidence.
 Require an explicit outcome. Where evidence is due, reject a blank, a bare
@@ -92,7 +95,7 @@ Accept a specific explanation of a failure, block or unknown result without
 requiring proof of success. The agent screens for gaps. Signers judge sufficiency.
 Never let a Doc entry alone request a signature, sign or launch anything.
 A note cannot prove its own truth. Keep exact triggers and dates in the promise.
-Practice checks only the pre-run and post-run stages. Flag mandatory time
+Timing rules distinguish pre-run and post-run reporting. Flag mandatory time
 limits and intermediate approval gates for review. A historical date or
 a request to record the time is fine. An agent can miss a condition. The
 operator must check it. Never infer timely performance from a valid signature.
@@ -110,7 +113,7 @@ for independently ordered signatures needs a different workflow.
   fingerprint covers the entire set of author inputs, setup, runtime and keys.
   A separate hash per promise is unnecessary. Use no author identity inferred
   from Google revision IDs.
-- In practice, check deleted rows against the latest accepted register,
+- Check deleted rows against the latest accepted register,
   even before the first request. Losing a link with a row does not retire
   its duty. This check can only block signing. Restore the rows or
   revise the plan. Review changes to the plan or surviving rows with the agent.
@@ -158,7 +161,7 @@ for independently ordered signatures needs a different workflow.
 - Record intent before launch. After interruption, reconcile the saved input,
   log and output. A stopped or uncertain run requires reviewed fixes, a new
   execution ID and fresh approvals. Only the fixed example defines restart
-  reviewers. Practice and review-only sessions refuse restart. Keep earlier
+  reviewers. All other sessions refuse restart. Keep earlier
   executions frozen.
 
 ## Verification and history
@@ -210,9 +213,9 @@ checking the signatures.
 
 ## Scope and examples
 
-Practice uses a fixed fictional roster and blocks live exposure. Extraction-only
+Extraction-only
 sessions stay in review. Switching to a replica requires a fresh scope decision.
-The actual fixture sums `[3, 1, 4, 1, 5]` locally once. Show these inputs
+The separate acceptance fixture sums `[3, 1, 4, 1, 5]` locally once. Show these inputs
 to reviewers. Flag contradictions about this test separately from fictional
 scenario requirements. The author must check the proposal before accepting.
 For example, Jane and Alex verify isolation, then cite it when deciding whether
