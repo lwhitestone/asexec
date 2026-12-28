@@ -375,6 +375,16 @@ class Workflow:
         baseline = approved or (
             self.state["versions"][0]["snapshot"] if prior and not reextract else None
         )
+        if commitments and not draft and not approved:
+            # An unsigned review-only draft can have unrelated IDs. Start at
+            # the first commitments extraction, or the last explicit reset.
+            # Ordinary pending edits must never become their own baseline.
+            proposals = [
+                v["snapshot"] for v in self.state["versions"] if "signers" in v["snapshot"]
+            ]
+            baseline = next(
+                (s for s in reversed(proposals) if s.get("fresh_extraction")), proposals[0]
+            )
         previous = (
             dict(plan=baseline["plan"], register=baseline["register"])
             if baseline and not draft
@@ -554,6 +564,7 @@ class Workflow:
         )
         if commitments:
             snap["version"] = f"commitments-v{number}"
+            snap["fresh_extraction"] = draft
             snap["review_notes"] = response["issues"]
             names = policy.document_signers(rows)
             snap["signers"] = names

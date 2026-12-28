@@ -139,3 +139,27 @@ def test_document_roles_and_key_continuity(document):
     (app.work / "keys" / (actor + ".key")).unlink()
     with pytest.raises(ValueError, match="Missing actor key"):
         request(app, policy.digest(revised))
+
+
+def test_unsigned_refresh_uses_commitment_ids_after_upgrade(document):
+    app = document
+
+    def old_draft(*args):
+        data = proposal(*args, commitments=True)
+        data["promises"][0]["id"] = "P7"
+        return data
+
+    app.agent = old_draft
+    app.sync()
+    app.agent = proposal
+    current = app.sync(commitments=True, reextract=True)
+    assert not current["issues"]
+
+    def compare(plan, previous, proposed, **kwargs):
+        assert previous["register"] == current["register"]
+        return proposal(plan, previous, proposed, **kwargs)
+
+    app.agent = compare
+    page = app.read()
+    page.edit(app.google, docs.PLAN, current["plan"] + " Record the date.")
+    assert not app.sync()["issues"]
