@@ -64,6 +64,9 @@ Allow several minutes for Google and model calls.
   and show what changed.” Keep the register. A deleted duty still required
   by the plan blocks signing. Restore it or retire it in the plan. Sync,
   review the new version and repeat from message 2.
+- **Check progress** — Ask “Verify.” Before launch you get readiness.
+  Afterward you see whether all results were signed and which promises were met.
+  Ask “Verify and refresh” to update the Doc too.
 - **One result** — Tell the agent what happened or type `Fulfilled`
   below the timing in **Fulfillment**. Put the evidence on the next line.
   Ask “Check the results due now. If complete, request signatures and stop.”

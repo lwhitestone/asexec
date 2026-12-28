@@ -23,6 +23,18 @@ They cannot prove a claim is true or an experiment is safe.
 | 6. Run | The app rereads the Doc and setup. If ready, the practice experiment adds five numbers locally and logs **14**. | Rechecks signatures, links between records and saved file contents. |
 | 7. Close | Repeat the result check for this run’s remaining duties. See what was reported and what succeeded. | Verifies each result and checks whether all promised items were accounted for. |
 
+## What does “Verify” check?
+
+The agent runs `verify` in the saved work directory. The app checks the
+selected run’s execution files and launch history. It defaults to the latest version.
+
+- **No attempt** — Can the experiment start with this plan and setup?
+- **Finished** — Are all results recorded and signed? Which promises were met?
+  Missing reports count as incomplete, even immediately after the run.
+- **Stopped or uncertain** — Verification fails. Review the attempt before restarting.
+
+Verification never starts the experiment. Only “Verify and refresh” updates the Doc.
+
 ## Reading the register
 
 Under **Promise register**, read the newest line first. It says what

@@ -181,7 +181,12 @@ Use owner-only Drive storage. Retain the original paths, hashes, Drive IDs,
 actors, versions and runs. Restore and compare downloaded bytes before
 checking the signatures.
 
-- `check_records(experiment_id, expected_setup, phase, run)` returns readiness,
+- Plain `verify` and `check_records(experiment_id, expected_setup, phase=None, run=None)`
+  select the latest version unless a run ID is given. Infer pre before any
+  attempt and post after completion from execution records. Block on stopped
+  or uncertain attempts. Explicit phases override inference. Launch always
+  checks pre. Only `verify --update` refreshes the Doc during verification.
+- The check returns readiness,
   reasons, signer status, native checks and outcomes. Verify format, selfsig
   and content. Compare key, decision, scope and evidence to the expected records.
 - Require same-key postregistrations linked to the correct preregistration and

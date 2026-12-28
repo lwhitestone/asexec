@@ -91,6 +91,15 @@ def observed(work, s):
         return {"run": s["run"], "unknown": True}
 
 
+def verification_phase(work, s):
+    attempt = observed(work, s)
+    if attempt is None:
+        return "pre"
+    require(not attempt.get("unknown"), "Execution outcome unknown. Review before restart.")
+    require(not attempt["finish"]["stop"], "Execution stopped. Review before restart.")
+    return "post"
+
+
 def completed(work, s):
     actual = observed(work, s)
     require(
@@ -818,7 +827,7 @@ class Workflow:
         files = reviews.checked(self.work, "publish", inventory)
         return storage.publish(self.google, self.state["folder"], self.work, s, files)
 
-    def check_records(self, experiment_id, expected_setup, phase, run=None):
+    def check_records(self, experiment_id, expected_setup, phase=None, run=None):
         return self.check(phase, run=run, expected=(experiment_id, expected_setup))
 
     @history.operation
@@ -836,9 +845,11 @@ class Workflow:
         try:
             version = self.select(run)
             s = version["snapshot"]
+            out.update(version=s["version"], run=s["run"], setup=s["setup"])
+            if phase is None:
+                phase = out["phase"] = verification_phase(self.work, s)
             archive = s.get("review_only") is True
             require(phase == "post" or version is self.current or archive, "Stale execution")
-            out.update(version=s["version"], run=s["run"], setup=s["setup"])
             out["commitment_current"] = dict.fromkeys(s["registry"], False)
             require(
                 phase in ("pre", "post")

@@ -250,9 +250,13 @@ def test_u12_crash_at_launch(ready, monkeypatch, finished):
     app = reopen(app)
     directory = execution(app.work, app.snapshot)
     assert (directory / "intent.json").exists()
+    decision = app.check(None)
+    assert not decision["ready"]
     if finished:
+        assert decision["phase"] == "post"
         assert app.launch()["output"] == 14
     else:
+        assert "unknown" in decision["reasons"][0]
         with pytest.raises(PermissionError, match="unknown"):
             app.launch()
         with pytest.raises(ValueError):

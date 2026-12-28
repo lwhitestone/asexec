@@ -315,6 +315,41 @@ def test_actor_handler_loads_only_its_own_private_key(pending, monkeypatch):
     assert pending.check()["ready"] and not opened
 
 
+def test_verify_follows_execution_even_before_results_are_signed(ready, monkeypatch, capsys):
+    import sys
+    from contextlib import nullcontext
+
+    monkeypatch.setattr(cli, "Google", lambda: nullcontext(ready.google))
+
+    def verify(*args, success=False):
+        capsys.readouterr()
+        monkeypatch.setattr(sys, "argv", ["demo", "verify", "--work", str(ready.work), *args])
+        if success:
+            cli.main()
+        else:
+            with pytest.raises(SystemExit) as error:
+                cli.main()
+            assert error.value.code == 2
+        result = json.loads(capsys.readouterr().out)
+        assert result["ready"] is success
+        return result
+
+    assert verify(success=True)["phase"] == "pre"
+    ready.launch()
+    pending = verify()
+    assert pending["phase"] == "post" and not pending["records_accounted_for"]
+    replay(ready)
+    final = ready.read()
+    result = verify(success=True)
+    assert result["phase"] == "post" and result["records_accounted_for"]
+    assert verify("--phase", "pre")["phase"] == "pre"
+    assert "Unknown execution" in verify("--run-id", "missing")["reasons"]
+    assert ready.read().rev == final.rev
+    cli.verify(ready, None, True)
+    refreshed, _ = json.JSONDecoder().raw_decode(capsys.readouterr().out)
+    assert refreshed["phase"] == "post" and refreshed["records_accounted_for"]
+
+
 def test_wrong_phase_update_cannot_rewind_doc(ready):
     before = ready.read()
     with pytest.raises(ValueError, match="completed execution"):
