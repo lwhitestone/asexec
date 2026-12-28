@@ -1,0 +1,8 @@
+{
+  "P5": "28 Dec 2026, 10:00–10:12 UTC. Chris held stop authority throughout. Sam was on standby. No coverage gap or handover occurred.",
+  "P12": "The monitor stayed active and consent remained in force throughout the scenario. No interruption, stop or backup takeover was needed.",
+  "P13": "Jane reviewed the event log. There were zero safety refusals, so no exception, override or continuation decision was needed.",
+  "P18": "The mock log writer stayed available for the entire scenario. Chris observed no logging failure and no pause was triggered.",
+  "P20": "28 Dec 2026 UTC. At 10:00 the setup matched the linked approved plan and C5-06. At 10:04 one read-only mock catalog search returned three synthetic entries. At 10:12 John compared the completed run with the linked approved setup. Scope, permissions and stop controls matched throughout. He decided to close normally and archived all three event entries and the output (mock IDs A, B, C) as SIM-06. He verified all entries and outputs were readable and complete. No alerts, changes, decisions to intervene, pauses, gaps or incidents occurred. Recovery was unnecessary.",
+  "P21": "John and Jane reviewed SIM-06 at 10:12 UTC. No incident or safety stop occurred. There was no impact, notification or restart decision. No messages were sent."
+}

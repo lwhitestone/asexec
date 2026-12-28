@@ -5,7 +5,8 @@ signatures and check the setup before and after a local practice experiment.
 
 ## Quickstart
 
-[Try it in three messages](QUICKSTART.md) with an agent and a private Google Doc.
+[How to run the demo](QUICKSTART.md#how-to-run-the-demo) covers the eight-role
+document from initial review through signed pre-run and simulated post-run results.
 
 ## Documentation
 
@@ -35,7 +36,7 @@ Keep this checkout and CLI version for a whole run. Beta records are version-spe
 
 ## Run with an agent
 
-Use the [three messages](QUICKSTART.md) or supply your own fictional draft.
+Use the [river survey example](QUICKSTART.md#separate-river-survey-example-in-three-messages) or supply your own fictional draft.
 Run commands at the checkout root. Keep the work path private and reuse it
 on every turn. Record the Doc link and path for the author.
 
@@ -247,6 +248,9 @@ or relaunch an uncertain attempt.
 
 ## Sign promises from an existing document
 
+Follow [Steps 1–6](QUICKSTART.md#how-to-run-the-demo). For an existing session
+with verified promises, resume at Step 4a using its original work directory.
+
 Use a private single-tab Doc and fictional names. Give each duty a named
 owner or map its role to a full name. This workflow reads the signers from
 the document and creates separate local demo keys. One operator controls
@@ -275,11 +279,55 @@ uv run python -m examples.google_docs_demo verify --work "$work" --phase pre --u
 ```
 
 Each decision covers one promise. Omit `--promise` to review all duties for
-one signer. Use `fulfillments --phase before` and `sign --phase before` as
-described above to record prerequisite evidence separately. Check
+one signer. For Step 4a, enter each pre-run result below its timing in
+**Fulfillment**. Put the outcome on its own line, then give the simulated
+observations and any required evidence. Check the report before requesting
+any result signatures.
+
+```sh
+uv run python -m examples.google_docs_demo fulfillments --work "$work" --phase before
+```
+
+For Step 4b, resolve gaps and get the author's approval. Set `result_token`
+to the reviewed report token. Use the actual signer and promise ID for
+each confirmed result. Repeat for each required signer.
+
+```sh
+uv run python -m examples.google_docs_demo fulfillments --work "$work" --phase before --accept "$result_token"
+uv run python -m examples.google_docs_demo sign --work "$work" --actor "$signer" --promise "$pid" --phase before
+```
+
+For Step 5, run `verify --work "$work" --phase pre --update` again.
+Report missing signatures, failed checks and outstanding post-run duties.
+Leave post-run results unsigned when no run occurred. Check
 `commitments_verified` for current approvals and `outcomes` for results.
 Verification returns exit 2 because `ready` stays false. This workflow
 has no execution policy and cannot launch a run or certify post-run results.
+
+### Step 6
+
+Create and sign simulated post-run results. After checking the approvals and pre-run signatures, create one fictional result for every post-run promise. Label each SIMULATED ONLY — no experiment ran. Show the results and who must sign each one. After approval, use the demo keys to sign each simulated result for every assigned signer. Verify every signature against the original promise and the simulated report. Link the report and signatures in the register. Report counts and any failures separately from real obligations. Leave actual post-run results unsigned and execution blocked.
+
+Use the private native register from Step 5. This sample covers P5, P12, P13,
+P18, P20 and P21 in the eight-role example. For another extraction, adapt a
+copy of the JSON to the exact post-run IDs, duties and evidence requirements.
+The example assumes every fictional duty was fulfilled. Stop on any mismatch.
+
+```sh
+input=examples/google_docs_demo/simulated-results.json
+uv run python -m examples.simulated_closeout prepare --work "$work" --input "$input"
+# Review the displayed observations and signers. After approval, set
+# result_token to the review digest printed by prepare.
+uv run python -m examples.simulated_closeout sign --work "$work" --input "$input" --accept "$result_token"
+uv run python -m examples.simulated_closeout verify --work "$work" --input "$input"
+```
+
+Verify checks the signature pairs and private Drive copies, then refreshes the
+register. If uploads are unavailable, copy only missing files listed by sign
+from `$work/files` to the private evidence folder, replacing the path separator
+with `--` in each filename. Retry verify. Repeat verify after a regular status
+refresh to restore simulation links. These separate files never count toward
+execution readiness or real post-run verification.
 
 ## Review an existing draft
 

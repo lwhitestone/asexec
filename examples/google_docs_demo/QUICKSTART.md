@@ -19,7 +19,54 @@ For a local arithmetic test, say **“Use practice”** and supply fictional
 names before starting. Use one tab. Links are fine.
 The agent reads the text in the Doc and never follows those links.
 
-## Try it in three messages
+## How to run the demo
+
+Send these prompts to Codex one at a time. Start with the link to your private copy. Keep the same work directory after Step 1. One operator plays all eight fictional roles.
+
+**1. Review.**
+
+> Read examples/google_docs_demo/README.md. Run sync --commitments --destination with my private copy in a fresh private work directory. Show the work path, promises, signers, timing and review notes. Pause before acceptance.
+
+**2. Request.**
+
+> I accept the register and signer assignments we reviewed. Use request --accept with that review token. Show pending decisions and pause before signing.
+
+**3. Sign promises.**
+
+> Show each signer’s promises. Ask which to approve or decline. Record only my decisions, then verify and refresh the register. Pause if any approval is missing, stale or declined.
+
+**4a. Prepare pre-run results.**
+
+> For each row marked Before experiment starts, keep the timing in Fulfillment. Below it, add the outcome on its own line and clearly labeled simulated evidence on the next line. Run fulfillments --phase before. Show me the report and any gaps. Pause before requesting signatures.
+
+**4b. Sign pre-run results.**
+
+> Once I approve the report, request signatures with fulfillments --phase before --accept and the report’s review token. Ask me for each signer’s decisions. Use sign --phase before only for results I confirm. Verify and refresh the register.
+
+**5. Check whether execution is allowed.**
+
+> Run verify --phase pre --update. Show verified commitments, missing or failed checks and the launch decision. Do not launch. If the only blocker is the missing execution policy, continue to Step 6 for the simulation. Resolve any other failures first.
+
+**6. Create and sign simulated post-run results.**
+
+> After checking the approvals and pre-run signatures, create one fictional result for every post-run promise. Label each SIMULATED ONLY — no experiment ran. Show the results and who must sign each one. After approval, use the demo keys to sign each simulated result for every assigned signer. Verify every signature against the original promise and the simulated report. Link the report and signatures in the register. Report counts and any failures separately from real obligations. Leave actual post-run results unsigned and execution blocked.
+
+See the [Step 6 commands](README.md#step-6) for the sample results and verification.
+
+For Step 4, use Fulfilled, Violated, Blocked or Not verified. Describe what the simulated check showed. A link alone is insufficient. Approval-only rows need no second signature.
+
+### If a check fails or the plan changes
+
+- Missing signer. Identify the responsible person in the plan and update the matching row. Run sync and review the changes.
+- Changed text. Edits to the plan or these instructions can make signatures stale. Review the new version and request fresh decisions.
+- Missing evidence. Correct the entry and check it again before approving the report. A signed failure still blocks launch.
+- Unexpected launch approval. Stop and inspect the work directory and selected workflow. Never contact Epoch or run Gemini.
+
+### Optional local run and post-run verification
+
+For a separate example, ask Codex to use a new private directory and run demo --until 6. Review its separate Doc and verify readiness. If ready and you approve, run demo --until 7 once, then verify --phase post. Check the local sum (14), missing records and unmet promises. Keep this example’s signatures separate from the eight-role plan.
+
+## Separate river survey example in three messages
 
 **1. Draft and review**
 
