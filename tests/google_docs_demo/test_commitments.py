@@ -163,3 +163,98 @@ def test_unsigned_refresh_uses_commitment_ids_after_upgrade(document):
     page = app.read()
     page.edit(app.google, docs.PLAN, current["plan"] + " Record the date.")
     assert not app.sync()["issues"]
+
+
+def test_multi_actor_sign(document, monkeypatch):
+    from argparse import Namespace
+
+    from examples.google_docs_demo import __main__ as cli
+
+    s = document.sync(commitments=True)
+    request(document, policy.digest(s))
+    args = Namespace(
+        operation="sign", actor=["Ari", "ARI"], phase="pre", accept=policy.digest(s), update=True
+    )
+    with pytest.raises(ValueError, match="distinct"):
+        cli.operate(document, args)
+    args.actor = ["Ari", "Jo"]
+    prompts = []
+
+    def answer(prompt):
+        prompts.append(prompt)
+        return "approve"
+
+    monkeypatch.setattr("builtins.input", answer)
+    updates = []
+    monkeypatch.setattr(cli, "verify", lambda *args: updates.append(args))
+    cli.operate(document, args)
+    assert [p.split(",")[0] for p in prompts] == args.actor
+    assert updates == [(document, "pre", True)]
+    document.publish()
+    assert document.check()["commitments_verified"]
+
+
+def test_multi_actor_edit_during_prompt(document, monkeypatch):
+    from argparse import Namespace
+
+    from examples.google_docs_demo import __main__ as cli
+
+    s = document.sync(commitments=True)
+    request(document, policy.digest(s))
+
+    def answer(prompt):
+        if prompt.startswith("Jo,"):
+            document.read().edit(document.google, docs.PLAN, s["plan"] + " Scope changed.")
+        return "approve"
+
+    monkeypatch.setattr("builtins.input", answer)
+    args = Namespace(
+        operation="sign", actor=["Ari", "Jo"], phase="pre", accept=policy.digest(s), update=False
+    )
+    with pytest.raises(ValueError, match="Material Doc change"):
+        cli.operate(document, args)
+    assert len(list((document.work / "files").glob("*/*-P*.json"))) == 2
+
+
+def test_incremental_bundles_and_remote_changes(document, monkeypatch):
+    from examples.google_docs_demo import records
+
+    app = document
+    s = app.sync(commitments=True)
+    request(app, policy.digest(s))
+    monkeypatch.setattr("builtins.input", lambda *args: "approve")
+    sign(app, "Ari", "pre")
+    first = app.publish()
+    assert len(first) == 3 and len(app.google.files) == 1
+    name, raw = next(iter(app.google.files.items()))
+    assert app.publish() == first
+    sign(app, "Jo", "pre")
+    second = app.publish()
+    assert len(second) == 4 and len(app.google.files) == 2
+    assert app.google.files[name] == raw and app.check()["commitments_verified"]
+    app.google.files[name] = raw + b" "
+    assert not app.check().get("commitments_verified")
+    app.google.files[name] = raw
+    assert app.check()["commitments_verified"]
+    index = app.work / "manifest.json"
+    second.pop(next(iter(first)))
+    records.save(index, second)
+    assert not app.check().get("commitments_verified")
+
+
+def test_evidence_review_reuse_scoped_to_input(document, monkeypatch):
+    from examples.google_docs_demo import reviews
+    from examples.google_docs_demo.workflow import Workflow
+
+    s = document.sync(commitments=True)
+    calls = []
+
+    def inspect(work, claims):
+        calls.append(claims)
+        return []
+
+    monkeypatch.setattr(reviews, "missing_evidence", inspect)
+    for note in ("Tested pump 3", "Tested pump 3", "Tested pump 4"):
+        app = Workflow(document.work, document.google)
+        assert not app.evidence_gaps(s, "before", {"P2": "fulfilled"}, {"P2": note})
+    assert len(calls) == 2

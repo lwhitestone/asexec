@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import json
 import os
+import sys
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -11,7 +12,7 @@ from pathlib import Path
 from asexec import keys, manifest, verifier
 
 from .google_docs_demo import acceptance, history, records, reviews, storage
-from .google_docs_demo.google import Google
+from .google_docs_demo.google import Google, UploadRequired
 from .google_docs_demo.policy import NO_EXECUTION, digest, require
 from .google_docs_demo.workflow import Workflow, observed
 
@@ -68,8 +69,8 @@ def check_scope(app):
     return check
 
 
-def read_page(app, notes, *, prepare=False):
-    page = app._matches(app.snapshot)
+def read_page(app, notes, *, prepare=False, checked=False):
+    page = app._matches(app.snapshot, page=app.checked_page if checked else None)
     require(page.standalone and page.grid, "Expected a private native register")
     before = records.inside(app.work / "files", records.prefix(app.snapshot) + "preflight.json")
     if before.exists():
@@ -140,20 +141,24 @@ def verify_pair(root, s, actor, pid, pre, post):
 def remote(app, paths):
     folder = app.snapshot["folder"]
     inventory = app.google.inventory(folder)
-    expected = {storage.remote_name(k): p.read_bytes() for k, p in paths.items()}
-    missing = {k: v for k, v in expected.items() if k not in inventory}
-    if missing:
-        app.google.upload(folder, missing)
-        inventory = app.google.inventory(folder)
-    require(expected.keys() <= inventory.keys(), "Upload missing simulation files and retry verify")
-    items = {k: inventory[storage.remote_name(k)] for k in paths}
-    data = app.google.download_all(items)
-    require(all(data[k] == path.read_bytes() for k, path in paths.items()), "Drive bytes differ")
-    return {k: v["url"] for k, v in items.items()}
+    name = storage.remote_name(records.prefix(app.snapshot) + "simulation.json")
+    data = storage.bundle({k: p.read_bytes() for k, p in paths.items()})
+    if name not in inventory:
+        inventory = storage.deliver(
+            app.google, folder, app.work, app.snapshot, {name: data}, inventory
+        )
+    require(name in inventory, "Upload missing simulation and retry verify")
+    item = inventory[name]
+    require(app.google.download(item) == data, "Drive bytes differ")
+    require(
+        data == storage.bundle({k: p.read_bytes() for k, p in paths.items()}),
+        "Simulation changed during upload",
+    )
+    return dict.fromkeys(paths, item["url"])
 
 
 @history.operation
-def simulate(app, action, examples, accept=None):
+def simulate(app, action, examples, accept=None, *, publish=False):
     s = app.snapshot
     check = check_scope(app)
     index = records.load_json(app.work / "manifest.json")
@@ -181,7 +186,7 @@ def simulate(app, action, examples, accept=None):
             },
             review=token,
         )
-    read_page(app, notes)
+    read_page(app, notes, checked=True)
     if action == "sign":
         require(token == accept, "Review the exact simulation before signing")
         records.save(report_path, report, immutable=True)
@@ -205,6 +210,8 @@ def simulate(app, action, examples, accept=None):
         review=token,
     )
     if action == "sign":
+        if publish:
+            remote(app, paths)
         return dict(summary, files=list(paths))
     urls = remote(app, paths)
     page = read_page(app, notes)
@@ -250,6 +257,7 @@ def main():
     parser.add_argument("--work", type=Path, required=True)
     parser.add_argument("--input", type=Path, required=True)
     parser.add_argument("--accept")
+    parser.add_argument("--publish", action="store_true", help="Stage the simulation while signing")
     args = parser.parse_args()
     args.work = args.work.resolve()
     os.umask(0o077)
@@ -260,9 +268,14 @@ def main():
             args.action,
             json.loads(args.input.read_text()),
             args.accept,
+            publish=args.publish,
         )
         print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except UploadRequired as exc:
+        print(exc, file=sys.stderr)
+        raise SystemExit(3) from None

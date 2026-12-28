@@ -121,6 +121,8 @@ class Workflow:
         self.google = google
         self.agent = agent
         self._evidence_reviews = {}
+        self._preview_page = None
+        self.checked_page = None
 
     def log(self, event, **info):
         self.state.setdefault("events", []).append(dict(event=event, at=fixture.now(), **info))
@@ -753,7 +755,7 @@ class Workflow:
         return self.current["requests"]
 
     @history.operation
-    def review(self, actor, phase="pre", *, run=None, promise=None):
+    def review(self, actor, phase="pre", *, run=None, promise=None, batch=False):
         """Show one actor what their own key would sign, including the actual evidence."""
         version = self.select(run)
         s = version["snapshot"]
@@ -768,7 +770,10 @@ class Workflow:
             report = self._report_for_signing(s)
         else:
             require(version is self.current, "Stale request")
-            page = self._matches(s)
+            # Only the preview can reuse a page. Every decision re-reads after the prompt.
+            page = self._matches(s, page=self._preview_page if batch else None)
+            if batch:
+                self._preview_page = page
             if phase == "before":
                 report = self._before(s, page)
         batch = reviews.checked(
@@ -832,6 +837,7 @@ class Workflow:
 
     @history.operation
     def check(self, phase="pre", *, run=None, expected=None):
+        self.checked_page = None
         out = dict(
             phase=phase,
             ready=False,
@@ -977,6 +983,8 @@ class Workflow:
                     )
                     result["ready"] = False
                 out.update(result, restored=paths)
+                if current and s.get("signers") and phase == "pre":
+                    self.checked_page = page
         except reviews.ReviewFailed:
             raise
         except Exception as exc:
@@ -1108,11 +1116,20 @@ class Workflow:
         }
         if not claims:
             return ()
-        # Reuse only an identical language review within this process. A readback or
-        # a signature still checks the live fields and the exact frozen bytes.
-        key = digest([s["run"], phase, claims])
+        # Only successful advisory language reviews survive a CLI restart.
+        # Never cache decisions, eligibility checks or signatures.
+        key = digest([reviews.EVIDENCE, s, phase, claims])
         if key not in self._evidence_reviews:
-            self._evidence_reviews[key] = tuple(reviews.missing_evidence(self.work, claims))
+            receipt = self.work / f"evidence-review-{key}.json"
+            expected = {"review": key, "missing": []}
+            if s.get("signers") and receipt.is_file() and load_json(receipt) == expected:
+                history.note("reused evidence review", phase=phase, review=key)
+                self._evidence_reviews[key] = ()
+            else:
+                gaps = tuple(reviews.missing_evidence(self.work, claims))
+                if s.get("signers") and not gaps:
+                    save(receipt, expected)
+                self._evidence_reviews[key] = gaps
         return self._evidence_reviews[key]
 
     @history.operation

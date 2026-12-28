@@ -13,7 +13,7 @@ from asexec.errors import AsexecError
 
 from . import docs, history, records
 from .acceptance import display, export_pdf, replay
-from .google import Google
+from .google import Google, UploadRequired
 from .policy import NO_EXECUTION, digest, explanation, name_key, named_signers, require
 from .workflow import Workflow, completed, observed, verification_phase
 
@@ -40,14 +40,14 @@ def request(app, token):
     show(requests)
 
 
-def sign(app, actor, phase, promise=None):
+def sign(app, actor, phase, promise=None, *, batch=False):
     if named_signers(app.snapshot) and actor not in app.snapshot["registry"]:
         by_name = {
             name_key(person["name"]): key for key, person in app.snapshot["registry"].items()
         }
         require(name_key(actor) in by_name, "Use a listed signer’s full name")
         actor = by_name[name_key(actor)]
-    packet = app.review(actor, phase, promise=promise)
+    packet = app.review(actor, phase, promise=promise, batch=batch)
     req = packet["request"]
     practice = named_signers(app.snapshot)
     if practice:
@@ -268,7 +268,27 @@ def operate(app, args):
         case "sign":
             if args.accept:
                 require(args.accept == digest(app.snapshot), "Review the current register first")
-            if sign(app, args.actor, args.phase, getattr(args, "promise", None)) and args.update:
+            actors = args.actor if isinstance(args.actor, list) else [args.actor]
+            if len(actors) > 1:
+                require(app.snapshot.get("signers"), "Use one actor for this workflow")
+                roster = {name_key(name) for name in app.snapshot["signers"]}
+                names = {name_key(name) for name in actors}
+                require(len(names) == len(actors) and names <= roster, "Use distinct signer names")
+            signed = False
+            try:
+                for actor in actors:
+                    if not sign(
+                        app,
+                        actor,
+                        args.phase,
+                        getattr(args, "promise", None),
+                        batch=len(actors) > 1,
+                    ):
+                        break
+                    signed = True
+            finally:
+                app._preview_page = None
+            if signed and args.update:
                 verify(app, "post" if args.phase == "post" else "pre", True)
         case "run":
             from .practice import run
@@ -333,7 +353,7 @@ def main():
         choices=["pre", "before", "post"],
         help="verify automatically selects pre or post for the selected run",
     )
-    parser.add_argument("--actor")
+    parser.add_argument("--actor", action="append", help="Repeat for each document signer")
     parser.add_argument("--promise", help="Sign one promise or draft one practice result")
     parser.add_argument("--run-id", help="Verify one execution against its saved records")
     parser.add_argument("--accept", help="bind decisions to the reviewed snapshot")
@@ -405,6 +425,9 @@ def main():
                 if not app.state["versions"]:
                     parser.error("Use sync to propose promises first")
             command(app, {k: v for k, v in vars(args).items() if k != "work"})
+    except UploadRequired as exc:
+        print(exc, file=sys.stderr)
+        raise SystemExit(3) from None
     except (AsexecError, ValueError, OSError, EOFError, SubprocessError) as exc:
         print(explanation(exc), file=sys.stderr)
         raise SystemExit(2) from exc
