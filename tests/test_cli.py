@@ -1191,7 +1191,8 @@ def test_a_name_no_file_can_have_is_refused(tmp_path, key, cmd, flag, value, how
 )
 def test_a_subject_no_manifest_can_name_is_refused(tmp_path, key, monkeypatch, name, why, capsys):
     monkeypatch.chdir(tmp_path)
-    if name == "\udcff":
+    # macOS rejects this byte in filenames. Still exercise the argv error there.
+    if name == "\udcff" and sys.platform != "darwin":
         (tmp_path / os.fsdecode(b"\xff")).write_text("x")  # the file exists
     line = _get_error_line(capsys, "prereg", "--key", key, "--target", "t", "--subject", name,
                        "--out", tmp_path / "out.json")  # fmt: skip
