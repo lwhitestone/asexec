@@ -44,7 +44,8 @@ honestly. Ask **“Check the results due now. If complete, request signatures.�
 
 The app checks the live cells before requesting signatures. It blocks
 missing outcomes and, when evidence is due, blanks, bare URLs and placeholders.
-The note is the statement to sign. The agent checks it against the promise.
+The agent compares the note with the promise, timing and reported outcome.
+If a signed statement alone is enough, you can skip the note.
 “Log coming later” or “I checked too late” cannot support success.
 “Meter unavailable” can explain a blocked check. Signers judge the
 evidence. The agent never opens pasted links.
@@ -78,7 +79,7 @@ author links. Font changes and generated links do not change the version.
 
 Steps 1–7 check each proposed output until **three reviews in a row**
 agree, up to 50. A correction resets the count. Unsettled output stays
-unpublished. Fresh agents review extraction, edits and required evidence
+unpublished. Fresh agents review extraction, edits and supplied result
 notes. The app checks record integrity locally. Reviews never repeat a
 signature, edit or experiment.
 

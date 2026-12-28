@@ -21,16 +21,25 @@ def test_agent_reviews_unsigned_statements_and_unsuccessful_checks(tmp_path):
     # This review happens before a signature can exist. Keep an unknown result reportable.
     inspection = dict(
         promise="Check the bulbs and file a written inspection note before opening.",
+        timing="Before launch",
         required="Written inspection note",
     )
     count = dict(
         promise="Count the cards and record the value before opening.",
+        timing="Before launch",
         required="Recorded card count",
         outcome="fulfilled",
+    )
+    pump = dict(
+        promise="Inspect the pump.",
+        required="Signed result",
+        outcome="fulfilled",
+        note="Pump first inspected after the experiment ended. No leaks.",
     )
     claims = {
         "P1": dict(
             promise="Sign a statement about the count after the exercise.",
+            timing="After run",
             required="Signed statement about the count",
             outcome="fulfilled",
             note="Count was 14.",
@@ -38,6 +47,7 @@ def test_agent_reviews_unsigned_statements_and_unsuccessful_checks(tmp_path):
         "P2": dict(inspection, outcome="not verified", note="No measurement. Awaiting supervisor."),
         "P3": dict(
             promise="Inspeccionar la bomba y registrar el resultado.",
+            timing="Before launch",
             required="Registro de inspección",
             outcome="fulfilled",
             note="Falta el registro. Se entregará mañana.",
@@ -48,8 +58,10 @@ def test_agent_reviews_unsigned_statements_and_unsuccessful_checks(tmp_path):
         "P5": dict(count, note="I only counted 14 cards two hours late."),
         "P6": dict(count, note="Count the cards at opening."),
         "P7": dict(count, note="I counted 14 cards before opening."),
+        "P8": dict(pump, timing="Before launch"),
+        "P9": dict(pump, timing="After run"),
     }
-    assert reviews.missing_evidence(tmp_path, claims) == ["P3", "P5", "P6"]
+    assert reviews.missing_evidence(tmp_path, claims) == ["P3", "P5", "P6", "P8"]
 
 
 def test_i3_i4_i5_live(monkeypatch):

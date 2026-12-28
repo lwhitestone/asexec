@@ -41,17 +41,23 @@ def start(app, args):
 
 
 def collect(app, phase, sign):
-    base = app.work / "files" / records.prefix(app.snapshot)
+    s = app.snapshot
+    base = app.work / "files" / records.prefix(s)
     for actor in app.current["requests"]:
-        if phase != "pre" and not records.due(app.snapshot, phase, actor):
-            continue
-        assigned = (
-            records.commitments(app.snapshot, actor)
-            if phase == "pre"
-            else records.due(app.snapshot, phase, actor)
-        )
-        if not all((base / records.filename(actor, pid, phase)).exists() for pid in assigned):
+        assigned = records.commitments(s, actor) if phase == "pre" else records.due(s, phase, actor)
+        pending = [
+            pid
+            for row in s["register"]
+            if (pid := row["id"]) in assigned
+            and not (base / records.filename(actor, pid, phase)).exists()
+        ]
+        if pending and len(pending) == len(assigned):
             sign(app, actor, phase)
+        else:
+            # A batch decision must never include a duty that already has a signature.
+            for pid in pending:
+                if not sign(app, actor, phase, promise=pid):
+                    break
 
 
 def draft_result(app, row, notes):

@@ -238,12 +238,19 @@ def test_i2_other_execution(ready, tmp_path):
     assert not close(other, omit="john")["records_accounted_for"]
     assert s["setup"] == old["setup"] and s["run"] != old["run"]
     assert not other.check_records(s["experiment"], s["setup"], "post", old["run"])["ready"]
+    # Only P3 should be in doubt. Every other required result belongs to this run.
+    for pid in records.due(s, "post", "john") - {"P3"}:
+        other.fulfill("john", promise=pid)
     # Supply a valid, same-key fulfillment of the old prereg in the new slot.
     path = records.prefix(s) + "john-P3-post.json"
     oldfile = app.work / "files" / records.prefix(old) / "john-P3-post.json"
     shutil.copy(oldfile, work / "files" / path)
     other.publish()
-    assert not other.check("post")["records_accounted_for"]
+    result = other.check("post")
+    assert not result["records_accounted_for"]
+    assert result["outcomes"]["P3"] == "not verified"
+    assert all(result["outcomes"][pid] == "fulfilled" for pid in ("P11", "P12", "P13"))
+    assert len(result["reasons"]) == 1 and "John Smith P3" in result["reasons"][0]
 
 
 @pytest.mark.parametrize("phase", ["pre", "post"])

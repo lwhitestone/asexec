@@ -30,7 +30,7 @@ Keep this checkout and CLI version for a whole run. Beta records are version-spe
    Google Drive upload tool. An API key alone is insufficient.
 3. Run `scripts/dev-setup.sh`. Keep credentials in Codex's own credential store.
    Use only synthetic data. The model service and Google receive demo content,
-   including required evidence notes.
+   including any result notes you supply.
    The orchestration process has network access.
 
 ## Run with an agent
@@ -111,14 +111,15 @@ uv run python -m examples.google_docs_demo fulfillments --work "$work" --phase b
 uv run python -m examples.google_docs_demo fulfillments --work "$work" --phase before --accept "$result_token"
 ```
 
-The first command lists gaps. The agent checks required notes against the
-promise and outcome. A promise to send evidence later cannot support
+The first command lists gaps. The agent checks notes against the
+promise, timing and outcome. A promise to send evidence later cannot support
 success. The second command rechecks the entries, freezes the report,
 links it in the Doc and requests signatures locally. Neither signs anything.
 A complete report can describe a failed check. Review it before signing.
 
 **One person at a time.** Requests stay in the local work directory.
 The register lists pending signers. There are no emails or Google alerts.
+Resuming guided practice skips signed items and asks for remaining decisions.
 Use a full name and show all assigned duties before responding. Enter alone
 cancels. Add `--promise P1` to select only P1. Otherwise the same answer
 applies to each displayed duty. Use `pre` to sign

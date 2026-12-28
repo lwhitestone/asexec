@@ -280,7 +280,7 @@ def test_declared_external_scope(custom):
     assert policy.practice_issues(PLAN, s["register"], proposal, PEOPLE, None)
 
 
-def test_same_person_can_approve_one_and_decline_another(custom):
+def test_same_person_can_approve_one_and_decline_another(custom, monkeypatch, capsys):
     app = custom
     s = app.snapshot
     app.accept("john", policy.digest(s))
@@ -294,7 +294,12 @@ def test_same_person_can_approve_one_and_decline_another(custom):
     app.respond("signer1", requests["signer1"])
     app.publish()
     assert app.check()["promise_statuses"]["P2"][jo] == "pending"
-    app.respond(jo, requests[jo], promise="P2", approve=False)
+    # On resuming, Jo must be able to decline P2 without reversing P1.
+    capsys.readouterr()
+    monkeypatch.setattr("builtins.input", lambda _: "decline")
+    practice.collect(app, "pre", sign)
+    prompt = capsys.readouterr().out
+    assert "P2 · " in prompt and "P1 · " not in prompt
     index = app.publish()
     result = app.check()
     assert not result["ready"] and result["asexec_checks"][jo]["ok"]
@@ -583,6 +588,7 @@ def test_attestation_only_can_omit_note(custom):
     s = deepcopy(custom.snapshot)
     s["register"][0]["evidence"] = "Signed result"
     assert records.practice_notes(s, {"P1": ""}, "before") == {"P1": ""}
+    assert not custom.evidence_gaps(s, "before", {}, {"P1": ""})
     with pytest.raises(ValueError):
         records.practice_notes(custom.snapshot, {"P1": ""}, "before")
 
@@ -840,6 +846,7 @@ def test_evidence_review_checks_actual_claims_before_any_request(custom, monkeyp
         assert step == "evidence" and set(claims) == {"P1"}
         claim = claims["P1"]
         assert claim["promise"] == "Inspect pump" and claim["required"] == "Inspection"
+        assert claim["timing"] == "Before launch"
         checks.append(claim)
         return reviews.EvidenceReview(missing=["P1"] if claim["outcome"] == "fulfilled" else [])
 

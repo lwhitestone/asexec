@@ -49,6 +49,7 @@ honor a negative decision. Only a fixed local sum can run.
 - **Promise signatures** lists one person per line. A checked name opens their verified
   commitment. Each signer uses one key. Each promise gets a separate
   preregistration per signer binding the decision to the plan and register.
+  On resume, guided practice asks only for outstanding decisions.
 - **Fulfillment** shows the timing, reported outcome and evidence. Check
   every due entry and link the saved report before collecting signatures.
 - **Fulfillment signatures** shows pending names and links each signed
@@ -72,8 +73,9 @@ Keep the earlier signatures visible and closeout incomplete until results arrive
 A signed statement can stand alone unless the promise calls for evidence.
 Require an explicit outcome. Where evidence is due, reject a blank, a bare
 URL, a repeated status or a common placeholder such as “pending” or
-“no evidence provided”. Before freezing a report, review each required note
-against the duty, evidence rule and outcome. A future or missing record,
+“no evidence provided”. Before freezing a report, compare each supplied note
+with the duty, timing, evidence rule and outcome. An optional note can be
+blank but must not contradict the outcome or timing. A future or missing record,
 an instruction or an admission of late work cannot support success.
 Treat the note as the statement awaiting signature.
 Accept a specific explanation of a failure, block or unknown result without

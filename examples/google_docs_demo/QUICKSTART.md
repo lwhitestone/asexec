@@ -68,7 +68,7 @@ Allow several minutes for Google and model calls.
   needs review. The unchanged promise stays signed.
 - **Missing result** — Ask “Verify and refresh the Doc.” A deleted link can
   be restored. A missing signed record blocks verification.
-- **Resume** — Give the agent the saved work path and ask what remains.
+- **Resume** — Give the agent the saved work path and ask for pending items.
   Stop on a failed check. A signed failure is still a failure.
 - **Quick review** — Ask “Use history and verify the completed run again.
   Walk me through who signed what and what ran in seven short lines.”

@@ -1016,12 +1016,13 @@ class Workflow:
         claims = {
             pid: dict(
                 promise=row["commitment"],
+                timing=row["applies"],
                 required=row["evidence"],
                 outcome=outcomes.get(pid, "fulfilled"),
                 note=evidence[pid],
             )
             for row in s["register"]
-            if (pid := row["id"]) in evidence and row["evidence"] != "Signed result"
+            if evidence.get(pid := row["id"], "").strip()
         }
         if not claims:
             return ()
