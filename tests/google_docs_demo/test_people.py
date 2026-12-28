@@ -379,7 +379,7 @@ def test_runtime_ignores_readme_but_binds_agent_and_template(tmp_path, monkeypat
     before = workflow.runtime()
     (tmp_path / "README.md").write_text("Operator notes")
     assert workflow.runtime() == before
-    for name in ("agent.md", "plan.txt", "fixture.py"):
+    for name in ("agent.md", "extract.md", "plan.txt", "fixture.py"):
         (tmp_path / name).write_text("Updated implementation input")
         current = workflow.runtime()
         assert current["implementation"] != before["implementation"]

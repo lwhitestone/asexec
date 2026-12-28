@@ -103,33 +103,27 @@ def test_u2_coverage_and_agent_contract(app):
     assert policy.assess(plan, extended, dict(s["proposal"], promises=extended))
 
 
-@pytest.mark.parametrize(
-    "pid,actors",
-    [
-        ("P1", "pat taylor"),
-        ("P2", "jane alex"),
-        ("P3", "john jane"),
-        ("P4", "alex taylor"),
-        ("P9", "chris sam"),
-        ("P12", "john jane"),
-        ("P13", "john jane"),
-    ],
-)
-def test_u3_every_and(pending, pid, actors):
-    required = set(actors.split())
-    assert set(records.assigned(pending.snapshot)[pid]) == required
-    if pid == "P2":
-        assert records.assigned(pending.state["versions"][0]["snapshot"])[pid] == ["external"]
-        return
-    for actor in required:
-        rows = copy.deepcopy(pending.snapshot["register"])
-        row = next(p for p in rows if p["id"] == pid)
-        row["actors"] = [actor, actor]
-        with pytest.raises(ValueError):
-            policy.validate(BASE, rows)
-        row["actors"] = [actor, "stranger"]
-        with pytest.raises(ValueError):
-            policy.validate(BASE, rows)
+def test_u3_every_and(pending):
+    assigned = records.assigned(pending.snapshot)
+    assert records.assigned(pending.state["versions"][0]["snapshot"])["P2"] == ["external"]
+    assert set(assigned["P2"]) == {"jane", "alex"}
+    pairs = {
+        "P1": {"pat", "taylor"},
+        "P3": {"john", "jane"},
+        "P4": {"alex", "taylor"},
+        "P9": {"chris", "sam"},
+        "P12": {"john", "jane"},
+        "P13": {"john", "jane"},
+    }
+    for pid, required in pairs.items():
+        assert set(assigned[pid]) == required, pid
+        for actor in required:
+            rows = copy.deepcopy(pending.snapshot["register"])
+            row = next(p for p in rows if p["id"] == pid)
+            for other in (actor, "stranger"):
+                row["actors"] = [actor, other]
+                with pytest.raises(ValueError):
+                    policy.validate(BASE, rows)
 
 
 def test_u4_sequence(app):

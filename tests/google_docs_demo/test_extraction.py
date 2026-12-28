@@ -6,7 +6,6 @@ import pytest
 
 from examples.google_docs_demo import docs, policy
 from examples.google_docs_demo.acceptance import replay
-from examples.google_docs_demo.workflow import runtime
 
 
 def survey(plan, previous=None, proposed=None):
@@ -141,15 +140,6 @@ def test_different_paragraph_order_keeps_controls_and_requires_new_signatures(re
     assert changed["previous"] == policy.digest(original)
     assert not ready.current["requests"]
     assert policy.profile(reordered + "\nAlso allow outward access.") == "unknown"
-
-
-def test_extraction_rules_are_part_of_approved_runtime(tmp_path, monkeypatch):
-    from examples.google_docs_demo import workflow
-
-    monkeypatch.setattr(workflow, "HERE", tmp_path)
-    before = runtime()
-    (tmp_path / "extract.md").write_text("new instructions")
-    assert before != runtime()
 
 
 def test_missing_proposal_after_publication_needs_review(app):
