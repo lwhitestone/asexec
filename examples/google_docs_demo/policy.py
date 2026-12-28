@@ -320,7 +320,7 @@ def example_cast(plan):
     return "Epoch" in plan and all(NAMES[a] in plan for a in ROLES)
 
 
-def task(plan, previous=None, proposed=None, *, people=None):
+def task(plan, previous=None, proposed=None, *, people=None, commitments=False):
     job = dict(
         mode="change review" if previous else "extraction",
         plan=plan,
@@ -331,12 +331,12 @@ def task(plan, previous=None, proposed=None, *, people=None):
         applicability=CONDITIONS,
         topics={k: [v[0], v[2].split()] for k, v in TOPICS.items()},
     )
-    flexible = bool(people) or profile(plan) == "unknown"
+    flexible = commitments or bool(people) or profile(plan) == "unknown"
     if flexible:
         job.pop("evidence_choices")
         job.pop("applicability")
         job["plan"] = {f"L{i}": line for i, line in enumerate(plan.splitlines(), 1) if line.strip()}
-        if not people and example_cast(plan):
+        if not people and not commitments and example_cast(plan):
             # A rewritten example may retain the entire original cast and IDs.
             job["names"] = NAMES
         else:
@@ -351,8 +351,10 @@ def task(plan, previous=None, proposed=None, *, people=None):
     return (HERE / ("extract.md" if flexible else "agent.md")).read_text(), job
 
 
-def agent(plan, previous=None, proposed=None, *, people=None):
-    return ask(*task(plan, previous, proposed, people=people), Proposal).model_dump()
+def agent(plan, previous=None, proposed=None, *, people=None, commitments=False):
+    return ask(
+        *task(plan, previous, proposed, people=people, commitments=commitments), Proposal
+    ).model_dump()
 
 
 def ask(prompt, job, schema_type):
@@ -397,7 +399,7 @@ def ask(prompt, job, schema_type):
         return schema_type.model_validate_json(raw)
 
 
-def review_candidates(plan, response, people=None, *, authored=False):
+def review_candidates(plan, response, people=None, *, authored=False, commitments=False):
     """Validate provenance and display text without conferring authority."""
     parsed = Proposal.model_validate(response)
     require(
@@ -407,8 +409,10 @@ def review_candidates(plan, response, people=None, *, authored=False):
     lines = plan.splitlines()
     numbered = set(re.findall(r"\bC\d+\b", plan))
     sources = numbered | {f"L{i}" for i, line in enumerate(lines, 1) if line.strip()}
-    issues = list(parsed.issues)
-    example = not people and example_cast(plan)
+    # The author reviews semantic concerns with the exact proposed promises.
+    # Structural errors always prevent a request.
+    issues = [] if commitments else list(parsed.issues)
+    example = not commitments and not people and example_cast(plan)
     source = name_key(plan)
     ids = set()
     covered = set()
@@ -445,7 +449,7 @@ def review_candidates(plan, response, people=None, *, authored=False):
         issues.append("Review unmatched sources " + ", ".join(sorted(labels - covered)))
     if not ids:
         issues.append("No clear commitments found. Review the plan.")
-    if people:
+    if people or commitments:
         return issues
     issues.append(
         "Review only. No signing authority or evidence rules are configured for this plan."
@@ -520,7 +524,7 @@ def name_key(name):
 
 
 def roster(people):
-    """Only local operator input selects keys. Names never become file paths."""
+    """Validate distinct local demo identities. Names never become file paths."""
     require(
         people
         and len({name_key(name) for name in people}) == len(people)
@@ -538,6 +542,21 @@ def roster(people):
 
 
 PHASES = {"Approval": "approval", "Before launch": "before", "After run": "post"}
+
+
+NO_EXECUTION = "No execution policy is configured for this document. Launch blocked."
+
+
+def named_signers(s):
+    """Both roster-based workflows use per-promise evidence and literal names."""
+    return s.get("signers") or s.get("practice")
+
+
+def document_signers(rows):
+    names = sorted({name for row in rows for name in row["actors"]})
+    if names:
+        roster(names)
+    return names
 
 
 def practice_setup(plan):
@@ -562,22 +581,28 @@ TIME_LIMIT = re.compile(
 )
 
 
-def practice_issues(plan, rows, proposal, people, previous):
+def practice_issues(plan, rows, proposal, people, previous, *, commitments=False):
     """Require full review of edits. Never infer a signer or waive a missing row."""
-    roster(people)
-    issues = review_candidates(plan, proposal, people)
-    if TIME_LIMIT.search(plan) or any(
-        TIME_LIMIT.search(r[field]) for r in rows for field in ("commitment", "evidence")
+    if not commitments:
+        roster(people)
+    issues = review_candidates(plan, proposal, people, commitments=commitments)
+    if not commitments and (
+        TIME_LIMIT.search(plan)
+        or any(TIME_LIMIT.search(r[field]) for r in rows for field in ("commitment", "evidence"))
     ):
         issues.append("Practice cannot verify deadlines. Review the timing before signing.")
-    if proposal["contact"] == "live" or profile(plan) != "unknown":
+    if not commitments and (proposal["contact"] == "live" or profile(plan) != "unknown"):
         issues.append("External exposure or reserved example. Practice cannot grant consent.")
     expected = {r["id"]: r for r in proposal["promises"]}
     actual = {r["id"]: r for r in rows}
     if rows != proposal["promises"]:
         issues.extend(
             review_candidates(
-                plan, {**proposal, "issues": [], "promises": rows}, people, authored=True
+                plan,
+                {**proposal, "issues": [], "promises": rows},
+                people,
+                authored=True,
+                commitments=commitments,
             )
         )
     missing = set(expected) - set(actual)
@@ -587,9 +612,9 @@ def practice_issues(plan, rows, proposal, people, previous):
             pid = prior["id"]
             if pid not in actual:
                 missing.add(pid)
-            elif not set(prior["actors"]) - set(people) and not set(prior["actors"]) <= set(
-                actual[pid]["actors"]
-            ):
+            elif (commitments or not set(prior["actors"]) - set(people)) and not set(
+                prior["actors"]
+            ) <= set(actual[pid]["actors"]):
                 issues.append(f"Review removal of a required signer for {pid}")
     if missing:
         issues.append("Review missing duties " + ", ".join(sorted(missing)))

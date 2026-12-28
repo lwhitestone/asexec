@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 
 from . import history, table
-from .policy import NAMES, RuleError, require
+from .policy import NAMES, RuleError, named_signers, require
 
 UPDATE = "Risk Plan Signing"
 PLAN = "Experiment plan"
@@ -464,7 +464,7 @@ class Page:
                 fields[UPDATE] += "\n" + "\n".join(s["suggestions"])
         changes = [(*self.regions()[k], v) for k, v in fields.items() if v != self.part(k)]
         sources = None
-        if self.grid and not reextract and s.get("practice") and self.part(REGISTER) != s["text"]:
+        if self.grid and not reextract and named_signers(s) and self.part(REGISTER) != s["text"]:
             sources = s["register"]
         if changes or self.proofs or sources or not self.display_matches:
             actual = self.replace(

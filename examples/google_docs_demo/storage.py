@@ -6,7 +6,7 @@ from subprocess import SubprocessError
 
 from asexec import verifier
 
-from .policy import digest, require
+from .policy import digest, named_signers, require
 from .records import due, inside, load_json, prefix, record_files, save
 
 
@@ -74,7 +74,7 @@ def publish(google, folder, work, s, paths):
         if rel in signed:
             actor, pid, phase = signed[rel]
             info.update(actor=actor, promises=[pid], phase=phase)
-        elif s.get("practice") and path.stem in {"preflight", "results"}:
+        elif named_signers(s) and path.stem in {"preflight", "results"}:
             phase = "before" if path.stem == "preflight" else "post"
             info.update(promises=sorted(due(s, phase)))
         else:

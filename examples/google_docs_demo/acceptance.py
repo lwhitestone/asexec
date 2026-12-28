@@ -64,7 +64,7 @@ def view(app, step, decision, page):
         status = "Requested"
         explanation = "John requested new signatures for the revised plan. Responses are pending."
     header = f"Step {step} of 7   /   {status}\n{badge}\n{explanation}\n{docs.NOTICE}"
-    practice = s and s.get("practice")
+    practice = s and policy.named_signers(s)
     if practice:
         if decision and decision["ready"]:
             explanation = "Practice experiment ready." if step == 6 else "Signed outcomes verified."
@@ -331,7 +331,7 @@ def row_links(s, decision, links):
         signed, results = {}, {}
         for actor in assigned[pid]:
             status = decision.get("promise_statuses", {}).get(pid, {}).get(actor)
-            review = not s.get("practice") and pid == "P2" and actor != "external"
+            review = not policy.named_signers(s) and pid == "P2" and actor != "external"
             if status != "approved":
                 if review:
                     label = "Declined" if status == "rejected" else "Pending"

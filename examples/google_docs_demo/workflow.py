@@ -256,7 +256,7 @@ class Workflow:
         return d["doc_url"]
 
     @history.operation
-    def sync(self, *, clone=False, reextract=False):
+    def sync(self, *, clone=False, reextract=False, commitments=False):
         """Stage the entire proposal against one revision, then publish once."""
         page = self.read()
         prior = self.snapshot if self.state["versions"] else None
@@ -272,6 +272,7 @@ class Workflow:
             )
         unmarked = (reextract and partial) or (
             not page.anchors
+            and not page.standalone
             and (reextract or not self.state.get("proposal_visible"))
             and (
                 (self.state.get("existing") and not reextract)
@@ -287,6 +288,17 @@ class Workflow:
         else:
             plan, text = page.inputs()
         author_links = page.author_links(unmarked=unmarked)
+        if commitments:
+            require(
+                self.state.get("existing") and not self.state.get("people"),
+                "Use a private existing document for commitments",
+            )
+            require(
+                not prior or prior.get("signers") is not None or reextract,
+                "Review the unsigned draft with --reextract before switching",
+            )
+        commitments = commitments or bool(prior and "signers" in prior)
+        require(not (commitments and clone), "Document commitments cannot switch execution scope")
         if clone:
             require(not author_links, "Review author links before replacing the live setup")
             require(policy.profile(plan) == "live" and text, "Expected the reviewed live setup")
@@ -354,9 +366,9 @@ class Workflow:
         initial = self.state["stage"] == 1 and not any(
             v["requests"] for v in self.state["versions"]
         )
-        # A practice register can be revised and accepted before the first request.
+        # A named register can be revised and accepted before the first request.
         # Keep that exact version as the reference for later edits.
-        if initial and not people:
+        if initial and not people and not commitments:
             approved = None
         if not initial and not draft:
             require(approved, "Unexpected initial register")
@@ -373,12 +385,12 @@ class Workflow:
         rows = None
         issues = []
         suggestions = []
-        flexible = bool(people) or policy.profile(plan) == "unknown"
-        literal_names = bool(people) or (flexible and not policy.example_cast(plan))
+        flexible = commitments or bool(people) or policy.profile(plan) == "unknown"
+        literal_names = commitments or bool(people) or (flexible and not policy.example_cast(plan))
         if not draft:
             try:
                 rows = docs.parse_register(text, custom=literal_names)
-                if people and page.grid and previous and plan != previous["plan"]:
+                if (people or commitments) and page.grid and previous and plan != previous["plan"]:
                     rows = table.moved_sources(page.native_grid, previous, plan, rows)
                     text = docs.register(rows, custom=True)
                     comparison = docs.compare_inputs(baseline, plan, text, author_links)
@@ -395,7 +407,7 @@ class Workflow:
             and text != approved["text"]
         )
         removed = []
-        if people and previous and rows is not None and plan == previous["plan"]:
+        if (people or commitments) and previous and rows is not None and plan == previous["plan"]:
             kept = {r["id"] for r in rows}
             original = previous["register"]
             if rows == [r for r in original if r["id"] in kept]:
@@ -457,17 +469,21 @@ class Workflow:
                 "Review register",
             )
         else:
-            args = {"people": people} if people else {}
+            args = {"people": people} if people else ({"commitments": True} if commitments else {})
             initial_output = self.agent(plan, previous, rows, **args)
             response = reviews.stable(
                 self.work, "proposal", policy.task(plan, previous, rows, **args), initial_output
             )
-        if people:
+        if people or commitments:
             if draft:
                 rows = response["promises"]
                 text = docs.register(rows, custom=True) or "No clear duties found. Review required."
             rows = rows or []
-            issues.extend(policy.practice_issues(plan, rows, response, people, previous))
+            issues.extend(
+                policy.practice_issues(
+                    plan, rows, response, people, previous, commitments=commitments
+                )
+            )
             if issues and not draft:
                 suggestions = [
                     f"Review {row['id']}. {row['commitment']}"
@@ -495,7 +511,7 @@ class Workflow:
                 )
             if not flexible:
                 issues = policy.assess(plan, rows, response, previous)
-        if review_only and not issues:
+        if review_only and not commitments and not issues:
             issues.append("Review only. No signing authority is configured for this document.")
         scenario = policy.practice_setup(plan) if people else policy.scenario(plan)
         scope = scenario["requested_contact"]
@@ -536,6 +552,26 @@ class Workflow:
             run=uuid.uuid4().hex,
             folder=self._folder(),
         )
+        if commitments:
+            snap["version"] = f"commitments-v{number}"
+            snap["review_notes"] = response["issues"]
+            names = policy.document_signers(rows)
+            snap["signers"] = names
+            snap["registry"] = {}
+            if names and not issues:
+                known = {
+                    policy.name_key(identity["name"]): identity["key"]
+                    for v in self.state["versions"]
+                    for identity in v["snapshot"]["registry"].values()
+                }
+                new = [n for n in names if policy.name_key(n) not in known]
+                registry = records.registry(self.work, people=names, document=True, enroll=new)
+                for identity in registry.values():
+                    name = policy.name_key(identity["name"])
+                    require(
+                        name not in known or known[name] == identity["key"], "Changed signer key"
+                    )
+                snap["registry"] = registry
         if people:
             snap["practice"] = people
             active = (
@@ -569,6 +605,7 @@ class Workflow:
                 p["id"]: (
                     "Changed dependency, replace evidence"
                     if people
+                    or commitments
                     or p["id"] in changed
                     or p["id"] in {"P1", "P2", "P3", "P4", "P5", "P6", "P7", "P10", "P13"}
                     else "Unchanged duty, reaccept on new setup"
@@ -612,6 +649,19 @@ class Workflow:
     def trust(self, s):
         people = self.state.get("people")
         require(people == s.get("practice"), "Wrong signing policy")
+        if "signers" in s:
+            require(
+                self.state["existing"]
+                and not people
+                and s["signers"]
+                and s["signers"] == policy.document_signers(s["register"])
+                and docs.parse_register(s["text"], custom=True) == s["register"]
+                and not policy.practice_issues(
+                    s["plan"], s["register"], s["proposal"], None, None, commitments=True
+                ),
+                "Review document signers and duties",
+            )
+            return records.registry(self.work, people=s["signers"], document=True)
         trust = records.registry(self.work, people=people)
         require(trust == self.state["registry"], "Review changed signer keys")
         if people:
@@ -628,7 +678,8 @@ class Workflow:
     @history.operation
     def accept(self, actor, token):
         s = self.snapshot
-        require(actor == "john" and token == digest(s) and not s["issues"], "Review required")
+        author = "author" if "signers" in s else "john"
+        require(actor == author and token == digest(s) and not s["issues"], "Review required")
         require(
             reviews.checked(self.work, "accept", lambda: digest(s)) == token, "Changed proposal"
         )
@@ -636,7 +687,7 @@ class Workflow:
         if not self.current.get("review"):
             self.current["review"] = token
             self.log(
-                "Author accepted register" if s.get("practice") else "John accepted register",
+                "Author accepted register" if policy.named_signers(s) else "John accepted register",
                 review=token,
             )
 
@@ -660,7 +711,7 @@ class Workflow:
 
         packet = reviews.checked(self.work, "request", prepare)
         files = [("plan", s)]
-        if s.get("practice"):
+        if policy.named_signers(s):
             require(preflight is None, "Evidence is due only at fulfillment")
         else:
             files.append(
@@ -706,7 +757,7 @@ class Workflow:
             lambda: records.decisions_for_signing(root, s, actor, report=report, promise=promise),
         )
         evidence = report or (
-            {} if s.get("practice") else load_json(inside(root, base + "preflight.json"))
+            {} if policy.named_signers(s) else load_json(inside(root, base + "preflight.json"))
         )
         return dict(
             name=s["registry"][actor]["name"],
@@ -803,7 +854,7 @@ class Workflow:
                 )
             else:
                 require(self.trust(s) == s["registry"], "Changed signer keys")
-                if not s.get("practice"):
+                if not policy.named_signers(s):
                     policy.validate(s["plan"], s["register"])
             require(
                 version["requests"] == {a: records.request(s, a) for a in s["registry"]},
@@ -819,15 +870,15 @@ class Workflow:
                 # Verify only the records due before launch. Never infer closeout from them.
                 pending = (
                     phase == "post"
-                    and s.get("practice")
+                    and policy.named_signers(s)
                     and prefix(s) + "results.json" not in paths
                 )
                 if pending:
                     completed(self.work, s)
                 check_phase = "pre" if pending else phase
-                required = (["plan"] if s.get("practice") or archive else ["plan", "preflight"]) + (
-                    ["results"] if check_phase == "post" else []
-                )
+                required = (
+                    ["plan"] if policy.named_signers(s) or archive else ["plan", "preflight"]
+                ) + (["results"] if check_phase == "post" else [])
                 for item in required:
                     require(
                         prefix(s) + item + ".json" in paths, f"Awaiting published {item} evidence"
@@ -848,7 +899,7 @@ class Workflow:
                 try:
                     page = self.read()
                     out.update(page.compare(s))
-                    if s.get("practice"):
+                    if policy.named_signers(s):
                         self._compare_results(root, s, result, page, out)
                     elif phase == "post":
                         observations = page.observations()
@@ -896,6 +947,13 @@ class Workflow:
                 out["commitment_current"] = {
                     a: current and status == "approved" for a, status in result["statuses"].items()
                 }
+                if s.get("signers"):
+                    result["commitments_verified"] = bool(
+                        current
+                        and result["statuses"]
+                        and all(v == "approved" for v in result["statuses"].values())
+                    )
+                    result["ready"] = False
                 out.update(result, restored=paths)
         except reviews.ReviewFailed:
             raise
@@ -909,6 +967,8 @@ class Workflow:
         if not self.state.get("versions"):
             raise policy.Refusal("Draft. Register not proposed yet.")
         s = self.snapshot
+        if "signers" in s:
+            raise policy.Refusal(policy.NO_EXECUTION)
         previous = observed(self.work, s)
         if previous:
             if previous.get("unknown") or previous["finish"]["stop"]:
@@ -942,7 +1002,7 @@ class Workflow:
     def restart_review(self, actor, correction):
         old = self.snapshot
         require(
-            not old.get("practice") and not old.get("review_only"),
+            not policy.named_signers(old) and not old.get("review_only"),
             "Restart review requires the fixed example policy",
         )
         prior = observed(self.work, old)
@@ -1001,7 +1061,7 @@ class Workflow:
             )
 
     def _before(self, s, page):
-        require(s.get("practice") and not observed(self.work, s), "Wrong phase")
+        require(policy.named_signers(s) and not observed(self.work, s), "Wrong phase")
         report = load_json(inside(self.work / "files", prefix(s) + "preflight.json"))
         records.validate_result(s, report, "before")
         require(
@@ -1046,21 +1106,26 @@ class Workflow:
         doc_notes=None,
     ):
         s = self.select(run)["snapshot"]
-        require(actor == "john", "Only John may submit the demo report")
+        require(
+            actor == ("author" if "signers" in s else "john"),
+            "Only the author may submit the report",
+        )
         require(phase in ("before", "post"), "Wrong report phase")
         outcomes = {
-            k: "reviewed not applicable" if not s.get("practice") and k == "P2" else "fulfilled"
+            k: "reviewed not applicable"
+            if not policy.named_signers(s) and k == "P2"
+            else "fulfilled"
             for k in records.due(s, phase)
         }
         for k, v in (exceptions or {}).items():
             require(k in outcomes and v in ("blocked", "violated", "not verified"), "Bad outcome")
             outcomes[k] = v
-        if s.get("practice"):
+        if policy.named_signers(s):
             gaps = self.evidence_gaps(s, phase, outcomes, evidence)
             require(not gaps, "Add the missing evidence for " + ", ".join(gaps))
         page = self.read()
         fields = {}
-        if s.get("practice") and (page.grid or doc_notes is not None):
+        if policy.named_signers(s) and (page.grid or doc_notes is not None):
             live = {pid: n for pid, n in page.result_notes.items() if pid in outcomes}
             require(
                 doc_notes == live, "Review the live Fulfillment cells before requesting signatures"
@@ -1108,7 +1173,7 @@ class Workflow:
                 outcomes=outcomes,
                 **observations,
             )
-            if s.get("practice"):
+            if policy.named_signers(s):
                 report["evidence"] = records.practice_notes(s, evidence, phase)
                 report.update(fields)
                 records.validate_result(s, report, phase)
@@ -1132,7 +1197,7 @@ class Workflow:
             page.observations() == records.report_observations(report),
             "Review changed observations",
         )
-        if s.get("practice"):
+        if policy.named_signers(s):
             records.validate_result(s, report, "post")
             require(
                 not records.changed_notes(report, page.result_notes),

@@ -4,7 +4,7 @@ import json
 
 from . import docs, history, records, reviews
 from .acceptance import display
-from .policy import RuleError, digest, require, roster
+from .policy import NO_EXECUTION, RuleError, digest, named_signers, require, roster
 from .workflow import completed, observed
 
 REPORT_HELP = "Describe what happened, including the requested details, or explain the problem."
@@ -117,7 +117,7 @@ def attachment(work, pid):
 def fulfillments(app, phase, accept=None):
     """Check the actual cells first. Only an explicit request freezes them for signing."""
     s = app.snapshot
-    require(s.get("practice") and phase in ("before", "post"), "Select a practice result stage")
+    require(named_signers(s) and phase in ("before", "post"), "Select a result stage")
     require(not s["issues"], "Review the register first. " + " ".join(s["issues"]))
     page = app.read()
     due = records.due(s, phase)
@@ -146,7 +146,10 @@ def fulfillments(app, phase, accept=None):
             )
         if not path.exists() and phase == "before":
             decision = app.check()
-            if decision["reasons"] != ["Pre-run fulfillment pending"]:
+            expected = ["Pre-run fulfillment pending"]
+            if s.get("signers"):
+                expected.append(NO_EXECUTION)
+            if decision["reasons"] != expected:
                 reasons.extend(decision["reasons"] or ["Check current commitments"])
         if not path.exists() and not reasons:
             for pid in app.evidence_gaps(s, phase, outcomes, evidence):
@@ -157,12 +160,12 @@ def fulfillments(app, phase, accept=None):
     if accept and token:
         require(accept == token, "Fulfillment changed. Check again before requesting.")
         app.report(
-            "john",
+            "author" if "signers" in s else "john",
             phase=phase,
             evidence=evidence,
             doc_notes=notes,
             exceptions={pid: v for pid, v in outcomes.items() if v != "fulfilled"},
-            reviewed=page.part(docs.OBS),
+            reviewed=page.part(docs.OBS) if phase == "post" else None,
         )
         if app.current.pop("drafts", None):
             app.log("report frozen for signing", phase=phase)

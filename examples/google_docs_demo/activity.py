@@ -43,6 +43,8 @@ def checked(result, s):
         return "Launch blocked. " + " ".join(refusals)
     if "Unreviewed register" in result["reasons"]:
         return "Register awaiting review."
+    if result.get("commitments_verified"):
+        return "Promises signed. Execution blocked. Check fulfillment separately."
     if result["reasons"] == ["Pre-run fulfillment pending"]:
         return "Promises signed. Pre-run results pending."
     if any(" result signature from " in reason for reason in result["reasons"]):
@@ -163,6 +165,8 @@ def register(app, *, detail="", links=None, decision=None):
     s = app.snapshot
     label = f"Register v{s['number']}"
     mode = "Fictional practice" if s.get("practice") else "Review only"
+    if "signers" in s:
+        mode = "Local demo signatures only. Execution blocked"
     rows = milestones(app)
     if not rows or rows[-1][1] != s["run"]:
         raise ValueError("Missing register history. Restore the original private work directory.")

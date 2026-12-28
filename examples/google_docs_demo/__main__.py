@@ -14,7 +14,7 @@ from asexec.errors import AsexecError
 from . import docs, history, records
 from .acceptance import display, export_pdf, replay
 from .google import Google
-from .policy import digest, explanation, name_key, require
+from .policy import NO_EXECUTION, digest, explanation, name_key, named_signers, require
 from .workflow import Workflow, completed, observed
 
 
@@ -23,15 +23,17 @@ def show(data):
 
 
 def request(app, token):
-    """Only John's explicit acceptance of the exact proposal creates requests."""
+    """Only the author's explicit acceptance of the exact proposal creates requests."""
     s = app.snapshot
-    app.accept("john", token)
+    app.accept("author" if "signers" in s else "john", token)
     changed = bool(s["previous"])
     requests = app.request(s["version"])
     # A prior process may have saved requests but failed to refresh the Doc.
     # Never rewind the display once any signer has already responded.
     if not any((app.work / "files" / rel).is_file() for rel in records.record_files(s)):
-        if changed:
+        if s.get("signers"):
+            display(app, 3, checkpoint=False)
+        elif changed:
             display(app, 5, app.check(), checkpoint=app.state["stage"] == 4)
         elif app.state["stage"] < 3:
             display(app, 3)
@@ -39,7 +41,7 @@ def request(app, token):
 
 
 def sign(app, actor, phase, promise=None):
-    if app.snapshot.get("practice") and actor not in app.snapshot["registry"]:
+    if named_signers(app.snapshot) and actor not in app.snapshot["registry"]:
         by_name = {
             name_key(person["name"]): key for key, person in app.snapshot["registry"].items()
         }
@@ -47,11 +49,12 @@ def sign(app, actor, phase, promise=None):
         actor = by_name[name_key(actor)]
     packet = app.review(actor, phase, promise=promise)
     req = packet["request"]
-    practice = app.snapshot.get("practice")
+    practice = named_signers(app.snapshot)
     if practice:
         task = {"pre": "promises", "before": "before launch", "post": "after run"}[phase]
         print(f"{packet['name']} · {app.snapshot['version']} · {task}")
-        print("Practice experiment", packet["runtime"]["fixture"], packet["runtime"]["input"])
+        if not app.snapshot.get("signers"):
+            print("Practice experiment", packet["runtime"]["fixture"], packet["runtime"]["input"])
     else:
         print(f"{packet['name']} / {packet['role']} / {phase}")
         print(docs.badge(app.snapshot))
@@ -64,7 +67,11 @@ def sign(app, actor, phase, promise=None):
     print(f"Read the plan in {packet['doc']}")
     if packet.get("author_links"):
         show(packet["author_links"])
-    print(docs.PRACTICE if practice else docs.NOTICE)
+    if app.snapshot.get("signers"):
+        print("Local demo keys only. No proof of identity or external consent.", NO_EXECUTION)
+        print(*app.snapshot["review_notes"], sep="\n")
+    else:
+        print(docs.PRACTICE if practice else docs.NOTICE)
     evidence = packet["evidence"]
     if phase == "pre":
         print("Proposed decisions if you approve. Declining rejects all listed duties.")
@@ -233,11 +240,19 @@ def operate(app, args):
                 destination=args.destination,
             )
         case "sync" | "clone":
-            s = app.sync(clone=args.operation == "clone", reextract=args.reextract)
+            s = app.sync(
+                clone=args.operation == "clone",
+                reextract=args.reextract,
+                commitments=getattr(args, "commitments", False),
+            )
             token = digest(s) if not s["issues"] else None
             if sys.stdout.isatty():
                 print(docs.badge(s), app.state["doc_url"], s["proposal"]["summary"], sep="\n")
                 print("\n".join(s["diff"]) or s["text"])
+                if "signers" in s:
+                    if s["diff"]:
+                        print(s["text"])
+                    print(NO_EXECUTION, *s["review_notes"], sep="\n")
                 print(*s["issues"], sep="\n")
                 if token and s.get("practice"):
                     print("Review token", token)
@@ -304,6 +319,11 @@ def main():
         action="store_true",
         help="Replace an unsigned proposal from the current plan, ignoring the old register",
     )
+    parser.add_argument(
+        "--commitments",
+        action="store_true",
+        help="Propose local demo signatures from the document roster without execution",
+    )
     parser.add_argument("--pause", action="store_true")
     parser.add_argument("--until", type=int, choices=range(1, 8), default=7)
     parser.add_argument("--phase", choices=["pre", "before", "post"], default="pre")
@@ -342,6 +362,8 @@ def main():
         parser.error("Use sign or fulfillments --phase before or verify --phase pre")
     if args.operation == "fulfillments" and args.phase == "pre":
         parser.error("Use fulfillments --phase before or --phase post")
+    if args.commitments and args.operation != "sync":
+        parser.error("Use sync --commitments")
     if args.reextract and args.operation != "sync":
         parser.error("--reextract requires sync")
     if args.operation == "sign" and not args.actor:

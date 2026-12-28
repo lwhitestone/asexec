@@ -29,6 +29,16 @@ honor a negative decision. Only a fixed local sum can run.
 5. Test varied layouts, edits, retries and adverse cases with actual readbacks.
    Keep the agent and interactive workflow on the same operations.
 
+## Document commitments
+
+With `sync --commitments`, source names propose local demo signers. Author
+acceptance binds the exact register, assignments, public keys and review
+notes. Missing signers, malformed rows and missing source coverage block
+requests. The author must consider semantic review notes before accepting.
+A signer can decline or approve each promise independently. Prerequisite
+reports are separate. A verified commitment never grants execution authority.
+Launch and restart are disabled for these documents.
+
 ## Seven steps
 
 | Step | Rule |

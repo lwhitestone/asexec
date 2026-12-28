@@ -59,18 +59,24 @@ def public_id(work, actor):
     return keys.derive_keyid(bytes.fromhex(data["public_key"]))
 
 
-def registry(work, *, people=None):
+def registry(work, *, people=None, document=False, enroll=()):
     """Check public identities. Only sign() opens a participant's secret."""
     folder = work / "keys"
     folder.mkdir(mode=0o700, exist_ok=True)
     require(not folder.is_symlink() and not folder.stat().st_mode & 0o077, "Unsafe key directory")
     trust = {}
     names = policy.roster(people) if people else {a: NAMES[a] for a in ROLES}
+    if document:
+        # Adding or removing another signer must never reassign an existing key.
+        names = {"doc_" + digest(policy.name_key(n))[:24]: n for n in names.values()}
     for actor, name in names.items():
         role = "Fictional signer" if people else ROLES[actor]
         path = folder / f"{actor}.key"
         if not path.exists():
-            require(not (work / "session.json").exists(), "Missing actor key")
+            require(
+                (document and name in enroll) or not (work / "session.json").exists(),
+                "Missing actor key",
+            )
             keys.save(keys.generate()[0], str(path))
         require(
             not path.is_symlink()
@@ -101,14 +107,18 @@ def prefix(s):
 
 
 def assigned(s):
-    if s.get("practice"):
-        ids = {name: actor for actor, name in policy.roster(s["practice"]).items()}
+    if policy.named_signers(s):
+        ids = (
+            {v["name"]: a for a, v in s["registry"].items()}
+            if s.get("signers")
+            else {name: actor for actor, name in policy.roster(s["practice"]).items()}
+        )
         return {r["id"]: [ids[name] for name in r["actors"]] for r in s["register"]}
     return assignments(s["register"], s["scenario_setup"]["requested_contact"])
 
 
 def commitments(s, actor):
-    if s.get("practice"):
+    if policy.named_signers(s):
         return {pid: "approved" for pid, actors in assigned(s).items() if actor in actors}
     return decisions(actor, assigned(s), s["scenario_setup"]["requested_contact"])
 
@@ -128,7 +138,7 @@ def request(s, actor):
 
 
 def due(s, phase, actor=None):
-    if not (s.get("practice") or s.get("review_only")):
+    if not (policy.named_signers(s) or s.get("review_only")):
         return set(commitments(s, actor) if actor else assigned(s)) if phase == "post" else set()
     return {
         r["id"]
@@ -218,7 +228,7 @@ def report_observations(report):
 
 def checks(s):
     """Specific fictional scenario observations. No scenario code runs."""
-    require(not s.get("practice"), "Request signatures before collecting results")
+    require(not policy.named_signers(s), "Request signatures before collecting results")
     local = s["scenario_setup"]["internet"] is False
     observations = {
         "P1": "Risk review covers exposure, controls, stop triggers and accepted backup duties.",
@@ -318,7 +328,7 @@ def body(root, s, actor, pid, *, reject=False, report=None):
             target,
             plan=entry(root, base + "plan.json"),
             subject=None
-            if s.get("practice") or s.get("review_only")
+            if policy.named_signers(s) or s.get("review_only")
             else [entry(root, base + "preflight.json")],
             declaration={pid: decision},
             items=items,
@@ -502,7 +512,7 @@ def verify(root, s, phase):
     if s.get("review_only"):
         require(not post, "Review-only records cannot close an execution")
         reasons.append("Review only. Launch is disabled.")
-    if s.get("practice") or s.get("review_only"):
+    if policy.named_signers(s) or s.get("review_only"):
         valid_evidence = True
         if due(s, "before"):
             if path.exists():
@@ -521,7 +531,10 @@ def verify(root, s, phase):
         valid_evidence = path.read_bytes() == serialize_canonical(checks(s))
     if not valid_evidence:
         reasons.append("Failed, unknown or inapplicable preflight evidence")
-    if s["scenario_setup"]["internet"] is not False:
+    if s.get("signers"):
+        require(not post, "No execution for document commitments")
+        reasons.append(policy.NO_EXECUTION)
+    elif s["scenario_setup"]["internet"] is not False:
         reasons.append(MISSING_CONSENT)
     report = None
     if post:
@@ -532,7 +545,7 @@ def verify(root, s, phase):
             and report["phase"] == "post",
             "Wrong execution or setup",
         )
-        if s.get("practice"):
+        if policy.named_signers(s):
             validate_result(s, report, "post")
         outcomes.update(report["outcomes"])
         require(
@@ -541,7 +554,7 @@ def verify(root, s, phase):
         )
         require(
             all(
-                (not s.get("practice") and k == "P2") or v != "reviewed not applicable"
+                (not policy.named_signers(s) and k == "P2") or v != "reviewed not applicable"
                 for k, v in outcomes.items()
             ),
             "Unreviewed exception",
@@ -615,7 +628,7 @@ def verify(root, s, phase):
             (x for x in ("rejected", "unknown", "pending", "approved") if x in individual),
             "unknown",
         )
-    if post or s.get("practice") or s.get("review_only"):
+    if post or policy.named_signers(s) or s.get("review_only"):
         for pid in outcomes:
             needed = assigned(s)[pid]
             stage = "before" if pid in due(s, "before") else "post"
@@ -627,7 +640,8 @@ def verify(root, s, phase):
                 outcomes[pid] = "not verified"
     accounted = post and not reasons
     fulfilled = accounted and all(
-        v == ("reviewed not applicable" if not s.get("practice") and k == "P2" else "fulfilled")
+        v
+        == ("reviewed not applicable" if not policy.named_signers(s) and k == "P2" else "fulfilled")
         for k, v in outcomes.items()
     )
     if accounted and not fulfilled:
@@ -635,7 +649,7 @@ def verify(root, s, phase):
     return dict(
         ready=not reasons,
         exemption_verified=not s.get("review_only")
-        and not s.get("practice")
+        and not policy.named_signers(s)
         and valid_evidence
         and s["scenario_setup"]["internet"] is False
         and all(by_promise["P2"].get(a) == "approved" for a in assigned(s)["P2"]),
@@ -645,7 +659,7 @@ def verify(root, s, phase):
         evidence_ids={
             phase: [pid for pid, note in data.get("evidence", {}).items() if note.strip()]
             for phase, data in (("before", before), ("post", report))
-            if data and s.get("practice")
+            if data and policy.named_signers(s)
         },
         statuses=statuses,
         promise_statuses=by_promise,

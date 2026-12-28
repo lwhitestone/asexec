@@ -11,8 +11,12 @@ are real. The claims are fictional. Nothing is sent to coworkers.
 **“Extract the promises from this private Doc. Use only names in the plan.
 Leave missing signers unassigned. Show me the register and stop.”**
 
-This adds a register for review only. For a signing test, say **“Use practice”**
-and supply fictional names before starting. Use one tab. Links are fine.
+For a signable register, say **“Use sync --commitments with the names
+in this Doc. Show the proposed assignments and stop before acceptance.”**
+This uses local fictional keys and leaves execution disabled. See the
+[document signing commands](README.md#sign-promises-from-an-existing-document).
+For a local arithmetic test, say **“Use practice”** and supply fictional
+names before starting. Use one tab. Links are fine.
 The agent reads the text in the Doc and never follows those links.
 
 ## Try it in three messages

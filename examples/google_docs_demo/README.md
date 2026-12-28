@@ -245,6 +245,42 @@ files once. Duplicate Drive names, conflicting edits, missing records and
 uncertain executions stop progress. Do not delete keys, edit the journal
 or relaunch an uncertain attempt.
 
+## Sign promises from an existing document
+
+Use a private single-tab Doc and fictional names. Give each duty a named
+owner or map its role to a full name. This workflow reads the signers from
+the document and creates separate local demo keys. One operator controls
+all keys. They do not authenticate real people or grant external consent.
+
+```sh
+work="$(mktemp -d "$HOME/risk-plan.XXXXXXXX")"
+echo "$work"
+uv run python -m examples.google_docs_demo sync --commitments --work "$work" --destination "DOC_LINK"
+```
+
+Stop here for Step 1. Review the exact rows, signer names, timing, evidence
+and review notes. Fix missing owners or conflicting assignments before accepting.
+For an existing unsigned review-only register, reuse its private directory
+and run `sync --commitments --reextract --work "$work"`. This regenerates the
+table from the plan and discards unsigned table edits. Later syncs remember
+the choice. An accepted or requested register cannot be re-extracted.
+
+Only after the author confirms that exact proposal, use the review token
+and the same directory. Substitute the proposed signer and promise ID.
+
+```sh
+uv run python -m examples.google_docs_demo request --work "$work" --accept "$token"
+uv run python -m examples.google_docs_demo sign --work "$work" --actor "Alex Sample" --promise P1 --phase pre
+uv run python -m examples.google_docs_demo verify --work "$work" --phase pre --update
+```
+
+Each decision covers one promise. Omit `--promise` to review all duties for
+one signer. Use `fulfillments --phase before` and `sign --phase before` as
+described above to record prerequisite evidence separately. Check
+`commitments_verified` for current approvals and `outcomes` for results.
+Verification returns exit 2 because `ready` stays false. This workflow
+has no execution policy and cannot launch a run or certify post-run results.
+
 ## Review an existing draft
 
 For extraction only, bind an owner-only Doc to a fresh private directory.
@@ -272,9 +308,9 @@ in the Doc before taking action. Follow-up syncs preserve your register edits
 and identify proposed differences for review. Newly suggested duties there
 need review and reconciliation with the register.
 
-Outside practice, signing uses the demo's vetted scope and evidence rules. Extracting a different
-plan does not enroll new people or establish a new policy. An unsupported
-setup stays in review. Resolve suggestions first. Keep the obligations in the Doc.
+Plain `sync` on an existing draft proposes duties for review. Use
+`sync --commitments` to enable local promise signatures. The seven-step
+replay has its own fixed execution and evidence rules. Resolve suggestions first. Keep the obligations in the Doc.
 The reader preserves author links without opening them. Signatures cover
 the linked text and destinations. Remote pages remain unverified.
 The reader stops on multiple tabs, non-text objects or ambiguous
