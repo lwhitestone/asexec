@@ -62,10 +62,23 @@ def status(names, count, evidence):
     return prefix if evidence == "Signed decision" else f"{prefix}. {evidence}"
 
 
+PENDING = " · Pending"
+SIGNED = " ✓"
+APPROVAL_ONLY = (
+    "No fulfillment signature required. Promise signatures alone complete this approval."
+)
+
+
+def promise_suffix(name, url):
+    if name == "Unassigned":
+        return ""
+    return SIGNED if url else PENDING
+
+
 def result_signatures(row, proofs):
     """Visible fourth column. Only the verifier supplies receipt URLs."""
     if row["applies"] == "Approval":
-        return {"Covered by approval": None}
+        return {APPROVAL_ONLY: None}
     signed = {
         key.removeprefix("Result · "): url
         for key, url in proofs.items()
@@ -74,7 +87,7 @@ def result_signatures(row, proofs):
     reviewers = [k.split(" · ")[1] for k in proofs if k.startswith("Review · ")]
     for name in reviewers or row["actors"]:
         if not any(k.startswith(name + " · ") for k in signed):
-            signed[name + " · Pending"] = None
+            signed[name + PENDING] = None
     return signed or {"Signer needed": None}
 
 
@@ -96,7 +109,7 @@ def cells(promises):
         matrix.append(
             [
                 heading + "\n" + action,
-                "\n".join(names) or "Unassigned",
+                "\n".join(name + promise_suffix(name, None) for name in names) or "Unassigned",
                 result,
                 "\n".join(result_signatures(row, {})),
             ]
@@ -193,9 +206,11 @@ def value(cell):
 
 def signer(text, split):
     name = text.strip()
-    if split and name.endswith(" ✓"):
-        return name[:-2].rstrip(), True
-    return name, False
+    if split:
+        for suffix in (SIGNED, PENDING):
+            if name.endswith(suffix):
+                return name.removesuffix(suffix).rstrip(), suffix
+    return name, ""
 
 
 def populated(table):
@@ -438,8 +453,8 @@ def display_matches(grid, rows, proofs):
         _, names, _, results = row["tableCells"]
         signed, outcomes = proofs.get(item["id"], ({}, {}))
         for line in names["content"]:
-            name, marked = signer(value({"content": [line]}), True)
-            if marked != bool(signed.get(name)):
+            name, suffix = signer(value({"content": [line]}), True)
+            if suffix != promise_suffix(name, signed.get(name)):
                 return False
         actual = [(value({"content": [block]}), link(block)) for block in results["content"]]
         if actual != list(result_signatures(item, outcomes).items()):
@@ -566,17 +581,19 @@ def record_links(tab, grid, delta, proofs, rows):
                 set_link(start, start + len(after.encode("utf-16-le")) // 2, None)
         for block in reversed(names["content"]):
             text = value({"content": [block]})
-            name, marked = signer(text, split)
+            name, suffix = signer(text, split)
             url = signed.get(name)
             end = block["endIndex"] - 1
-            if split and marked != bool(url):
+            wanted = promise_suffix(name, url) if split else ""
+            if suffix != wanted:
+                # Edit only the generated suffix. Keep the author's name and formatting.
                 pos = block["startIndex"] + len(text.rstrip().encode("utf-16-le")) // 2
-                if url:
-                    insert(pos, " ✓")
-                    end += 2
-                else:
-                    batch.append(dict(deleteContentRange=dict(range=span(pos - 2, pos))))
-                    end -= 2
-            if url != link(block) or end != block["endIndex"] - 1:
+                start = pos - len(suffix)
+                if suffix:
+                    batch.append(dict(deleteContentRange=dict(range=span(start, pos))))
+                if wanted:
+                    insert(start, wanted)
+                end += len(wanted) - len(suffix)
+            if url != link(block) or suffix != wanted:
                 set_link(block["startIndex"], end, url)
     return batch

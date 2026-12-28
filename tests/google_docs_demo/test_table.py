@@ -28,7 +28,7 @@ def test_read_edits_without_promoting_status_or_changing_owners():
     assert rows[0]["clauses"] == ["L7"]
     assert table.cells(rows) == [
         table.SIGNATURES,
-        [*grid[1][:2], "Signed log", "Ari · Pending\nSam · Pending"],
+        [grid[1][0], "Ari · Pending\nSam · Pending", "Signed log", "Ari · Pending\nSam · Pending"],
     ]
     grid[1][0] = "P1  After inspection\nRecord all readings"
     grid[1][1] = "Ari"
@@ -87,7 +87,7 @@ def test_marker_positions_use_utf16_and_keep_real_files_out_of_the_table():
     markers = [r["createNamedRange"] for r in requests if "createNamedRange" in r]
     assert markers[1]["name"] == "risk.sources.P2.L3.L4"
     assert markers[1]["range"]["startIndex"] - markers[0]["range"]["startIndex"] == 9 + docs.units(
-        "Review 🛶\nJo\nLeeLogJo · Pending\nLee · PendingP2  After"
+        "Review 🛶\nJo · Pending\nLee · PendingLogJo · Pending\nLee · PendingP2  After"
     )
     visible = [r["insertText"]["text"] for r in requests if "insertText" in r]
     assert not any("L1" in v or "|" in v for v in visible)
@@ -126,17 +126,17 @@ def test_timed_register_ignores_forged_counts_and_preserves_result_requirements(
     assert grid[0] == ["Promise", "Promise signatures", "Fulfillment", "Fulfillment signatures"]
     assert grid[1] == [
         "P1\nApprove plan",
-        "Pat",
+        "Pat · Pending",
         "Fulfilled when everyone listed has signed.",
-        "Covered by approval",
+        "No fulfillment signature required. Promise signatures alone complete this approval.",
     ]
     assert grid[2] == [
         "P2\nTest stop\nEvidence needed · Log",
-        "Jo",
+        "Jo · Pending",
         "Before experiment starts",
         "Jo · Pending",
     ]
-    assert grid[3] == ["P3\nArchive", "Jo", "After experiment completes", "Jo · Pending"]
+    assert grid[3] == ["P3\nArchive", "Jo · Pending", "After experiment completes", "Jo · Pending"]
     legacy = [table.LEGACY_TIMED] + [
         [
             r["id"] + "  " + r["applies"] + "\n" + r["commitment"],
@@ -337,3 +337,45 @@ def test_receipt_link_reused_on_an_input_requires_review(column):
     (author,) = table.author_links(grid)
     assert author["field"] == ("P1 promise" if column == 0 else "P1 timing")
     assert author["target"] == proofs["P1"][0]["Jo"]
+
+
+@pytest.mark.parametrize(
+    "before,url,after",
+    [
+        ("John Example", None, "John Example · Pending"),
+        ("John Example · Pending", "https://example.org/signed", "John Example ✓"),
+        ("John Example ✓", None, "John Example · Pending"),
+    ],
+)
+def test_promise_status_refresh_keeps_author_name(before, url, after):
+    grid = native(
+        [
+            table.SIGNATURES,
+            ["P1 L1\nTest", before, "Before experiment starts", "John Example · Pending"],
+        ]
+    )
+    cells = grid["tableRows"][1]["tableCells"]
+    for i, cell in enumerate(cells):
+        block = cell["content"][0]
+        block.update(startIndex=100 * i, endIndex=100 * i + docs.units(table.value(cell)) + 1)
+    rows = table.decode(grid, {})
+    assert rows[0]["actors"] == ["John Example"]
+    proofs = {"P1": [{"John Example": url}, {}]} if url else {}
+    assert not table.display_matches(grid, rows, proofs)
+    requests = table.record_links("tab", grid, 0, proofs, rows)
+    text = before
+    for request in requests:
+        if deletion := request.get("deleteContentRange"):
+            span = deletion["range"]
+            text = text[: span["startIndex"] - 100] + text[span["endIndex"] - 100 :]
+        if addition := request.get("insertText"):
+            i = addition["location"]["index"] - 100
+            text = text[:i] + addition["text"] + text[i:]
+    assert text == after
+    run = cells[1]["content"][0]["paragraph"]["elements"][0]["textRun"]
+    run["content"] = text + "\n"
+    if url:
+        run["textStyle"] = {"link": {"url": url}}
+    assert table.display_matches(grid, rows, proofs)
+    assert table.decode(grid, {}) == rows
+    assert table.record_links("tab", grid, 0, proofs, rows) == []
