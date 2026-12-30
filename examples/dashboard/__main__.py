@@ -1,0 +1,176 @@
+"""A single-user, loopback-only experiment dashboard."""
+
+import argparse
+import fcntl
+import json
+import os
+import secrets
+from contextlib import contextmanager
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Lock
+
+from examples.google_docs_demo import policy, records
+
+from .model import now, revise, snapshot, summarize, workspace
+
+HERE = Path(__file__).parent
+
+
+def page(preview=None):
+    html = (HERE / "index.html").read_text()
+    data = json.dumps(preview).replace("<", r"\u003c")
+    return (
+        html.replace("/* STYLE */", (HERE / "style.css").read_text())
+        .replace("/* APP */", (HERE / "app.js").read_text())
+        .replace("/* DATA */", data)
+    ).encode()
+
+
+@contextmanager
+def locked(path):
+    work = path if path.is_dir() else path.parent
+    policy.require(not work.stat().st_mode & 0o077, "Use a private directory (chmod 700)")
+    with os.fdopen(
+        os.open(work / ".lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600), "a"
+    ) as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+class Portfolio:
+    def __init__(self, paths):
+        self.paths = paths
+        self.lock = Lock()
+
+    def load(self, change=None):
+        runs = []
+        with self.lock:
+            for path in self.paths:
+                with locked(path):
+                    if path.is_dir():
+                        source = workspace(path)
+                        journal = path / "dashboard-changes.json"
+                    else:
+                        source = [snapshot(path)]
+                        journal = path.with_suffix(".changes.json")
+                    changes = records.load_json(journal) if journal.exists() else []
+                    for run in source:
+                        for event in changes:
+                            if event["run"] == run["id"] and run["editable"]:
+                                revise(run, event)
+                            elif event["run"] in [run["id"], *run.get("prior_runs", [])]:
+                                run["history"].append(event["history"])
+                                run["events"].append(
+                                    dict(
+                                        at=event["at"],
+                                        message=f"Draft {event['id']}. {event['reason']}",
+                                    )
+                                )
+                        run["history"].sort(key=lambda c: c["at"] or "")
+                        run["events"].sort(key=lambda c: c["at"] or "")
+                        summarize(run)
+                        if change and change["run"] == run["id"]:
+                            policy.require(
+                                change["revision"] == run["revision"],
+                                "Register changed. Refresh before editing.",
+                            )
+                            event = dict(
+                                run=run["id"],
+                                id=change["id"],
+                                new=change["new"],
+                                reason=change["reason"],
+                                at=now(),
+                            )
+                            revise(run, event)
+                            event["history"] = run["history"][-1]
+                            records.save(journal, [*changes, event])
+                            return summarize(run)
+                        runs.append(run)
+        policy.require(not change, "Unknown run")
+        policy.require(len({r["id"] for r in runs}) == len(runs), "Duplicate run")
+        return runs
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def reply(self, code, data, mime="application/json"):
+        self.send_response(code)
+        self.send_header("Content-Type", mime + "; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';"
+            " connect-src 'self'; frame-ancestors 'none'; base-uri 'none';"
+            " form-action 'none'",
+        )
+        self.end_headers()
+        self.wfile.write(data)
+
+    def handle_request(self, write=False):
+        host = f"127.0.0.1:{self.server.server_port}"
+        if self.headers.get("Host") != host:
+            return self.reply(403, b"{}")
+        if not write and self.path == "/":
+            return self.reply(200, page(), "text/html")
+        if self.path != "/runs":
+            return self.reply(404, b"{}")
+        if not secrets.compare_digest(
+            self.headers.get("Authorization", "").encode(), b"Bearer " + self.server.token.encode()
+        ):
+            return self.reply(403, b"{}")
+        try:
+            edit = None
+            if write:
+                if (
+                    self.headers.get("Origin") != "http://" + host
+                    or self.headers.get("Content-Type") != "application/json"
+                ):
+                    return self.reply(403, b"{}")
+                length = int(self.headers["Content-Length"])
+                policy.require(0 < length <= 16384, "Invalid request size")
+                edit = json.loads(self.rfile.read(length))
+                policy.require(isinstance(edit, dict) and bool(edit), "Invalid edit")
+            data = self.server.portfolio.load(edit)
+            self.reply(200, json.dumps(data).encode())
+        except policy.RuleError as exc:
+            self.reply(409, json.dumps(dict(error=str(exc))).encode())
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            self.reply(409, b'{"error":"Check the workspace or wait for sync, then refresh."}')
+
+    def do_GET(self):
+        self.handle_request()
+
+    def do_POST(self):
+        self.handle_request(True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--work", action="append", type=Path, default=[])
+    parser.add_argument("--snapshot", action="append", type=Path, default=[])
+    parser.add_argument("--port", type=int, default=8765)
+    args = parser.parse_args()
+    paths = [p.resolve(strict=True) for p in args.snapshot + args.work]
+    if not paths or any(not (p / "session.json").is_file() for p in args.work):
+        parser.error("Supply saved --work directories or --snapshot JSON")
+    app = Portfolio(paths)
+    if not app.load():
+        parser.error("Sync a register before opening it")
+    with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        server.portfolio = app
+        server.token = secrets.token_urlsafe(32)
+        print(f"http://127.0.0.1:{server.server_port}/#{server.token}", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass
+
+
+if __name__ == "__main__":
+    main()

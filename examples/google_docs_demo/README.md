@@ -10,6 +10,7 @@ a private Doc, checking pre-run results and optionally simulating later results.
 
 ## Documentation
 
+- [Experiment dashboard](../dashboard/README.md) shows signatures, fulfillment and history across runs.
 - [How it works](HOW_IT_WORKS.md) explains each step and what to do after edits.
 - [Commands](#run-with-an-agent) cover setup, signing, verification and recovery.
 - [Specification](SPECIFICATION.md) defines the rules and limits.
