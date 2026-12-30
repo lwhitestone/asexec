@@ -9,6 +9,7 @@ from examples.google_docs_demo.policy import digest, require
 from examples.google_docs_demo.workflow import Workflow, observed
 
 from .__main__ import locked
+from .journal import verify_saved
 
 
 def proposed(app):
@@ -16,14 +17,45 @@ def proposed(app):
     require(not observed(app.work, s), "Do not revise a frozen execution")
     changes = records.load_json(app.work / "dashboard-changes.json")
     rows = [p.copy() for p in s["register"]]
+    pending = {}
     for edit in changes:
         if edit["run"] != s["run"]:
             continue
-        row = next(p for p in rows if p["id"] == edit["id"])
-        if edit["new"] is None:
-            rows.remove(row)
-        else:
-            row["commitment"] = edit["new"]
+        pid = edit["id"]
+        kind = edit.get("kind")
+        if kind == "delete":
+            pending[pid] = edit["after"]
+        elif kind in ("approveDelete", "declineDelete"):
+            require(pending.pop(pid, None) == edit["before"], "Deletion request changed")
+            verify_saved(app.work, edit)
+            if kind == "approveDelete":
+                row = next(p for p in rows if p["id"] == pid)
+                require(row["commitment"] == edit["before"]["text"], "Promise changed")
+                rows.remove(row)
+        elif kind == "withdrawDelete":
+            pending.pop(pid, None)
+        elif kind == "add":
+            new = edit["after"]
+            rows.append(
+                dict(
+                    id=pid,
+                    clauses=new["clauses"],
+                    commitment=new["text"],
+                    actors=[a["name"] for a in new["signers"]],
+                    evidence=new["need"],
+                    applies={
+                        "approval": "Approval",
+                        "before": "Before launch",
+                        "post": "After run",
+                    }[new["phase"]],
+                )
+            )
+        elif kind in ("edit", None):
+            row = next(p for p in rows if p["id"] == pid)
+            if kind is None:
+                require(edit["new"] is not None, "Review legacy deletions in Docs")
+            row["commitment"] = edit["after"]["text"] if kind else edit["new"]
+    require(not pending, "Resolve pending deletions first")
     text = docs.register(rows, custom=True)
     require(rows and text != s["text"], "No pending revision or empty register")
     require(docs.parse_register(text, custom=True) == rows, "Review invalid draft")

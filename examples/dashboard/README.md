@@ -1,6 +1,6 @@
 # Local experiment dashboard
 
-From the checkout root on Linux, point the dashboard at one or more private
+With Node.js 22 and Python 3.12+ available on Linux, from the checkout root, point the dashboard at one or more private
 [Risk Plan Signing](../google_docs_demo/README.md) work directories. Each needs
 a saved practice or document commitments register.
 
@@ -13,6 +13,37 @@ Open the private link printed by the command. A fresh access token is generated
 on each start. Keep the terminal open and stop with Ctrl+C. The browser stores
 the token in this tab and removes it from the address bar. The server listens
 only on 127.0.0.1. No remote fonts, analytics or external scripts are loaded.
+
+Node runs the same offline editing rules used by the private web preview.
+No npm install is required. The dashboard reads only the paths you supply.
+
+## Keyboard and review
+
+Press **?** for the full list. Use Up and Down to select, Enter to open, Escape
+to close and / to search. Use **N** to add a promise, **F** to record an
+outcome and evidence, **C** to attach a comment and **R** to request signatures.
+Use **Ctrl/Command + Enter** to confirm a form. Hover over evidence or focus
+its excerpt to read the full text. Open the promise for the complete record.
+
+The overview counts each experiment in one stage. The pre-run and post-run
+columns remain independent. **Q** lists outstanding requests. In a demo,
+choose a signer and sign or decline. Each action records the operator and
+the role separately. A single operator can simulate several people. These
+decisions do not generate AsExec signatures or send messages.
+
+For a native register, requests and results entered here are drafts. Apply
+promise changes, then use the existing AsExec review, report and signature
+workflow. Transfer the reviewed observations to the corresponding fulfillment
+cells. Confirm them using the normal [signing steps](../google_docs_demo/QUICKSTART.md).
+The web server never reads private keys. Refresh after native changes.
+
+Use **H** for history and **X** to export JSON while history is open. Each new
+dashboard change includes the run, sequence, time, actor, affected promise,
+before and after values and completion checks. A correction supersedes the
+previous result and its signatures. Comments leave both checks unchanged.
+The signed records, imported register and dashboard journal are separate.
+Older imports can lack a requester or an exact signing time. An audit export
+contains private register information. Keep it in protected storage.
 
 ## Reading a register
 
@@ -55,7 +86,21 @@ these files private. A minimal example follows.
 
 ## Revising a promise
 
-Select the row, choose **Edit promise** or **Delete promise** and give a reason.
+Choose **Edit** or press Delete and give a reason. Delete creates a request
+for a named signer. The promise remains active and completion is blocked.
+The requester can withdraw the request. The signer can decline or approve.
+In a native workspace, review and sign the specific decision at the terminal
+using the assigned signer’s registered local key.
+
+```sh
+uv run python -m examples.dashboard.decide --work "$work" P2
+```
+
+An approved deletion moves the old row to the bottom and preserves its
+evidence and signatures in history. The underlying plan still requires review.
+A local demo operator may possess multiple keys. Separate custody of keys and
+enforcement of independent human approval are company deployment requirements.
+
 Both checks turn false for the draft. Prior signatures remain historical.
 Completed and interrupted runs are frozen. The local journal lives in
 `dashboard-changes.json` in the work directory or beside a snapshot as
@@ -77,6 +122,23 @@ plan if a duty has changed or been retired. Deleting a row cannot waive a duty.
 Follow the [sync and review steps](../google_docs_demo/QUICKSTART.md) for the
 new register and fresh signatures, then refresh the dashboard. A snapshot has
 no linked signing workspace and cannot be applied.
+
+## Private hosted preview
+
+The private Sites deployment runs the same actions against a copy of the
+register. Its worker stores an insert-only sequence of events in D1, with one
+sequence per run. Conflicting edits require a refresh. The site owner can
+run through demo decisions without access to the machine or signing keys.
+The database is separate from the local journal. The application provides
+no update or removal endpoint for audit entries. This does not prevent a
+database administrator from modifying storage.
+
+The portable worker source and table definition live in `sites/`. Its build
+consumes `actions.js`, rendered `dashboard.html` from `page(hosted=True)` and
+an explicitly selected `registers.json` array of private display data. Keep
+these generated inputs and the resulting bundle out of GitHub. The hosted
+runtime must enforce owner-only access and inject the authenticated identity.
+Changing the initial register under an existing journal needs reconciliation.
 
 ## Company deployment
 

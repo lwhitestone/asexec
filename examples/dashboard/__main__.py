@@ -12,16 +12,19 @@ from threading import Lock
 
 from examples.google_docs_demo import policy, records
 
-from .model import now, revise, snapshot, summarize, workspace
+from .journal import DECISIONS, process, verify_saved
+from .model import snapshot, summarize, workspace
 
 HERE = Path(__file__).parent
 
 
-def page(preview=None):
+def page(preview=None, *, hosted=False):
     html = (HERE / "index.html").read_text()
     data = json.dumps(preview).replace("<", r"\u003c")
     return (
         html.replace("/* STYLE */", (HERE / "style.css").read_text())
+        .replace("/* HOSTED */", json.dumps(hosted))
+        .replace("/* ACTIONS */", (HERE / "actions.js").read_text())
         .replace("/* APP */", (HERE / "app.js").read_text())
         .replace("/* DATA */", data)
     ).encode()
@@ -43,7 +46,7 @@ class Portfolio:
         self.paths = paths
         self.lock = Lock()
 
-    def load(self, change=None):
+    def load(self, change=None, *, proof=None):
         runs = []
         with self.lock:
             for path in self.paths:
@@ -56,17 +59,36 @@ class Portfolio:
                         journal = path.with_suffix(".changes.json")
                     changes = records.load_json(journal) if journal.exists() else []
                     for run in source:
+                        replay = []
                         for event in changes:
-                            if event["run"] == run["id"] and run["editable"]:
-                                revise(run, event)
-                            elif event["run"] in [run["id"], *run.get("prior_runs", [])]:
-                                run["history"].append(event["history"])
-                                run["events"].append(
-                                    dict(
-                                        at=event["at"],
-                                        message=f"Draft {event['id']}. {event['reason']}",
-                                    )
+                            if event["run"] != run["id"] and event["run"] not in run.get(
+                                "prior_runs", []
+                            ):
+                                continue
+                            if not event.get("kind"):
+                                # Existing v1 drafts keep their original wording and audit entries.
+                                from .model import revise
+
+                                if event["run"] == run["id"] and run["editable"]:
+                                    revise(run, event)
+                                else:
+                                    run["history"].append(event["history"])
+                                continue
+                            if event["run"] == run["id"] and (
+                                run["editable"]
+                                or (
+                                    run.get("canReport")
+                                    and (event.get("after") or {}).get("phase") == "post"
+                                    and event["kind"] in ("result", "request")
                                 )
+                            ):
+                                if not run["demo"] and event["kind"] in DECISIONS:
+                                    verify_saved(path, event)
+                                replay.append(event)
+                            else:
+                                run["events"].append(event)
+                        if replay:
+                            process(path, run, replay)
                         run["history"].sort(key=lambda c: c["at"] or "")
                         run["events"].sort(key=lambda c: c["at"] or "")
                         summarize(run)
@@ -75,15 +97,7 @@ class Portfolio:
                                 change["revision"] == run["revision"],
                                 "Register changed. Refresh before editing.",
                             )
-                            event = dict(
-                                run=run["id"],
-                                id=change["id"],
-                                new=change["new"],
-                                reason=change["reason"],
-                                at=now(),
-                            )
-                            revise(run, event)
-                            event["history"] = run["history"][-1]
+                            event = process(path, run, [], change, proof, len(changes) + 1)
                             records.save(journal, [*changes, event])
                             return summarize(run)
                         runs.append(run)
@@ -133,7 +147,7 @@ class Handler(BaseHTTPRequestHandler):
                 ):
                     return self.reply(403, b"{}")
                 length = int(self.headers["Content-Length"])
-                policy.require(0 < length <= 16384, "Invalid request size")
+                policy.require(0 < length <= 49152, "Invalid request size")
                 edit = json.loads(self.rfile.read(length))
                 policy.require(isinstance(edit, dict) and bool(edit), "Invalid edit")
             data = self.server.portfolio.load(edit)

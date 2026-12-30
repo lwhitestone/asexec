@@ -4,7 +4,7 @@ import json
 from datetime import UTC, datetime
 from functools import lru_cache
 
-from examples.google_docs_demo import activity, policy, records
+from examples.google_docs_demo import activity, history, policy, records
 from examples.google_docs_demo.policy import digest, require
 from examples.google_docs_demo.workflow import Workflow, observed
 
@@ -31,7 +31,13 @@ def fulfilled(row):
 
 def summarize(run):
     rows = run["rows"]
-    complete = bool(rows) and not run["blockers"] and all(approved(r) for r in rows)
+    complete = (
+        bool(rows)
+        and not run["blockers"]
+        and not run.get("retired")
+        and not (run.get("draft") and not run["demo"])
+        and all(approved(r) and not r.get("deletion") for r in rows)
+    )
     run["pre"] = complete and all(fulfilled(r) for r in rows if r["phase"] != "post")
     run["post"] = bool(
         run["pre"]
@@ -142,11 +148,96 @@ def verified(app, version, attempt):
 def milestones(work, stamp, session_stamp):
     # The private journal can be large. Expose the same summaries as the Doc, never raw events.
     events = []
-    for at, run, message, count in activity.milestones(Workflow(work, None)):
+    app = Workflow(work, None)
+    for at, run, message, count in activity.milestones(app):
         if message in ("promise", "pre-run", "post-run"):
             message = "Collected " + activity.count(count, message + " signature") + "."
         events.append(dict(at=at, run=run, message=message))
-    return events
+    # Preserve each receipt separately, even when the Doc groups a whole batch.
+    snapshots = {v["snapshot"]["run"]: v["snapshot"] for v in app.state["versions"]}
+    times = {e["run"]: e["at"] for e in app.state["events"] if e["event"] == "proposed"}
+    previous = {}
+    for snap in snapshots.values():
+        rows = {row["id"]: row for row in snap["register"]}
+        for pid in sorted(rows.keys() | previous.keys()):
+            if rows.get(pid) == previous.get(pid):
+                continue
+            label = "Added" if pid not in previous else "Removed" if pid not in rows else "Revised"
+            events.append(
+                dict(
+                    run=snap["run"],
+                    at=times.get(snap["run"]),
+                    kind="revision",
+                    id=pid,
+                    version=snap["number"],
+                    before=previous.get(pid),
+                    after=rows.get(pid),
+                    message=f"{label} {pid} in register v{snap['number']}",
+                )
+            )
+        previous = rows
+    reports = {}
+    for e in history.events(work):
+        run = e.get("run")
+        if run not in snapshots:
+            continue
+        s = snapshots[run]
+        kind = e["event"]
+        info = e.get("detail", {})
+        if kind == "start" and e.get("operation") == "report":
+            reports[e["call"]] = e["inputs"].get("actor")
+        if kind in ("signed", "restored signature"):
+            name = s["registry"].get(e["actor"], {}).get("name", e["actor"])
+            events.append(
+                dict(
+                    run=run,
+                    at=e.get("signed_at") or e["at"],
+                    actor=name,
+                    id=e.get("promise"),
+                    kind=kind,
+                    phase=e.get("phase", "unspecified"),
+                    version=s["number"],
+                    message=(
+                        f"{e.get('promise')} · {e.get('phase', 'unspecified')} · {kind} by {name}"
+                    ),
+                )
+            )
+        if info.get("event") == "requested" or (
+            kind == "finish" and e.get("operation") == "report"
+        ):
+            report = e.get("result") or {}
+            phase = report.get("phase", "promise")
+            requester = reports.get(e["call"])
+            for row in s["register"]:
+                if phase != "promise" and policy.PHASES.get(row["applies"]) != phase:
+                    continue
+                events.append(
+                    dict(
+                        run=run,
+                        at=info.get("at", e["at"]),
+                        outcome=report.get("outcomes", {}).get(row["id"]),
+                        evidence=report.get("evidence", {}).get(row["id"]),
+                        actor=requester,
+                        kind="nativeRequest",
+                        phase=phase,
+                        id=row["id"],
+                        version=s["number"],
+                        names=row["actors"],
+                        message=f"{row['id']} · {phase} signatures requested",
+                    )
+                )
+    return sorted(events, key=lambda e: e["at"] or "")
+
+
+def detailed_rows(s, check, evidence, events):
+    for p in projection(s, check, evidence):
+        for e in events:
+            if e.get("kind") == "nativeRequest" and e.get("run") == s["run"] and e["id"] == p["id"]:
+                field = "promiseRequest" if e["phase"] == "promise" else "fulfillmentRequest"
+                p[field] = e
+                if field == "fulfillmentRequest" and p["note"]:
+                    p["record"] = dict(id=s["run"] + "-" + p["id"], actor=e["actor"], at=e["at"])
+        yield p
 
 
 def workspace(work):
@@ -179,7 +270,7 @@ def workspace(work):
             title=s["plan"].strip().splitlines()[0],
             version=s["number"],
             doc=s["doc"],
-            rows=list(projection(s, check, evidence)),
+            rows=list(detailed_rows(s, check, evidence, events)),
             read=times.get(s["run"]),
             started=(attempt or {}).get("start"),
             finished=None if end.get("stop") else end.get("end"),
@@ -188,6 +279,12 @@ def workspace(work):
             stopped=bool(end.get("stop") or (attempt or {}).get("unknown")),
             post_issue=check.get("post_issue"),
             editable=not attempt and v is app.current,
+            canReport=bool(
+                end
+                and not end.get("stop")
+                and v is app.current
+                and not (work / "files" / records.prefix(s) / "results.json").exists()
+            ),
             demo=False,
             practice=bool(s.get("practice")),
             blockers=blockers,
@@ -203,6 +300,18 @@ def snapshot(path):
     # A Doc table is illustrative. Its check marks are not verified AsExec records.
     data = json.loads(path.read_text())
     data.setdefault("events", [])
+    # Imported rows are observations, not newly created signatures.
+    for p in data["rows"]:
+        data["events"].append(
+            dict(
+                id=p["id"],
+                at=data.get("checked"),
+                kind="import",
+                actor=None,
+                message=f"{p['id']} · Imported register entry",
+                after=p.copy(),
+            )
+        )
     require(len({r["id"] for r in data["rows"]}) == len(data["rows"]), "Duplicate promise")
     for row in data["rows"]:
         require(row["phase"] in ("approval", "before", "post"), "Invalid timing")

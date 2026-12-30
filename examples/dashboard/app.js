@@ -20,7 +20,7 @@ const date = (t) =>
     : "—";
 const phases = { before: "Pre-run", post: "Post-run", approval: "Approval" };
 const count = (rows, predicate) => rows.filter(predicate).length;
-const approved = (row) => row.signers.length && row.signers.every((s) => s.status === "approved");
+const approved = signatureComplete;
 const allSigners = (r) => r.rows.flatMap((row) => row.signers);
 const signed = (r) => count(allSigners(r), (s) => s.status === "approved");
 const needed = (r) => r.rows.filter((row) => row.phase !== "approval").flatMap((row) => row.signers);
@@ -44,33 +44,29 @@ const flag = (value, waiting = false) =>
 const sub = (text) => '<div class="sub clip">' + escape(text) + "</div>";
 const closeBtn = '<button id="close" aria-label="Close">×</button>';
 const search = '<input type="search" id="search" aria-label="Search" placeholder="Search">';
-const status = (r) =>
-  r.stopped
-    ? "Stopped"
-    : r.draft
-      ? "In review"
-      : r.post
-        ? "Closed"
-        : r.finished
-          ? "Awaiting results"
-          : r.demo
-            ? "Simulation"
-            : r.pre
-              ? "Checks passed"
-              : "Needs review";
+const stages = {
+  review: "Needs review",
+  pre: "Pre-run complete",
+  open: "Awaiting closeout",
+  closed: "Closed",
+};
+const stage = (r) =>
+  r.stopped ? "review" : r.post ? "closed" : r.finished ? "open" : r.pre ? "pre" : "review";
+const status = (r) => (r.stopped ? "Stopped" : stages[stage(r)]);
+let selection = 0;
 let runs = [],
   active,
   filter = "all",
   token = "",
   busy = false,
   timer;
-if (!preview) {
+if (!preview && !hosted) {
   token = location.hash.slice(1) || sessionStorage.getItem("asexec");
   history.replaceState(null, "", location.pathname);
   if (token) sessionStorage.setItem("asexec", token);
 }
-$("mode").textContent = preview ? "Interactive preview" : "Local workspace";
-$("refresh").textContent = preview ? "↻  Reset preview" : "↻  Refresh";
+$("mode").textContent = hosted ? "Private preview" : preview ? "Offline preview" : "Local workspace";
+$("refresh").textContent = "Refresh";
 function toast(msg) {
   $("toast").textContent = msg;
   $("toast").hidden = false;
@@ -80,7 +76,11 @@ function toast(msg) {
 async function api(edit) {
   const response = await fetch("/runs", {
     method: edit ? "POST" : "GET",
-    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    headers: {
+      ...(!hosted ? { Authorization: "Bearer " + token } : {}),
+      "Content-Type": "application/json",
+      "X-AsExec": "dashboard",
+    },
     body: edit ? JSON.stringify(edit) : undefined,
   });
   const data = await response.json();
@@ -92,7 +92,9 @@ async function refresh() {
   $("refresh").disabled = true;
   main.innerHTML = '<div class="empty">Reading saved registers…</div>';
   try {
-    runs = preview ? structuredClone(preview) : await api();
+    runs = preview
+      ? JSON.parse(localStorage.getItem("asexec-v2") || "null") || structuredClone(preview)
+      : await api();
     openRun(active?.id);
   } catch (e) {
     runs = [];
@@ -106,6 +108,7 @@ async function refresh() {
 function openRun(id) {
   active = runs.find((r) => r.id === id);
   filter = "all";
+  selection = 0;
   $("crumb").textContent = active?.title || "";
   $("crumb").className = "clip";
   main.className = active ? "" : "list";
@@ -122,12 +125,18 @@ function bindTable(render, pick) {
     const items = render($("search").value.trim().toLowerCase());
     $("body").innerHTML =
       items.join("") || '<tr><td class="empty" colspan="9">No matching entries</td></tr>';
+    wireEvidence();
+    markSelection(0);
     $("body")
       .querySelectorAll("tr[data-id]")
       .forEach((tr) => {
-        tr.onclick = () => pick(tr.dataset.id);
+        tr.onfocus = () => markSelection(tr.sectionRowIndex);
+        tr.onclick = () => {
+          markSelection(tr.sectionRowIndex);
+          pick(tr.dataset.id);
+        };
         tr.onkeydown = (e) => {
-          if (["Enter", " "].includes(e.key)) {
+          if (e.target === tr && ["Enter", " "].includes(e.key)) {
             e.preventDefault();
             tr.click();
           }
@@ -139,24 +148,25 @@ function bindTable(render, pick) {
   return update;
 }
 function portfolio() {
-  const items = [
-    ["Experiments", runs.length, "#414bcc"],
-    ["Pre-run complete", count(runs, (r) => r.pre), "#0b9568"],
-    ["Needs pre-run review", count(runs, (r) => !r.pre), "#d68b22"],
-    ["Post-run complete", count(runs, (r) => r.post), "#7857bd"],
-  ];
+  const items = Object.entries(stages).map(([key, label], i) => [
+    label,
+    count(runs, (r) => stage(r) === key),
+    ["#d68b22", "#414bcc", "#7880a6", "#0b9568"][i],
+  ]);
   main.innerHTML = `
-        <h1>Experiments</h1><p class="sub">Promise and evidence checks across runs. All times UTC.</p>
+        <h1>Experiments (${runs.length})</h1><p class="sub">Promise and evidence checks across runs. All times UTC.</p>
         <div class="stats">${items.map(([name, n, color]) => `<div class="stat"><div class="flex"><span class="dot" style="background:${color}"></span>${name}</div><strong>${n}</strong></div>`).join("")}</div>
         <div class="box"><div class="tools"><h2>All runs</h2><div class="actions">${search}
-        <select id="scope" aria-label="Filter runs"><option value="all">All checks</option>
-        <option value="review">Needs pre-run review</option><option value="open">Awaiting closeout</option>
-        <option value="closed">Post-run complete</option></select></div></div>
+        <select id="scope" aria-label="Filter runs"><option value="all">All stages</option>${Object.entries(
+          stages,
+        )
+          .map(([k, v]) => `<option value="${k}">${v}</option>`)
+          .join("")}</select></div></div>
         <div style="overflow:auto"><table class="portfolio"><colgroup>
         <col><col style="width:140px"><col style="width:115px"><col style="width:115px"><col style="width:140px"><col style="width:160px"><col style="width:36px">
         </colgroup><thead><tr><th>Experiment</th><th>Stage</th><th>Pre-run done</th><th>Post-run done</th>
         <th>Promises signed</th><th>Register read · UTC</th><th></th></tr></thead><tbody id="body"></tbody></table></div></div>
-        <div class="caption">Pre-run checks cover every promise signature and all required pre-run evidence. Only a completed run can pass post-run checks. These checks do not authorize launch.</div>`;
+        <div class="caption">Pre-run checks cover every promise signature and all required pre-run evidence. Only a completed run can pass post-run checks.</div>`;
   const update = bindTable(
     (q) =>
       runs
@@ -164,7 +174,7 @@ function portfolio() {
           const scope = $("scope").value;
           return (
             (r.title + " " + r.id + " " + status(r)).toLowerCase().includes(q) &&
-            { all: true, review: !r.pre, open: r.finished && !r.post, closed: r.post }[scope]
+            (scope === "all" || stage(r) === scope)
           );
         })
         .map((r) => {
@@ -175,7 +185,7 @@ function portfolio() {
             .map((x) => x[0])
             .join("");
           return `<tr tabindex="0" data-id="${escape(r.id)}"><td><div class="flex"><div class="portrait">${escape(initials)}</div>
-        <div class="clip"><div class="name">${escape(r.title)}</div>${sub("Register v" + r.version + " · " + r.rows.length + " promises" + (r.demo ? " · Doc snapshot" : " · " + (r.practice ? "Practice · " : "") + r.id.slice(0, 8)))}</div></div></td>
+        <div class="clip"><div class="name">${escape(r.title)}</div>${sub("Register v" + r.version + " · " + r.rows.length + " promises" + (r.demo ? " · Simulation" : " · " + (r.practice ? "Practice · " : "") + r.id.slice(0, 8)))}</div></div></td>
         <td>${pill(r.draft ? "wait" : r.demo ? "post" : r.post ? "good" : r.pre ? "before" : "wait", status(r))}</td>
         <td>${flag(r.pre)}</td><td>${flag(r.post, !r.finished)}</td>
         <td>${n} / ${r.rows.length}<div class="bar"><div style="width:${(100 * n) / (r.rows.length || 1)}%"></div></div></td>
@@ -186,10 +196,13 @@ function portfolio() {
   $("scope").onchange = update;
 }
 function outcome(row) {
+  if (row.deletion) return state("wait", "Deletion pending");
+  if (row.request) return state("before", "Requested");
   if (row.edited) return state("wait", "Needs review");
   if (row.phase === "approval")
     return approved(row) ? state("good", "Approved") : state("wait", "Pending");
   if (row.outcome === "simulated") return state("before", "Simulated");
+  if (row.record && !done(row) && row.outcome === "fulfilled") return state("wait", "Needs signature");
   if (done(row)) return state("good", "Fulfilled");
   if (!row.outcome) return state(row.phase === "post" ? "neutral" : "wait", "Pending");
   return state("bad", row.outcome === "fulfilled" ? "Check signatures" : row.outcome);
@@ -211,7 +224,11 @@ function registerRow(row) {
           row.phase === "approval"
             ? '<span class="muted">—</span>'
             : row.note
-              ? '<span title="' + escape(row.note) + '">▤ &nbsp;View</span>'
+              ? '<button class="snippet" data-note="' +
+                escape(row.id) +
+                '">' +
+                escape(row.note.replace(/^SIMULATED EVIDENCE ONLY\s*—\s*/i, "")) +
+                "</button>"
               : '<span class="muted">Pending</span>'
         }</td>
         <td>${
@@ -256,13 +273,13 @@ function detail() {
     all: () => true,
     before: (p) => p.phase !== "post",
     post: (p) => p.phase === "post",
-    missing: (p) => !done(p),
+    missing: (p) => p.deletion || p.request || !done(p),
   };
   const link = /^[\w-]+$/.test(r.doc)
     ? `<a target="_blank" rel="noreferrer" href="https://docs.google.com/document/d/${r.doc}/edit">Google Doc ↗</a>`
     : "";
   main.innerHTML = `<div class="heading"><div class="title"><h1 class="clip" title="${escape(r.title)}">${escape(r.title)}</h1>
-        ${sub("Register v" + r.version + " · " + (r.draft ? "Local draft · review and re-sign required" : r.notice))}</div>
+        ${sub("Register v" + r.version + " · " + (r.draft ? "Changes in review" : r.notice))}</div>
         <div class="gates">${gates.map(([title, yes, info], i) => `<button class="gate" data-check="${i}"><div style="text-align:left"><b>${title}</b><small>${info}</small></div>${flag(yes, i && !r.finished)}</button>`).join("")}</div></div>
         <div class="box"><div class="tools"><div class="filters">${Object.entries({
           all: "All promises",
@@ -275,8 +292,8 @@ function detail() {
               `<button data-filter="${k}" class="${k === "all" ? "active" : ""}">${v} <span>${count(r.rows, match[k])}</span></button>`,
           )
           .join("")}</div>
-        <div class="actions">${search}<button id="history">◷ &nbsp;History</button>${link}</div></div>
-        <div class="scroll"><table><colgroup><col style="width:55px"><col><col style="width:90px"><col style="width:21%"><col style="width:131px"><col style="width:91px"><col style="width:152px"><col style="width:32px"></colgroup>
+        <div class="actions">${search}<button id="history">History</button>${link}<button id="queue">Requests (${r.rows.filter((p) => p.deletion || p.request).length})</button>${r.editable ? '<button id="add" class="primary">+ Promise</button>' : ""}</div></div>
+        <div class="scroll"><table><colgroup><col style="width:55px"><col><col style="width:90px"><col style="width:17%"><col style="width:138px"><col style="width:16%"><col style="width:152px"><col style="width:32px"></colgroup>
         <thead><tr><th>ID</th><th>${r.demo ? "Promise summary" : "Promise"}</th><th>Due</th><th>Promise signatures</th><th>Fulfillment</th><th>Evidence</th><th>Fulfillment signatures</th><th></th></tr></thead>
         <tbody id="body"></tbody></table></div>
         <div class="historyline"><button id="changes">Edited &amp; deleted (${r.history.length})</button>
@@ -318,9 +335,12 @@ function detail() {
   );
   main.querySelectorAll("[data-check], #checks").forEach((b) => (b.onclick = checks));
   $("changes").onclick = changes;
-  $("history").onclick = timeline;
+  $("history").onclick = () => timeline();
+  if ($("add")) $("add").onclick = () => promiseForm();
+  $("queue").onclick = queue;
 }
 function panel(title, content, actions = "") {
+  hover.hidden = true;
   drawer.innerHTML = `<div class="panelhead"><h2 id="panelTitle">${escape(title)}</h2><span class="space"></span>${closeBtn}</div>
         <div class="panelbody">${content}</div>${actions ? '<div class="panelend">' + actions + "</div>" : ""}`;
   $("close").onclick = () => drawer.close();
@@ -330,17 +350,6 @@ function panel(title, content, actions = "") {
 drawer.onclick = (e) => {
   if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) drawer.close();
 };
-function timeline() {
-  const r = active;
-  const events = [...(r.events || [])].reverse();
-  panel(
-    "History",
-    `<section><h3>${escape(r.title)} · UTC</h3><p class="sub">${escape(r.notice)}</p></section>
-        <section class="timeline">${events.map((e) => `<div class="event"><time>${date(e.at)}</time><p>${escape(e.message)}</p></div>`).join("") || "No recorded events"}</section>`,
-    '<button id="seeChanges">Edited &amp; deleted</button>',
-  );
-  $("seeChanges").onclick = changes;
-}
 function lastChange(c) {
   return c.id + (c.new === null ? " deleted" : " edited") + " · " + c.reason;
 }
@@ -361,7 +370,7 @@ function changes() {
       .join("") || "No edits or deletions recorded.",
     '<button id="seeHistory">Full history</button>',
   );
-  $("seeHistory").onclick = timeline;
+  $("seeHistory").onclick = () => timeline();
 }
 function checks() {
   const r = active;
@@ -378,7 +387,7 @@ function checks() {
         <p>${count(after, done)} of ${after.length} post-run results fulfilled<br>${count(n, (s) => s.result)} of ${n.length} fulfillment signatures${r.demo ? " shown in the demo" : ""}</p></section>
         <section><h3>Run details · UTC</h3><p>Register read &nbsp; ${date(r.read)}<br>Checked &nbsp; ${date(r.checked)}<br>Started &nbsp; ${date(r.started)}<br>Finished &nbsp; ${date(r.finished)}</p>
         <p class="sub">${escape(r.notice)}</p>
-        <div class="alert">These checks do not authorize launch. ${r.demo ? "The document shows example signatures only." : "Use AsExec verification before acting."}</div>
+
         ${r.post_issue ? "<p>" + escape(r.post_issue) + "</p>" : ""}
         ${r.blockers.map((msg) => "<p>" + escape(msg) + "</p>").join("")}</section>`,
   );
@@ -389,151 +398,464 @@ function signatures(row) {
       .map(
         (s) => `<div class="signer"><b>${escape(s.name)}</b>
         <div class="flex">${state(s.status === "approved" ? "good" : "wait", s.status === "approved" ? "Promise signed" : s.status === "stale" ? "New signature required" : s.status)}
-        <small>${s.at ? date(s.at) + " UTC" : ""}</small></div>
-        ${row.phase === "approval" ? "" : `<div class="flex">${state(row.outcome === "simulated" ? "before" : s.result === "fulfilled" ? "good" : s.result ? "bad" : "wait", s.result ? (row.outcome === "simulated" ? "Demo signature · " : "Fulfillment signed · ") + s.result : "Fulfillment pending")}<small>${s.resultAt ? date(s.resultAt) + " UTC" : ""}</small></div>`}</div>`,
+        <small>${s.at ? stamp(s.at) : s.status === "approved" ? "Time unavailable" : ""}</small></div>
+        ${row.phase === "approval" ? "" : `<div class="flex">${state(row.outcome === "simulated" ? "before" : s.result === "fulfilled" ? "good" : s.result ? "bad" : "wait", s.result ? (row.outcome === "simulated" ? "Demo signature · " : "Fulfillment signed · ") + s.result : "Fulfillment pending")}<small>${s.resultAt ? stamp(s.resultAt) : s.result ? "Time unavailable" : ""}</small></div>`}</div>`,
       )
       .join("") || "No signers assigned"
   );
 }
-function inspect(row) {
-  const buttons = active.editable
-    ? '<button class="danger" id="remove">Delete promise</button><div class="space"></div><button class="primary" id="edit">Edit promise</button>'
-    : "Frozen run · read-only";
-  panel(
-    "Promise " + row.id,
-    `<section><span class="tag ${escape(row.phase)}">${phases[row.phase]}</span>
-        <h2>${escape(row.text)}</h2>${outcome(row)}</section><section><h3>Signatures</h3>${signatures(row)}
-        ${row.phase === "approval" ? sub("No separate fulfillment signature required.") : ""}</section>
-        ${
-          row.phase !== "approval"
-            ? `<section><h3>Evidence required</h3><p>${escape(row.need || "Signed result")}</p></section>
-        <section><h3>Fulfillment &amp; evidence</h3><p>${escape(row.note || "No evidence recorded yet.")}</p></section>`
-            : ""
-        }
-        <section class="sub">${escape(active.notice)}</section>`,
-    buttons,
-  );
-  if (active.editable) {
-    $("remove").onclick = () => edit(row, true);
-    $("edit").onclick = () => edit(row, false);
-  }
+
+const stamp = (t) =>
+  t ? new Date(t).toISOString().replace("T", " ").replace("Z", " UTC") : "Not recorded";
+const button = (id, label, cls = "") => `<button id="${id}" class="${cls}">${escape(label)}</button>`;
+const label = (id, title) => `<label for="${id}">${escape(title)}</label>`;
+const area = (id, title, value = "", rows = 3) =>
+  label(id, title) + `<textarea rows="${rows}" id="${id}">${escape(value)}</textarea>`;
+const input = (id, title, value = "") =>
+  label(id, title) + `<input id="${id}" value="${escape(value)}">`;
+const options = (id, title, pairs, selected) =>
+  label(id, title) +
+  `<select id="${id}">${pairs.map(([k, v]) => `<option value="${escape(k)}" ${k === selected ? "selected" : ""}>${escape(v)}</option>`).join("")}</select>`;
+const jsonBlock = (title, v) =>
+  `<details><summary>${escape(title)}</summary><pre>${escape(JSON.stringify(v, null, 2))}</pre></details>`;
+const when = (title, person, at) =>
+  `<p class="sub">${escape(title)} · ${escape(person || "Unknown")} · ${escape(person === "Unknown (batch)" ? date(at) + " UTC" : stamp(at))}</p>`;
+function record(p) {
+  const req = p.fulfillmentRequest;
+  return `<section><h3>Fulfillment · ${escape(p.record?.id || "Imported record")}</h3>
+    ${outcome(p)}${when("Recorded", p.record?.actor, p.record?.at)}
+    ${when("Requested", req?.actor, req?.at)}
+    <p>${escape(p.note || "No evidence recorded")}</p>
+    ${p.signers.map((s) => when(s.result ? "Signed" : "Awaiting signature", s.name, s.resultAt)).join("")}</section>`;
 }
-function edit(row, remove) {
-  const action = remove ? "Delete" : "Edit";
+function timeline(id) {
+  const r = active,
+    all = [...r.events].reverse();
+  const events = id ? all.filter((e) => e.id === id) : all;
   panel(
-    action + " " + row.id,
-    `<section>${
-      remove
-        ? "<p>" + escape(row.text) + "</p>"
-        : '<label class="label" for="new">Promise</label><textarea id="new" maxlength="3000" rows="5">' +
-          escape(row.text) +
-          "</textarea>"
-    }
-        <br><label class="label" for="reason">Reason for change</label><textarea id="reason" rows="3" maxlength="500" required></textarea></section>
-        <div class="alert">Both checks will turn to No. Previous wording and signatures stay in history. Review the revised plan and request fresh signatures.
-        ${remove ? "Deleting a row does not retire a duty required by the plan." : ""}</div>
-        <p>${preview ? "Preview changes last until reset or reload." : "Saved as a local draft. The Google Doc and signed records stay unchanged."}</p>
-        <p role="alert" id="error" style="color:var(--red)"></p>`,
-    '<button id="back">Cancel</button><span class="space"></span><button id="save" class="' +
-      (remove ? "danger" : "primary") +
-      '">' +
-      (remove ? "Confirm deletion" : "Save revision") +
-      "</button>",
+    id ? id + " history" : "History",
+    `<section><h3>${escape(r.title)} · UTC</h3>
+    ${input("eventSearch", "Filter by promise, actor, evidence or action")}
+    ${r.demo ? '<p class="sub">Imported Doc events have batch times. Timestamps for individual signatures were unavailable.</p>' : ""}</section>
+    <section class="timeline" id="entries"></section>`,
+    button("download", "Export audit JSON") +
+      button("seeChanges", "Edited & deleted") +
+      (id ? button("allEvents", "All history") : ""),
   );
-  $("back").onclick = () => inspect(row);
-  $("save").onclick = async () => {
-    const reason = $("reason").value.trim(),
-      text = remove ? null : $("new").value.trim();
-    if (!reason || (!remove && (!text || text === row.text || /[\n\r|]/.test(text)))) {
-      $("error").textContent =
-        "Add a reason and, for an edit, a changed promise on one line without a pipe.";
-      return;
-    }
-    const r = active;
-    $("save").disabled = true;
-    try {
-      if (preview) {
-        const at = new Date().toISOString();
-        r.history.push({
-          id: row.id,
-          text: row.text,
-          new: text,
-          owners: row.signers.map((s) => s.name).join(", "),
-          original: structuredClone(row),
-          reason,
-          at,
-        });
-        r.events.push({
-          at,
-          message: (remove ? "Deleted " : "Edited ") + row.id + " in preview. " + reason,
-        });
-        if (remove) r.rows = r.rows.filter((p) => p !== row);
-        else
-          Object.assign(row, {
-            text,
-            summary: "",
-            edited: true,
-            note: "",
-            outcome: "",
-            signers: row.signers.map((s) => ({ name: s.name, status: "stale", result: "" })),
-          });
-        Object.assign(r, {
-          pre: false,
-          post: false,
-          draft: true,
-          blockers: ["Review the revised register and re-sign."],
-        });
-      } else {
-        const updated = await api({ run: r.id, id: row.id, revision: r.revision, new: text, reason });
-        runs[runs.indexOf(r)] = updated;
-      }
-      drawer.close();
-      openRun(r.id);
-      toast("Change recorded in Edited & deleted");
-    } catch (e) {
-      $("error").textContent = e.message;
-      $("save").disabled = false;
-    }
+  const draw = () => {
+    const q = $("eventSearch").value.toLowerCase();
+    $("entries").innerHTML =
+      events
+        .filter((e) => JSON.stringify(e).toLowerCase().includes(q))
+        .map(
+          (e) =>
+            `<div class="event"><time>${escape(stamp(e.at))}</time><p>${escape(e.message)}</p>
+      <small>${escape(e.identity || e.actor || "Imported activity")}${e.seq ? " · #" + e.seq : ""}</small>
+      ${e.reason ? "<p>" + escape(e.reason) + "</p>" : ""}
+      ${e.kind ? jsonBlock("Full record · before and after", e) : jsonBlock("Source details", e)}</div>`,
+        )
+        .join("") || "No matching events.";
+  };
+  draw();
+  $("eventSearch").oninput = draw;
+  $("seeChanges").onclick = changes;
+  if (id) $("allEvents").onclick = () => timeline();
+  $("download").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), ...r }, null, 2)], {
+        type: "application/json",
+      }),
+    );
+    a.download = "asexec-" + r.id + "-audit.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
 }
-refresh();
+function queue() {
+  const rows = active.rows.filter((p) => p.request || p.deletion || requestType(p));
+  panel(
+    "Signature requests",
+    `<section><p>${active.demo ? "Choose a promise to request signatures or review as a demo signer." : "Requests stay in the local register. Complete the review and signing steps in AsExec."}</p></section>` +
+      (rows
+        .map(
+          (
+            p,
+          ) => `<section><h3>${escape(p.id)} · ${escape(p.deletion ? "Deletion" : p.request?.type || requestType(p))}</h3><p>${escape(p.text)}</p>
+    <p class="sub">${escape(p.deletion?.role || p.request?.names.join(", ") || "Ready to request")}</p>
+    <button data-pick="${escape(p.id)}">${p.request || p.deletion ? "Review" : "Open promise"}</button></section>`,
+        )
+        .join("") || "<section>No requests due.</section>"),
+  );
+  drawer
+    .querySelectorAll("[data-pick]")
+    .forEach((b) => (b.onclick = () => inspect(rows.find((p) => p.id === b.dataset.pick))));
+}
 
-// Review notes live only in the self-contained preview. Nothing is sent to a server.
-if (preview) {
-  const notes = [];
-  const feedback = document.createElement("button");
-  feedback.textContent = "Comment";
-  feedback.className = "primary";
-  $("refresh").before(feedback);
-  function comment() {
-    const location = active ? active.title : "Experiments";
-    panel(
-      "Preview comments",
-      `<section><h3>${escape(location)}</h3>
-            <label class="label" for="commentText">What would you change?</label>
-            <textarea id="commentText" rows="4" placeholder="Mention a promise ID or part of the screen"></textarea>
-            <button class="primary" id="addNote">Add comment</button>
-            <p class="sub">Comments stay in this tab until reload. Copy them into the chat to share feedback.</p></section>
-            <section><h3>All comments</h3><textarea readonly id="feedback" rows="8"></textarea>
-            <button id="copy">Copy comments</button></section>`,
+function inspect(p) {
+  const editable = active.editable && !p.deletion;
+  const report = editable || (active.canReport && p.phase === "post");
+  const d = p.deletion,
+    req = p.request;
+  const pending = d
+    ? `<section><h3>Deletion pending · ${escape(d.role)}</h3><p>${escape(d.reason)}</p>${when("Requested", d.actor, d.at)}
+    ${active.demo ? '<p class="sub">Review as ' + escape(d.role) + ' in this simulation.</p><div class="actions">' + button("approveDelete", "Approve deletion", "danger") + button("declineDelete", "Decline") + "</div>" : "<p>Waiting for the assigned signer’s local approval.</p>"}
+    ${button("withdrawDelete", "Withdraw request")}</section>`
+    : "";
+  panel(
+    "Promise " + p.id,
+    `<section><span class="tag ${p.phase}">${phases[p.phase]}</span>
+    <h2>${escape(p.text)}</h2>${outcome(p)}
+    ${p.promiseRequest ? when("Promise signatures requested", p.promiseRequest.actor, p.promiseRequest.at) : ""}</section>
+    ${pending}
+    ${p.phase !== "approval" ? "<section><h3>Evidence required</h3><p>" + escape(p.need || "Signed result") + "</p></section>" + record(p) : ""}
+    <section><h3>Signatures</h3>${signatures(p)}
+    ${req ? `<div class="alert">${escape(req.type)} signatures requested from ${escape(req.names.join(", "))}${when("Requested", req.actor, req.at)}</div>` : ""}
+    ${
+      req && active.demo && !d
+        ? options(
+            "role",
+            "Review as demo signer",
+            req.names.map((n) => [n, n]),
+          ) +
+          '<div class="actions">' +
+          button("sign", "Sign (demo)", "primary") +
+          button("refuse", "Decline") +
+          "</div>"
+        : ""
+    }
+    </section>
+    <section>${editable ? button("comment", "Comment") : ""} ${button("rowHistory", "Promise history")}
+    ${active.events
+      .filter((e) => e.id === p.id && e.kind === "comment")
+      .map((e) => when("Comment", e.actor, e.at) + "<p>" + escape(e.reason) + "</p>")
+      .join("")}${jsonBlock("All record fields", p)}</section>
+    <div class="alert" id="error"></div>`,
+    (editable ? button("remove", "Delete…", "danger") + button("edit", "Edit") : "") +
+      (report && !d && p.phase !== "approval"
+        ? button("result", p.note ? "Edit fulfillment" : "Add fulfillment")
+        : "") +
+      (report && !d && !req && requestType(p) ? button("request", "Request signatures", "primary") : ""),
+  );
+
+  $("rowHistory").onclick = () => timeline(p.id);
+  if ($("comment"))
+    $("comment").onclick = () =>
+      form(
+        p,
+        "Comment on " + p.id,
+        "<p>" +
+          escape(p.text) +
+          "</p>" +
+          area("note", "Comment") +
+          '<p class="sub">Saved to this promise and History. No signatures change.</p>',
+        "Save comment",
+        () => ({ kind: "comment", note: $("note").value }),
+      );
+  if ($("edit")) $("edit").onclick = () => promiseForm(p);
+  if ($("remove")) $("remove").onclick = () => deleteForm(p);
+  if ($("result")) $("result").onclick = () => resultForm(p);
+  if ($("request")) $("request").onclick = () => requestForm(p);
+  for (const kind of ["approveDelete", "declineDelete", "withdrawDelete", "sign", "refuse"]) {
+    if ($(kind))
+      $(kind).onclick = () => {
+        const reason = kind === "refuse" ? prompt("Reason for declining") : "";
+        if (reason === null) return;
+        save({ kind, id: p.id, role: $("role")?.value, requestId: d?.id || req?.id, reason });
+      };
+  }
+}
+function form(p, title, body, action, submit) {
+  panel(
+    title,
+    body + '<div class="alert" id="error"></div>',
+    button("back", "Cancel") + '<span class="space"></span>' + button("save", action, "primary"),
+  );
+  $("back").onclick = () => (p ? inspect(p) : drawer.close());
+  $("save").onclick = () => save({ id: p?.id, ...submit() });
+  drawer.querySelector("textarea,input,select")?.focus();
+}
+function promiseForm(p) {
+  form(
+    p,
+    p ? "Edit " + p.id : "Add promise",
+    area("text", "Promise", p?.text) +
+      (p
+        ? area("reason", "Why is it changing?") +
+          '<p class="sub">Changing the wording requires fresh signatures.</p>'
+        : options("phase", "Due", Object.entries(phases), "before") +
+          input("names", "Required signers, separated by commas") +
+          '<div id="requirement">' +
+          input("need", "Evidence required") +
+          "</div>" +
+          (active.demo ? "" : input("clauses", "Plan source labels, for example L1 C2"))),
+    p ? "Save revision" : "Add promise",
+    () => ({
+      kind: p ? "edit" : "add",
+      text: $("text").value,
+      reason: $("reason")?.value,
+      names: $("names")?.value,
+      phase: $("phase")?.value,
+      need: $("need")?.value,
+      clauses: $("clauses")?.value,
+    }),
+  );
+  if (!p) $("phase").onchange = () => ($("requirement").hidden = $("phase").value === "approval");
+}
+function resultForm(p) {
+  form(
+    p,
+    "Record fulfillment · " + p.id,
+    `<p>${escape(p.text)}</p><p class="sub">Required · ${escape(p.need)}</p>` +
+      options(
+        "outcome",
+        "Outcome",
+        ["fulfilled", "violated", "blocked", "not verified"].map((v) => [v, v]),
+        p.outcome,
+      ) +
+      area("note", "Observation and evidence", p.note, 7) +
+      (p.note ? area("reason", "Why is the result changing?") : "") +
+      '<p class="sub">Saving a new result clears earlier fulfillment signatures for this promise.</p>',
+    "Save fulfillment",
+    () => ({
+      kind: "result",
+      note: $("note").value,
+      outcome: $("outcome").value,
+      reason: $("reason")?.value,
+    }),
+  );
+}
+function requestForm(p) {
+  const type = requestType(p);
+  form(
+    p,
+    "Request " + type + " signatures",
+    `<h2>${escape(p.id)} · ${escape(p.text)}</h2>
+    <p>${escape(
+      p.signers
+        .filter((s) => (type === "promise" ? s.status !== "approved" : !s.result))
+        .map((s) => s.name)
+        .join(", "),
+    )}</p>
+    ${type === "fulfillment" ? record(p) : ""}<p class="alert">${active.demo ? "This adds a demo request to Requests. No messages are sent." : "Queue this for AsExec review. Use the local signing workflow to collect signatures."}</p>`,
+    "Request signatures",
+    () => ({ kind: "request" }),
+  );
+}
+function deleteForm(p) {
+  form(
+    p,
+    "Request deletion · " + p.id,
+    `<p>${escape(p.text)}</p>` +
+      options(
+        "reviewer",
+        "Approval required from",
+        p.signers.map((s) => [s.name, s.name]),
+      ) +
+      area("reason", "Why should this promise be removed?") +
+      '<p class="sub">The promise stays visible and completion is blocked until review. Approved deletions stay in history.</p>',
+    "Request deletion",
+    () => ({ kind: "delete", role: $("reviewer").value, reason: $("reason").value }),
+  );
+}
+async function save(action) {
+  if (busy) return;
+  busy = true;
+  const r = active;
+  try {
+    let updated;
+    if (preview) {
+      updated = structuredClone(r);
+      transition(updated, action, {
+        actor: "Offline reviewer",
+        at: new Date().toISOString(),
+        seq: 1 + (r.serial || 0),
+      });
+      localStorage.setItem("asexec-v2", JSON.stringify(runs.map((x) => (x === r ? updated : x))));
+    } else updated = await api({ ...action, run: r.id, revision: r.revision });
+    runs[runs.indexOf(r)] = updated;
+    drawer.close();
+    openRun(updated.id);
+    const p = updated.rows.find(
+      (p) => p.id === (action.kind === "add" ? updated.rows.at(-1).id : action.id),
     );
-    $("feedback").value = notes.join("\n\n");
-    $("addNote").onclick = () => {
-      if (!$("commentText").value.trim()) return;
-      notes.push(location + " — " + $("commentText").value.trim());
-      feedback.textContent = "Comments (" + notes.length + ")";
-      $("feedback").value = notes.join("\n\n");
-      $("commentText").value = "";
+    if (p) {
+      markSelection(updated.rows.indexOf(p), true);
+      inspect(p);
+      const msg = $("error");
+      msg.className = "sub";
+      msg.textContent = "Saved in History";
+    } else toast("Approved deletion recorded in History");
+  } catch (e) {
+    if ($("error")) $("error").textContent = e.message;
+    else toast(e.message);
+  } finally {
+    busy = false;
+  }
+}
+const hover = document.createElement("div");
+hover.id = "hoverNote";
+hover.hidden = true;
+hover.role = "tooltip";
+document.body.append(hover);
+function wireEvidence() {
+  hover.hidden = true;
+  for (const b of main.querySelectorAll(".snippet")) {
+    const p = active.rows.find((p) => p.id === b.dataset.note);
+    const show = () => {
+      hover.textContent = p.note;
+      hover.hidden = false;
+      const a = b.getBoundingClientRect();
+      hover.style.left = Math.max(6, Math.min(a.left, innerWidth - hover.offsetWidth - 10)) + "px";
+      hover.style.top =
+        (a.bottom + hover.offsetHeight + 10 < innerHeight
+          ? a.bottom + 5
+          : Math.max(5, a.top - hover.offsetHeight - 5)) + "px";
     };
-    $("copy").onclick = async () => {
-      $("feedback").select();
-      try {
-        await navigator.clipboard.writeText($("feedback").value);
-        $("copy").textContent = "Copied";
-      } catch {
-        $("copy").textContent = "Selected · press Ctrl/Cmd+C";
-      }
+    b.onmouseenter = b.onfocus = show;
+    b.onmouseleave = b.onblur = () => (hover.hidden = true);
+    b.onclick = (e) => {
+      e.stopPropagation();
+      inspect(p);
     };
   }
-  feedback.onclick = comment;
 }
+function markSelection(n, scroll = false) {
+  const rows = main.querySelectorAll("tr[data-id]");
+  selection = Math.min(Math.max(n, 0), rows.length - 1);
+  rows.forEach((r, i) => r.classList.toggle("picked", i === selection));
+  if (scroll) rows[selection]?.scrollIntoView({ block: "nearest" });
+}
+const commands = {
+  "↑ / ↓": "Select previous or next row",
+  "0–4": "Experiment stage filter",
+  "Home / End": "First or last row",
+  Enter: "Open row or activate focused control",
+  "/": "Search",
+  "1–4": "All, pre-run, post-run, open",
+  N: "New promise",
+  E: "Edit promise",
+  F: "Record fulfillment",
+  V: "View evidence",
+  C: "Comment on the selected promise",
+  R: "Request signatures",
+  Q: "Requests",
+  Delete: "Request deletion",
+  "A / D": "Approve or decline while reviewing a demo request",
+  W: "Withdraw deletion request",
+  H: "History",
+  T: "Edited and deleted",
+  K: "Check details",
+  G: "Google Doc",
+  X: "Export history from History",
+  "Ctrl / ⌘ + Enter": "Submit form",
+  B: "Experiments",
+  "Shift + R": "Refresh",
+  Esc: "Close or leave search",
+  "Tab / Shift + Tab": "Focus any control",
+  "?": "Keyboard shortcuts",
+};
+const help = document.createElement("button");
+help.id = "shortcuts";
+help.textContent = "?";
+help.title = "Keyboard shortcuts (?)";
+$("refresh").before(help);
+help.onclick = () =>
+  panel(
+    "Keyboard shortcuts",
+    Object.entries(commands)
+      .map(([key, v]) => `<div class="keyline"><span>${v}</span><kbd>${key}</kbd></div>`)
+      .join(""),
+  );
+document.addEventListener("keydown", (e) => {
+  if (busy || e.altKey || e.isComposing) return;
+  const key = e.key.toLowerCase();
+  if (e.ctrlKey || e.metaKey) {
+    if (key === "enter" && drawer.open && $("save")) {
+      e.preventDefault();
+      $("save").click();
+    }
+    return;
+  }
+  if (e.target.matches("textarea,input,select,[contenteditable=true]")) {
+    if (key === "escape" && !drawer.open) {
+      e.target.blur();
+      hover.hidden = true;
+    }
+    return;
+  }
+  if (key === "?") {
+    e.preventDefault();
+    help.click();
+    return;
+  }
+  if (drawer.open) {
+    if (e.key === "Enter" && drawer.querySelector("#save") && document.activeElement.id === "close") {
+      e.preventDefault();
+      return;
+    }
+    if (e.repeat) return;
+    const control = {
+      e: "edit",
+      delete: "remove",
+      f: "result",
+      r: "request",
+      w: "withdrawDelete",
+      a: $("approveDelete") ? "approveDelete" : "sign",
+      d: $("declineDelete") ? "declineDelete" : "refuse",
+      h: "rowHistory",
+      c: "comment",
+      x: "download",
+    }[key];
+    if (control && $(control)) {
+      e.preventDefault();
+      $(control).click();
+    }
+    return;
+  }
+  const rows = main.querySelectorAll("tr[data-id]"),
+    tr = rows[selection];
+  const p = active?.rows.find((p) => p.id === tr?.dataset.id);
+  if (["arrowup", "arrowdown", "home", "end"].includes(key)) {
+    e.preventDefault();
+    markSelection(
+      { arrowup: selection - 1, arrowdown: selection + 1, home: 0, end: rows.length - 1 }[key],
+      true,
+    );
+    rows[selection]?.focus({ preventScroll: true });
+    return;
+  }
+  if (e.repeat) return;
+  if (key === "enter" && !e.target.closest("button,a,tr")) {
+    tr?.click();
+    return;
+  }
+  if (key === "/") {
+    e.preventDefault();
+    $("search")?.focus();
+    return;
+  }
+  if (key === "r" && e.shiftKey) {
+    refresh();
+    return;
+  }
+  if (!active) {
+    if ("01234".includes(key) && $("scope")) {
+      $("scope").selectedIndex = Number(key);
+      $("scope").dispatchEvent(new Event("change"));
+    }
+    return;
+  }
+  if ("1234".includes(key) && key.length === 1)
+    main.querySelectorAll("[data-filter]")[Number(key) - 1]?.click();
+  const cmd = { b: "home", n: "add", q: "queue", h: "history", t: "changes", k: "checks" }[key];
+  if (cmd) $(cmd)?.click();
+  if (key === "g") main.querySelector("a")?.click();
+  if (p && ["delete", "e", "f", "v", "r", "c"].includes(key)) {
+    e.preventDefault();
+    inspect(p);
+    const c = { c: "comment", delete: "remove", e: "edit", f: "result", r: "request" }[key];
+    if (c) $(c)?.click();
+  }
+});
+refresh();

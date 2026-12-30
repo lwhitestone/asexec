@@ -818,3 +818,141 @@ main:not(.list) {
   font-size: 12px;
   border-bottom: 1px solid var(--line);
 }
+.tools input[type="search"] {
+  width: 134px;
+}
+.tools button,
+.tools a {
+  padding-inline: 8px;
+}
+.tools .primary {
+  background: var(--blue);
+  color: white;
+}
+.tools .primary:hover,
+.primary:hover {
+  color: white;
+  background: #3038a0;
+}
+.snippet {
+  display: block;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: #314ba6;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 400;
+}
+#hoverNote {
+  position: fixed;
+  z-index: 20;
+  width: min(430px, 85vw);
+  background: #17243b;
+  color: white;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  box-shadow: 0 5px 22px #14234040;
+  border-radius: 10px;
+  padding: 14px 16px;
+  max-height: 50vh;
+  overflow: auto;
+  pointer-events: none;
+}
+#drawer {
+  width: min(555px, 100vw);
+}
+.panelbody label {
+  display: block;
+  font-size: 13px;
+  margin: 12px 0 4px;
+  color: #445269;
+  font-weight: 600;
+}
+.panelbody input,
+.panelbody select {
+  width: 100%;
+}
+.panelbody button,
+.panelend button {
+  font-size: 13px;
+}
+.panelend,
+.panelbody .actions {
+  flex-wrap: wrap;
+}
+.panelbody .actions {
+  margin-top: 10px;
+}
+.panelbody .alert:empty {
+  display: none;
+}
+.panelbody .sub {
+  white-space: normal;
+}
+.panelbody details {
+  margin: 9px 0;
+}
+.panelbody summary {
+  cursor: pointer;
+  color: #414bcc;
+}
+.panelbody pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: #f4f6fc;
+  padding: 10px;
+  border-radius: 6px;
+  font-size: 12px;
+}
+.event p {
+  white-space: pre-wrap;
+}
+.event time {
+  font-variant-numeric: tabular-nums;
+}
+.event small {
+  display: block;
+}
+.keyline {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+kbd {
+  border: 1px solid #c6cee0;
+  border-radius: 5px;
+  padding: 2px 6px;
+  background: #f5f7fc;
+}
+tr.picked td {
+  background: #eef2ff;
+}
+tr.picked td:first-child {
+  box-shadow: inset 3px 0 var(--blue);
+}
+#shortcuts {
+  padding: 4px 9px;
+}
+@media (max-width: 1230px) {
+  .tools .actions,
+  .tools {
+    flex-wrap: wrap;
+  }
+  .tools {
+    padding: 4px 7px;
+  }
+  .tools a,
+  .tools button {
+    padding-inline: 5px;
+  }
+  .tools input[type="search"] {
+    width: 104px;
+  }
+}

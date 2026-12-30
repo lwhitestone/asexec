@@ -8,13 +8,23 @@ from threading import Thread
 import pytest
 from test_practice import approve, custom  # noqa: F401
 
+from asexec import keys
 from examples.dashboard.__main__ import Handler, Portfolio, page
 from examples.dashboard.apply import apply, proposed
+from examples.dashboard.journal import decision_bytes
 from examples.google_docs_demo import docs, practice, records
 
 
 def change(run, text):
-    return dict(run=run["id"], id="P1", revision=run["revision"], new=text, reason="Change scope")
+    return dict(
+        run=run["id"],
+        id="P1",
+        revision=run["revision"],
+        kind="edit" if text else "delete",
+        text=text,
+        role="Ari",
+        reason="Change scope",
+    )
 
 
 def test_two_gates_and_frozen_history(custom):  # noqa: F811
@@ -35,7 +45,7 @@ def test_two_gates_and_frozen_history(custom):  # noqa: F811
     (closed,) = portfolio.load()
     assert closed["pre"] and closed["post"]
     assert closed["events"] and closed["rows"][1]["signers"][0]["resultAt"]
-    with pytest.raises(ValueError, match="read-only"):
+    with pytest.raises(ValueError, match="frozen"):
         portfolio.load(change(closed, None))
     results = app.work / "files" / records.prefix(app.snapshot) / "results.json"
     original = results.read_bytes()
@@ -62,12 +72,34 @@ def test_local_edit_delete_and_review(custom):  # noqa: F811
     assert app.read().matches(app.snapshot)
     with pytest.raises(ValueError, match="Register changed"):
         portfolio.load(change(old, None))
-    portfolio.load(change(edited, None))
+    pending = portfolio.load(change(edited, None))
+    assert len(pending["rows"]) == 2 and not pending["pre"]
+    row = pending["rows"][0]
+    action = dict(
+        kind="approveDelete",
+        id=row["id"],
+        requestId=row["deletion"]["id"],
+        run=pending["id"],
+        revision=pending["revision"],
+    )
+    with pytest.raises(ValueError, match="assigned signer"):
+        portfolio.load(action)
+    with pytest.raises(ValueError, match="pending deletions"):
+        proposed(app)
+
+    def decide(actor):
+        key, _ = keys.load_signing_key(str(app.work / "keys" / (actor + ".key")))
+        proof = keys.sign(key, decision_bytes(pending, row, action)).hex()
+        return portfolio.load(action, proof=proof)
+
+    with pytest.raises(ValueError, match="Invalid approval"):
+        decide("signer2")
+    decide("signer1")
     (reopened,) = Portfolio([app.work]).load()
     assert len(reopened["rows"]) == 1 and not reopened["pre"]
     assert reopened["history"][-1]["text"] == text
     assert reopened["history"][0]["original"]["signers"][0]["at"]
-    assert "Deleted P1" in reopened["events"][-1]["message"]
+    assert "Approved deletion" in reopened["events"][-1]["message"]
     draft, token = proposed(app)
     assert "P1 " not in draft
     with pytest.raises(ValueError, match="latest draft"):
@@ -123,3 +155,58 @@ def test_private_api(tmp_path):
         assert status("GET", **auth) == 200
         assert status("POST", Origin="https://external.example", **auth) == 403
         server.shutdown()
+
+
+def test_snapshot_result_history_and_approvals(tmp_path):
+    path = tmp_path / "review.json"
+    path.write_text(json.dumps(dict(id="demo", rows=[])))
+    dashboard = Portfolio([path])
+
+    def change(kind, **details):
+        (current,) = dashboard.load()
+        return dashboard.load(
+            dict(kind=kind, id="P1", run="demo", revision=current["revision"], **details)
+        )
+
+    added = change("add", text="Review pump", names="Ari, Jo", phase="before", need="Inspection")
+    assert not added["pre"]
+    change("comment", note="Use the backup gauge")
+
+    def sign_both():
+        requested = change("request")
+        req = requested["rows"][0]["request"]
+        with pytest.raises(ValueError, match="Wrong reviewer"):
+            change("sign", role="Not listed", requestId=req["id"])
+        for name in ("Ari", "Jo"):
+            signed = change("sign", role=name, requestId=req["id"])
+        return signed
+
+    assert not sign_both()["pre"]
+    change("result", outcome="fulfilled", note="Gauge 1 reads 10")
+    verified = sign_both()
+    assert verified["pre"] and not verified["post"]
+    result = verified["rows"][0]
+    assert result["fulfillmentRequest"]["actor"] and result["fulfillmentRequest"]["at"]
+    assert all(s["resultAt"] for s in result["signers"])
+    corrected = change("result", outcome="violated", note="Gauge 2 reads 15", reason="Wrong gauge")
+    assert not corrected["pre"]
+    assert corrected["events"][-1]["before"] == result
+    assert all(not s["result"] for s in corrected["rows"][0]["signers"])
+    assert not sign_both()["pre"]
+    pending = change("delete", role="Ari", reason="Retire")
+    request = pending["rows"][0]["deletion"]["id"]
+    with pytest.raises(ValueError, match="Resolve"):
+        change("edit", text="Replace", reason="New")
+    declined = change("declineDelete", requestId=request)
+    assert len(declined["rows"]) == 1
+    assert [e["seq"] for e in declined["events"]] == list(range(1, len(declined["events"]) + 1))
+    assert declined["events"][1]["reason"] == "Use the backup gauge"
+
+
+def test_missing_imported_signature_details_are_preserved(custom):  # noqa: F811
+    approve(custom)
+    (run,) = Portfolio([custom.work]).load()
+    assert run["rows"][0]["fulfillmentRequest"]["actor"] == "john"
+    assert run["rows"][0]["record"]["at"]
+    assert any(e.get("kind") == "signed" and e["actor"] == "Ari" for e in run["events"])
+    assert any(e.get("kind") == "revision" for e in run["events"])
