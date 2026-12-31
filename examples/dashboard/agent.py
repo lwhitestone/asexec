@@ -16,6 +16,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("view")
     commands.add_parser("do")
+    commands.add_parser("upgrade")
     for name in ("approveKey", "revokeKey"):
         commands.add_parser(name).add_argument("keyid")
     enroll = commands.add_parser(
@@ -39,6 +40,18 @@ def main():
     if args.command == "view":
         execute(dict(kind="activity", description="Viewed dashboard via CLI"))
         result = board.view(actor)
+    elif args.command == "upgrade":
+        execute(dict(kind="upgrade"), admin=True)
+        result = [
+            dict(
+                id=r["id"],
+                version=r["version"],
+                promises=len(r["rows"]),
+                pre=r["pre"],
+                post=r["post"],
+            )
+            for r in board.view()["runs"]
+        ]
     elif args.command == "enroll":
         current = next((p for p in board.view()["people"] if p["name"] == args.name), None)
         execute(

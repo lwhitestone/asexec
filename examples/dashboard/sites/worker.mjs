@@ -154,6 +154,7 @@ export default {
       action = JSON.parse(raw);
       if (
         ![
+          "revise",
           "addPlan",
           "report",
           "activity",

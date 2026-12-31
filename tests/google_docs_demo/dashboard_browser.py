@@ -111,7 +111,16 @@ def check(base, url):
             p.set_input_files("#kit", base / "kit.json")
             w("text=Demo keys loaded")
 
+        def choose_demo():
+            w("#demoSigner")
+            assert not p.locator("#choice0").count()
+            opt("#demoSigner", "Pat Example")
+            w("#choice0")
+            assert p.input_value("#choice0") == ""
+            assert p.locator("#allPending select").count() == 0
+
         def decide(choice="approve"):
+            choose_demo()
             if not p.evaluate("!!demoKit"):
                 load()
             opt("#choice0", choice)
@@ -119,11 +128,18 @@ def check(base, url):
             hidden()
 
         def signall():
+            choose_demo()
             if p.locator("#signAll").count():
+                assert not p.is_visible("#signAll")
+                c("#demoTools summary")
                 c("#signAll")
-                hidden()
+                assert "confirm" in p.inner_text("#error")
+                c("#confirmDemo")
+                c("#signAll")
             else:
-                decide()
+                opt("#choice0", "approve")
+                c("#submitDecisions")
+            hidden()
 
         def doc(mode):
             c("#newDoc")
@@ -155,6 +171,7 @@ def check(base, url):
 
         def team_sign(n):
             files = []
+            c("#allPending > summary")
             for i in range(n):
                 path = base / ("request" + str(i) + ".json")
                 download('[data-download="' + str(i) + '"]', path)
@@ -216,6 +233,23 @@ def check(base, url):
             w("text=Paste the edit link", strict=False)
             c("#cancel")
             doc("demo")
+            assert p.locator(".register [data-sort]").count() == 7
+            for column in [
+                "promise",
+                "due",
+                "promiseSignatures",
+                "outcome",
+                "evidence",
+                "evidenceSignatures",
+                "id",
+            ]:
+                for order in ["ascending", "descending"]:
+                    c(f'[data-sort="{column}"]')
+                    assert p.get_attribute(".register [aria-sort]", "aria-sort") == order
+                    if column == "id":
+                        assert p.locator("tr[data-id]").first.get_attribute("data-id") == (
+                            "P1" if order == "ascending" else "P3"
+                        )
             p.reload()
             w(".gate.incomplete .completion.wait")
             assert p.locator(".gate.later .completion.neutral").count() == 1
@@ -323,7 +357,7 @@ def check(base, url):
             assert p.locator(".removed").count() == 1
             step(2)
             c("#requestBatch")
-            w("#choice0")
+            w("#demoSigner")
             close()
             assert p.evaluate(
                 "active.events.some(e=>e.kind==='approval'&&e.actor==='Jordan Organizer')"
@@ -335,12 +369,13 @@ def check(base, url):
             c('[data-pick="P1"]')
             close()
             step(3)
+            choose_demo()
             opt("#choice0", "decline")
             c("#submitDecisions")
             hidden()
             step(2)
             c("#requestBatch")
-            w("#choice0")
+            w("#demoSigner")
             close()
             row(1)
             c("#reviewDecision")
@@ -362,7 +397,7 @@ def check(base, url):
             p.mouse.move(1, 1)
             step(4)
             c("#requestBatch")
-            w("#choice0")
+            w("#demoSigner")
             close()
             step(5)
             signall()
@@ -387,7 +422,7 @@ def check(base, url):
             fill("#noteP3", "")
             c("#fill")
             c("#requestBatch")
-            w("#choice0")
+            w("#demoSigner")
             close()
             step(8)
             signall()
@@ -447,7 +482,14 @@ def check(base, url):
             w("text=This key does not match")
             p.set_input_files("#localKey", base / "second")
             w("text=Key ready for this tab")
-            c("#signAll")
+            assert not p.locator("#signAll,#demoTools,#demoSigner").count()
+            assert p.locator("#allPending select").count() == 0
+            c("#submitDecisions")
+            assert "at least one" in p.inner_text("#error")
+            for i in range(3):
+                assert p.input_value("#choice" + str(i)) == ""
+                opt("#choice" + str(i), "approve")
+            c("#submitDecisions")
             hidden()
             assert p.evaluate("active.promisesSigned")
             assert p.evaluate(

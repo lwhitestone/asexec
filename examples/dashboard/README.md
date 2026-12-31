@@ -43,8 +43,11 @@ No email is sent. No button launches an experiment.
 
 The highlighted action follows the current state. **More** opens individual
 tools and manual verification. If you also supply evidence or sign, those are
-additional tasks. Use **Sign all reviewed** to approve the displayed items
-together, or choose individual approvals and declines and submit only those.
+additional tasks. **Your requests** lists your assigned items first. Open **All
+pending requests** below to see every signer in the current review. Only
+your own rows have decision controls. Each starts at Skip. Choose Approve
+or Decline and press **Sign selected**. Click any labeled register header
+to sort, then click again to reverse it. ID order is numeric.
 A signature-only promise needs no separate evidence.
 
 Expand **Source** to compare a promise with the original line or clause.
@@ -92,8 +95,10 @@ authorizes or starts a real experiment.
 Choose Demo in **Add plan**. Use the ten fictional names in People or edit the
 assignments. At the first signing step choose the separate
 `asexec-demo-keys.json` file supplied with this preview. It stays in this
-browser tab until reload or a change of person. Use **Sign all reviewed**
-or choose decisions individually and click **Sign selected**. The browser signs with Ed25519 and sends decisions
+browser tab until reload or a change of person. Select one fictional signer at a time.
+Choose individual decisions and click **Sign selected**. Only the demo
+has a shortcut under **Demo tools**. It requires explicit confirmation
+and applies to the current fictional signer alone. The browser signs with Ed25519 and sends decisions
 and signatures. Use **Fill simulated evidence** for missing entries only.
 These shared demo keys can represent any fictional signer. They confer no
 team authority. Do not use them as personal keys.
@@ -166,6 +171,19 @@ decisions, requests and timestamps. The workspace owner can change local files.
 Use access controls, backups and a separate append-only archive for independent
 audit retention. A changed source detected during verification requires a new
 register. Only accepted snapshots are appended to the document.
+
+## Older experiments
+
+Use `uv run python -m examples.dashboard.agent --workspace "$BOARD" upgrade`
+to bring saved experiments into the current layout. This reads the source
+and preserves the historical decisions, times, evidence and completion flags.
+Compare imported labels with the current document before revising.
+The three stage buttons review the saved plan and evidence. Use **Start
+new revision** to collect fresh signatures. Saving an addition, edit or
+deletion request on an imported register also starts a fresh revision.
+Canceling leaves the old register intact. The previous register stays in
+History and its decisions never authorize a new version. A completed
+practice run continues as a demo. A signed deletion still requires review.
 
 ## Storage and audit
 

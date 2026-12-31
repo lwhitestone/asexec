@@ -11,7 +11,7 @@ distinguishes the self-reported operator from each verified signer.
 The agent reads the linked plan, proposes duties and checks team
 evidence. The operator checks the source passages and approves each request.
 Accepting a register appends its promises to the editable plan. A view-only
-plan uses a private copy. The dashboard keeps the live status and history. Signers review exact requests
+plan uses a private copy. The dashboard keeps the live status and history. Signers first see their assigned requests and choose each decision. The full list below is read-only. They review exact requests
 on their own devices and return signed decisions. The server verifies the
 assigned public key, version and content before updating either completion
 indicator. Signed declines and signed failures remain visible. An edited

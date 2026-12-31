@@ -325,7 +325,7 @@ function portfolio() {
             .map((x) => x[0])
             .join("");
           return `<tr tabindex="0" data-id="${escape(r.id)}"><td><div class="flex"><div class="portrait">${escape(initials)}</div>
-        <div class="clip"><div class="name">${escape(r.title)}</div>${sub("Register v" + r.version + " · " + r.rows.length + " promises" + (managed && !r.managed ? " · Archive" : r.simulationComplete ? " · Simulation verified" : r.demo ? " · Simulation" : " · " + (r.practice ? "Practice · " : "") + r.id.slice(0, 8)))}</div></div></td>
+        <div class="clip"><div class="name">${escape(r.title)}</div>${sub("Register v" + r.version + " · " + r.rows.length + " promises" + (r.imported ? " · Imported" : managed && !r.managed ? " · Archive" : r.simulationComplete ? " · Simulation verified" : r.demo ? " · Simulation" : " · " + (r.practice ? "Practice · " : "") + r.id.slice(0, 8)))}</div></div></td>
         <td>${pill(["pre", "closed"].includes(stage(r)) ? "good" : "wait", status(r))}</td>
         <td>${flag(r.pre)}${r.readyCheck && r.pre ? sub(date(r.readyCheck)) : ""}</td><td>${flag(r.post, !r.finished)}</td>
         <td>${n} / ${r.rows.length}<div class="bar"><div style="width:${(100 * n) / (r.rows.length || 1)}%"></div></div></td>
@@ -466,6 +466,35 @@ function registerRow(row, day) {
         <td>${rowSignatures(row, true, day)}</td>
         <td class="arrow">›</td></tr>`;
 }
+const promiseSorts = new Map();
+function sortPromiseValue(p, key) {
+  const signatures = (evidence) =>
+    p.signers
+      .map((s) => {
+        const d = signerDecision(p, s, evidence);
+        return s.name + " " + d.label + " " + (d.time || "");
+      })
+      .join(" ");
+  switch (key) {
+    case "id":
+      return p.id;
+    case "promise":
+      return p.summary || p.text;
+    case "due":
+      return phases[due(p)];
+    case "promiseSignatures":
+      return signatures(false);
+    case "outcome":
+      return outcome(p).replace(/<[^>]*>/g, "");
+    case "evidence":
+      return p.phase === "approval"
+        ? "Not required"
+        : p.note?.replace(/^SIMULATED (?:ONLY — no experiment ran\. |EVIDENCE ONLY\s*—\s*)/i, "") ||
+            "Pending";
+    case "evidenceSignatures":
+      return p.phase === "approval" ? "N/A" : signatures(true);
+  }
+}
 function detail() {
   const r = active;
   const reviewing =
@@ -480,6 +509,21 @@ function detail() {
       : r.notice;
   const day = signatureDay(r.rows);
   const dateLabel = day ? shortDay(day) + " UTC" : "UTC";
+  if (!promiseSorts.has(r.id)) promiseSorts.set(r.id, { key: "id", descending: false });
+  const sort = promiseSorts.get(r.id);
+  const columns = {
+    id: "ID",
+    promise: r.demo && r.rows.some((x) => x.summary) ? "Promise summary" : "Promise",
+    due: "Due",
+    promiseSignatures: "Promise signatures · " + dateLabel,
+    outcome: "Outcome",
+    evidence: "Evidence",
+    evidenceSignatures: "Evidence signatures · " + dateLabel,
+  };
+  function comparePromises(a, b) {
+    const order = titleOrder.compare(sortPromiseValue(a, sort.key), sortPromiseValue(b, sort.key));
+    return (sort.descending ? -order : order) || titleOrder.compare(a.id, b.id);
+  }
   const prior = r.rows.filter((p) => p.phase === "before");
   const gates = [
     [
@@ -531,9 +575,9 @@ function detail() {
               `<button data-filter="${k}" class="${k === "all" ? "active" : ""}">${v} <span>${count(r.rows, match[k])}</span></button>`,
           )
           .join("")}</div>
-        <div class="actions">${search}<button id="history">History</button>${link}<button id="queue">Requests (${r.rows.filter((p) => p.deletion || p.request).length})</button>${r.editable && (!r.managed || r.plan) ? '<button id="add" class="primary" title="Add a promise (+ or N)" aria-keyshortcuts="Plus Shift+= N">+ Promise</button>' : ""}</div></div>
-        <div class="scroll"><table><colgroup><col class="id-col"><col><col style="width:86px"><col class="signed-col"><col style="width:129px"><col style="width:14%"><col class="signed-col"><col style="width:23px"></colgroup>
-        <thead><tr><th>ID</th><th>${r.demo && r.rows.some((x) => x.summary) ? "Promise summary" : "Promise"}</th><th>Due</th><th>Promise signatures · ${dateLabel}</th><th>Outcome</th><th>Evidence</th><th>Evidence signatures · ${dateLabel}</th><th></th></tr></thead>
+        <div class="actions">${search}<button id="history">History</button>${link}<button id="queue">Requests (${r.rows.filter((p) => p.deletion || p.request).length} rows)</button>${(r.editable || r.imported) && (!r.managed || r.plan) ? '<button id="add" class="primary" title="Add a promise (+ or N)" aria-keyshortcuts="Plus Shift+= N">+ Promise</button>' : ""}</div></div>
+        <div class="scroll"><table class="sortable register"><colgroup><col class="id-col"><col><col style="width:86px"><col class="signed-col"><col style="width:129px"><col style="width:14%"><col class="signed-col"><col style="width:23px"></colgroup>
+        <thead><tr>${sortHeaders(columns, sort)}<th></th></tr></thead>
         <tbody id="body"></tbody></table></div>
         <div class="historyline"><button id="changes">Edited &amp; deleted (${r.history.length})</button>
         <span class="clip">${escape(r.history.length ? lastChange(r.history.at(-1)) : "No changes to this register")}</span><span class="space"></span>
@@ -568,9 +612,11 @@ function detail() {
               .toLowerCase()
               .includes(q),
         )
+        .sort(comparePromises)
         .map((row) => registerRow(row, day)),
     (id) => inspect(r.rows.find((p) => p.id === id)),
   );
+  bindSort(sort, update);
   main.querySelectorAll("[data-filter]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -657,7 +703,7 @@ function handlePanelKey(e, key) {
   // Keep earlier shortcuts where they do not shadow a visible letter.
   const alias = { delete: "remove", f: "result", h: "rowHistory", x: "download" }[key];
   if (!target && alias) target = drawer.querySelector("#" + alias);
-  if (!target || target.disabled) return;
+  if (!target || target.disabled || !target.getClientRects().length) return;
   e.preventDefault();
   if (target.matches("summary")) target.focus();
   target.click();
@@ -841,18 +887,39 @@ function queue() {
   const rows = active.rows.filter(
     (p) => p.request || p.deletion || (!active.managed && requestType(p)),
   );
+  const mine = rows.filter(
+    (p) => p.deletion?.role === operator || p.request?.names?.includes(operator),
+  );
+  const list = (items) =>
+    items
+      .map(
+        (
+          p,
+        ) => `<section><h3>${escape(p.id)} · ${escape(p.deletion ? "Deletion" : requestLabel(p.request?.type || requestType(p)))}</h3><p>${escape(p.text)}</p>
+   <p class="sub">${escape(p.deletion ? personLabel(p.deletion.role, p) : p.request?.names.map((n) => personLabel(n, p)).join(", ") || "Ready to request")}</p>
+   <button data-pick="${escape(p.id)}">${p.request || p.deletion ? "Review" : "Open promise"}</button></section>`,
+      )
+      .join("");
   panel(
     "Signature requests",
-    `<section><p>${active.managed ? "Open a promise to review the request and sign." : active.demo ? "Choose a promise to request signatures or review as a demo signer." : "Requests stay in the local register. Complete the review and signing steps in AsExec."}</p></section>` +
-      (rows
-        .map(
-          (
-            p,
-          ) => `<section><h3>${escape(p.id)} · ${escape(p.deletion ? "Deletion" : requestLabel(p.request?.type || requestType(p)))}</h3><p>${escape(p.text)}</p>
-    <p class="sub">${escape(p.deletion ? personLabel(p.deletion.role, p) : p.request?.names.map((n) => personLabel(n, p)).join(", ") || "Ready to request")}</p>
-    <button data-pick="${escape(p.id)}">${p.request || p.deletion ? "Review" : "Open promise"}</button></section>`,
-        )
-        .join("") || "<section>No requests due.</section>"),
+    active.managed
+      ? (active.imported
+          ? "<p>Imported decisions are preserved in History. Start a new revision to request fresh signatures.</p>"
+          : "") +
+          "<h3>Your requests · " +
+          escape(operator) +
+          " (" +
+          mine.length +
+          ")</h3>" +
+          (list(mine) || "<p>No pending decisions assigned to you.</p>") +
+          '<details id="allPending" ' +
+          (mine.length ? "" : "open") +
+          "><summary>All pending requests (" +
+          rows.length +
+          ")</summary>" +
+          (list(rows) || "<p>No requests due.</p>") +
+          "</details>"
+      : list(rows) || "<p>No requests due.</p>",
   );
   drawer
     .querySelectorAll("[data-pick]")
@@ -860,7 +927,7 @@ function queue() {
 }
 
 function inspect(p) {
-  const editable = active.editable && !p.deletion;
+  const editable = (active.editable || active.imported) && !p.deletion;
   const report = active.managed
     ? p.phase === "post"
       ? active.canReport
@@ -960,8 +1027,18 @@ function inspect(p) {
 function form(p, title, body, action, submit) {
   panel(
     title,
-    body + '<div class="alert" id="error"></div>',
-    button("back", "Cancel") + '<span class="space"></span>' + button("save", action, "primary"),
+    (active?.imported && !title.startsWith("Comment") ? revisionWarning() : "") +
+      body +
+      '<div class="alert" id="error"></div>',
+    button("back", "Cancel") +
+      '<span class="space"></span>' +
+      button(
+        "save",
+        active?.imported && !title.startsWith("Comment")
+          ? "Start revision & " + action.toLowerCase()
+          : action,
+        "primary",
+      ),
   );
   $("back").onclick = () => (p ? inspect(p) : drawer.close());
   $("save").onclick = () => save({ id: p?.id, ...submit() });
@@ -1061,7 +1138,10 @@ function deleteForm(p) {
   );
 }
 async function save(action) {
-  if (active?.managed) return dispatch(action);
+  if (active?.managed)
+    return dispatch(
+      active.imported && action.kind !== "comment" ? { ...action, startRevision: true } : action,
+    );
   if (busy) return;
   busy = true;
   const r = active;

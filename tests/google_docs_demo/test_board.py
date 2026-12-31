@@ -519,3 +519,37 @@ def test_drive_archive_recovery_and_retry(case, monkeypatch):
     with pytest.raises(ValueError, match="contents differ"):
         archive.checkpoint(t.app, "folder", force=True)
     assert files[failed[0]] == "unapproved edit" and t.app.view()["archive"]["pending"]
+
+
+@pytest.mark.parametrize("kind", ["revise", "add", "edit", "delete"])
+def test_imported_revisions_preserve_previous_decisions(case, kind):
+    t = case
+    t.approve()
+    with t.app.transaction() as state:
+        r = state["runs"][0]
+        r.pop("dashboardVersion", None)
+        r.update(managed=False, editable=False, pre=True, post=True, finished=board.timestamp())
+    before = t.r
+    t.app.execute(dict(kind="upgrade"), "Admin", admin=True)
+    prior = t.r
+    assert prior["imported"] and prior["post"] and prior["pre"]
+    assert prior["events"][:-1] == before["events"]
+    snapshot = t.app.view()
+    t.app.execute(dict(kind="upgrade"), "Admin", admin=True)
+    assert snapshot == t.app.view()
+    with pytest.raises(ValueError):
+        t.do("revise")
+    args = {}
+    if kind in ("add", "edit"):
+        args = dict(
+            text="Confirm the revised plan.", phase="approval", names=t.person, reason="Correction"
+        )
+        if kind == "edit":
+            args.update(id="P1")
+    if kind == "delete":
+        args = dict(id="P1", role=t.person, reason="No longer needed")
+    t.do(kind, startRevision=True, **args)
+    assert not t.r["pre"] and not t.r["post"] and not t.r["finished"]
+    assert t.r["version"] == prior["version"] + 1
+    assert t.r["events"][-2]["previousRegister"]["rows"] == prior["rows"]
+    assert not any(s.get("promiseReceipt") for p in t.r["rows"] for s in p["signers"])

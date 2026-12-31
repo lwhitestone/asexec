@@ -300,7 +300,7 @@ def valid(receipt, person, payload):
 
 def evaluate(run, people):
     """Derive every current decision from its exact request and verified receipt."""
-    if not run.get("managed"):
+    if not run.get("managed") or run.get("imported"):
         return
     problems = []
     rows = run["rows"]
@@ -758,6 +758,140 @@ def mutate(run, a, actor, at, people, published):
     return a.get("reason", "")
 
 
+def upgrade(run, published, actor, at):
+    """Keep imported decisions as historical facts, never as new-format receipts."""
+    require(not run.get("dashboardVersion"), "Already upgraded.")
+    plan = plans.original(read_plan(run["doc"]), published.get(run["doc"], []))
+    require(
+        plan.strip() and (not run.get("plan") or run["plan"] == digest(plan)),
+        "Check the linked plan before upgrading.",
+    )
+    historical = not run.get("managed")
+    run.update(
+        dashboardVersion=2,
+        managed=True,
+        plan=digest(plan),
+        sourceText=plan,
+        sources=plans.passages(plan),
+    )
+    if historical:
+        require(
+            not run["editable"]
+            and all(not p.get("deletion") and not p.get("request") for p in run["rows"]),
+            "Resolve open decisions first.",
+        )
+        run.update(
+            imported=True,
+            launchAllowed=False,
+            review=["Compare the imported labels with the current plan before revising."],
+            notice="Imported results · saved decisions, no new verification"
+            if run.get("verified_closeout")
+            else "Imported simulation · no experiment ran",
+        )
+        for p in run["rows"]:
+            labels = next(
+                (
+                    (e.get("after") or {}).get("clauses")
+                    for e in reversed(run["events"])
+                    if (e.get("after") or {}).get("commitment") == p["text"]
+                ),
+                None,
+            )
+            source = re.search(
+                r"(?m)^" + re.escape(p["id"]) + r"[ 	]+((?:[CL]\d+[ 	]+)+)\|", plan
+            )
+            p["clauses"] = p.get("clauses") or labels or (source[1].split() if source else [])
+            for signer in p["signers"]:
+                signer["packets"] = {}
+    run["revision"] += 1
+    event(
+        run,
+        actor,
+        at,
+        "upgrade",
+        "Updated dashboard and source context · original decisions unchanged",
+        version=run["version"],
+        plan=run["plan"],
+        pre=run["pre"],
+        post=run["post"],
+        ids=[p["id"] for p in run["rows"]],
+    )
+
+
+def start_revision(run, a, published, actor, at):
+    kind = a["kind"]
+    require(
+        a["revision"] == run["revision"]
+        and a.get("startRevision") is True
+        and kind in ("revise", "edit", "add", "delete"),
+        "Confirm a new revision before changing imported promises.",
+    )
+    plan = plans.original(read_plan(run["doc"]), published.get(run["doc"], []))
+    require(
+        digest(plan) == run["plan"], "Source changed. Add the revised plan as a new experiment."
+    )
+    original = deepcopy({k: v for k, v in run.items() if k not in ("events", "history")})
+    event(
+        run,
+        actor,
+        at,
+        "revision",
+        "Started a fresh revision · previous decisions preserved",
+        version=run["version"],
+        ids=[p["id"] for p in run["rows"]],
+        previousRegister=original,
+    )
+    # These historical fields must never confer readiness or completion on the new version.
+    demo = run["demo"] or bool(run.get("practice"))
+    rows = [
+        make_row(
+            p["id"],
+            p["text"],
+            p["phase"],
+            specification(p)["names"],
+            p["need"] or "Signed result",
+            p["clauses"],
+        )
+        for p in run["rows"]
+    ]
+    for k in list(run):
+        if k not in {
+            "events",
+            "history",
+            "title",
+            "id",
+            "doc",
+            "plan",
+            "version",
+            "revision",
+            "sources",
+            "sourceText",
+            "dashboardVersion",
+            "managed",
+        }:
+            run.pop(k)
+    run.update(
+        rows=rows,
+        read=at,
+        checked=at,
+        demo=demo,
+        roles={},
+        finished=None,
+        review=["Check the imported promises and signers. Collect fresh signatures."],
+        nextId=1
+        + max(
+            [
+                int(p["id"][1:])
+                for p in rows + run["history"]
+                if re.fullmatch(r"P[0-9]+", p.get("id", ""))
+            ],
+            default=0,
+        ),
+    )
+    if kind not in ("edit", "add"):
+        run["version"] += 1
+
+
 def snapshots(run):
     rows = deepcopy(run["rows"])
     for row in rows:
@@ -912,7 +1046,10 @@ class Board:
                             clientReported=True,
                         )
                     )
-                if kind != "activity":
+                if kind != "activity" and (
+                    kind != "upgrade"
+                    or any(len(r["events"]) != offsets[r["id"]] for r in state["runs"])
+                ):
                     state["revision"] += 1
                 if key:
                     state.setdefault("operations", {})[key] = dict(fingerprint=fingerprint, run=rid)
@@ -956,6 +1093,12 @@ class Board:
         at = timestamp()
         rid = a.get("run")
         require("private_key" not in json.dumps(a).lower(), "Never submit private keys.")
+        if kind == "upgrade":
+            require(admin, "Use the administrator terminal.")
+            for run in state["runs"]:
+                if not run.get("dashboardVersion"):
+                    upgrade(run, state.setdefault("published", {}), actor, at)
+            return None
         if kind == "addPlan":
             rid = self._apply(state, dict(a, kind="document"), actor, account)
             self._apply(
@@ -1050,6 +1193,7 @@ class Board:
             for r in state["runs"]:
                 if (
                     r.get("managed")
+                    and not r.get("imported")
                     and r["demo"] == person.get("demo", False)
                     and any(
                         {person["name"], old_name}.intersection(specification(p)["names"])
@@ -1078,6 +1222,7 @@ class Board:
                 revision=1,
                 demo=a["demo"],
                 managed=True,
+                dashboardVersion=2,
                 history=[],
                 events=[],
                 rows=[],
@@ -1099,13 +1244,21 @@ class Board:
             )
         else:
             run = lookup(state["runs"], rid)
+            if run.get("imported") and kind != "comment":
+                start_revision(run, a, state.setdefault("published", {}), actor, at)
+            elif kind == "revise" or a.get("startRevision"):
+                raise policy.RuleError("Only a saved import can start a new revision.")
             people = roster(state, run["demo"])
             evaluate(run, people)
             prior = snapshots(run)
             if kind == "withdrawDelete":
                 req = lookup(run["rows"], a["id"]).get("deleteRequest") or {}
                 require(req.get("account", account) == account, "Only the requester may withdraw.")
-            reason = mutate(run, a, actor, at, people, state.setdefault("published", {}))
+            reason = (
+                "Collect fresh signatures."
+                if kind == "revise"
+                else mutate(run, a, actor, at, people, state.setdefault("published", {}))
+            )
             if kind == "delete":
                 lookup(run["rows"], a["id"])["deleteRequest"]["account"] = account
             run.update(revision=run["revision"] + 1, checked=timestamp())
@@ -1113,6 +1266,7 @@ class Board:
             current = snapshots(run)
             ids = sorted(i for i in prior.keys() | current.keys() if prior.get(i) != current.get(i))
             label = {
+                "revise": "New register ready for review",
                 "add": "Added promise",
                 "edit": "Edited promise",
                 "delete": "Requested deletion",

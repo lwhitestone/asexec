@@ -11,7 +11,7 @@ Use Demo for fictional keys or Team for individually approved keys.
 1. **Review plan** — **Add plan** reads a Google Doc and extracts promises.
    Review the source, assignments and sharing settings. **Approve & request**
    adds the register and signer names to the Doc or a private copy if view-only.
-2. **Before run** — assigned people sign the promises. Enter the required
+2. **Before run** — each signer reviews **Your requests**, selects decisions and clicks **Sign selected**. Expand **All pending requests** below to see the team. Enter the required
    evidence and request signatures. The dashboard checks readiness automatically.
    It never starts an experiment.
 3. **After run** — **Record run finished** with a reference and finish time,

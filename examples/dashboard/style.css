@@ -1446,3 +1446,26 @@ header [hidden],
     max-width: 54vw;
   }
 }
+table.sortable.register th {
+  height: 26px;
+}
+table.sortable.register th[scope] button {
+  padding: 0 6px;
+  gap: 4px;
+  white-space: normal;
+  text-align: left;
+  line-height: 1.08;
+}
+table.sortable.register th:first-child button {
+  padding-left: 9px;
+}
+#allPending,
+#demoTools {
+  margin: 18px 0 6px;
+}
+#demoTools summary {
+  color: var(--muted);
+}
+#confirmDemo {
+  width: auto;
+}

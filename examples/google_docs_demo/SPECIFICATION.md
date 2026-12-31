@@ -6,7 +6,7 @@ The [dashboard workflow](../dashboard/README.md#workflow) and its
 [agent API](../dashboard/README.md#agent-commands) share a private board.
 The stages are Review plan, Before run and After run. Adding a plan includes
 extraction. Accepting a report records each observation and requests signatures
-atomically. Verify automatically after the last required decision. Record
+atomically. Verify automatically after the last required decision. Show the signer’s own requests first with no decision selected. Keep the full list below for review. Only Demo allows explicitly confirmed bulk approval for one fictional signer. Record
 approval, requests, decisions, rejected attempts and automatic checks with
 server UTC time, operator, account and channel. Treat the browser name as
 self-reported. Only the appropriate key can sign. A retried operation ID in
