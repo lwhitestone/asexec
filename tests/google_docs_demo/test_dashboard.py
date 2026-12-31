@@ -227,3 +227,42 @@ def test_missing_imported_signature_details_are_preserved(custom):  # noqa: F811
     assert run["rows"][0]["record"]["at"]
     assert any(e.get("kind") == "signed" and e["actor"] == "Ari" for e in run["events"])
     assert any(e.get("kind") == "revision" for e in run["events"])
+
+
+def test_public_key_directory(tmp_path):
+    dashboard = Portfolio([tmp_path])
+    assert dashboard.directory() == []
+
+    def public_file():
+        public = keys.generate()[1]
+        return dict(
+            version=1, alg="ed25519", public_key=public.hex(), keyid=keys.derive_keyid(public)
+        )
+
+    first = public_file()
+    change = dict(name="Ari", title="Director", file=first, revision=0)
+    with pytest.raises(ValueError, match="private key"):
+        dashboard.directory(dict(change, file=dict(first, private_key="not a key")))
+    with pytest.raises(ValueError, match="key ID"):
+        dashboard.directory(dict(change, file=dict(first, keyid="wrong")))
+    assert dashboard.directory() == []
+    (person,) = dashboard.directory(change)
+    assert person["mine"] and person["public_key"] == first["public_key"]
+    with pytest.raises(ValueError, match="profile changed"):
+        dashboard.directory(change)
+    with pytest.raises(ValueError, match="already"):
+        dashboard.directory(dict(change, revision=1))
+    second = public_file()
+    dashboard.directory(dict(change, file=second, revision=1))
+    (person,) = Portfolio([tmp_path]).directory()
+    assert person["public_key"] == second["public_key"]
+    assert person["history"][0]["public_key"] == first["public_key"]
+    assert "private_key" not in (tmp_path / "dashboard-directory.json").read_text()
+
+
+def test_role_from_saved_plan():
+    from examples.dashboard.model import plan_roles
+
+    assert plan_roles("Tech Controls Lead\n / Primary: Alex Sample\nBackup: Dana Example") == {
+        "Alex Sample": "Tech Controls Lead"
+    }

@@ -17,6 +17,24 @@ only on 127.0.0.1. No remote fonts, analytics or external scripts are loaded.
 Node runs the same offline editing rules used by the private web preview.
 No npm install is required. The dashboard reads only the paths you supply.
 
+## People and public keys
+
+Open **People & keys** or press **P**. Press **U** to upload your AsExec
+Ed25519 `.pub` file, full name and title. Select a person to inspect their
+key ID, download the public file or review replacements. The browser checks
+the public file before sending it. The server repeats the format and key ID
+checks. Never upload a private signing key.
+
+Each hosted account can add and replace its own entry. People with dashboard
+access can read the directory. The local server uses the operator's account
+and keeps `dashboard-directory.json` beside the first snapshot or in the
+first work directory. Local and hosted changes are separate.
+
+The ten example profiles use fictional keys. Uploaded names and titles are
+self-reported. Where a run provides a role, the details show that role first.
+Directory display names and keys do not establish identity, authorize signing
+or change an experiment's trusted signer registry.
+
 ## Keyboard and review
 
 Press **?** for the full list. Use Up and Down to select, Enter to open, Escape
@@ -142,7 +160,7 @@ no update or removal endpoint for audit entries. This does not prevent a
 database administrator from modifying storage.
 
 The portable worker source and table definition live in `sites/`. Its build
-consumes `actions.js`, rendered `dashboard.html` from `page(hosted=True)` and
+consumes `actions.js`, `directory.js`, rendered `dashboard.html` from `page(hosted=True)` and
 an explicitly selected `registers.json` array of private display data. Keep
 these generated inputs and the resulting bundle out of GitHub. The hosted
 runtime must enforce owner-only access and inject the authenticated identity.

@@ -240,6 +240,19 @@ def detailed_rows(s, check, evidence, events):
         yield p
 
 
+def plan_roles(plan):
+    """Read explicit primary assignments from the saved playbook, not a later profile."""
+    roles = {}
+    lines = plan.splitlines()
+    for title, assignment in zip(lines, lines[1:], strict=False):
+        prefix = "/ Primary:"
+        if assignment.strip().startswith(prefix):
+            name = assignment.strip()[len(prefix) :].strip()
+            if name and 0 < len(title.strip()) <= 100:
+                roles.setdefault(name, set()).add(title.strip())
+    return {name: ", ".join(sorted(titles)) for name, titles in roles.items()}
+
+
 def workspace(work):
     app = Workflow(work, None)
     versions = app.state["versions"]
@@ -268,6 +281,7 @@ def workspace(work):
             id=s["run"],
             prior_runs=[snap["run"] for snap in snapshots[:-1]],
             title=s["plan"].strip().splitlines()[0],
+            roles=plan_roles(s["plan"]),
             version=s["number"],
             doc=s["doc"],
             rows=list(detailed_rows(s, check, evidence, events)),

@@ -21,6 +21,22 @@ async function load(env, source) {
   r.revision = r.serial;
   return r;
 }
+async function directory(env, actor, change) {
+  const { results } = await env.DB.prepare(
+    "SELECT owner,revision,name,title,public_key,at FROM directory_keys ORDER BY revision",
+  ).all();
+  if (change) {
+    const entry = await registerKey(results, actor, change);
+    const saved = await env.DB.prepare(
+      "INSERT OR IGNORE INTO directory_keys(owner,revision,name,title,public_key,at) VALUES (?,?,?,?,?,?)",
+    )
+      .bind(actor, entry.revision, entry.name, entry.title, entry.public_key, entry.at)
+      .run();
+    ensure(saved.meta.changes === 1, "Directory changed. Refresh and check your key.");
+    results.push(entry);
+  }
+  return respond(profiles(results, actor));
+}
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -28,7 +44,9 @@ export default {
     if (!actor) return respond({ error: "Sign in to view this dashboard." }, 403);
     if (request.method === "GET" && url.pathname === "/")
       return new Response(html, { headers: { ...headers, "Content-Type": "text/html; charset=UTF-8" } });
-    if (url.pathname !== "/runs") return respond({}, 404);
+    const people = url.pathname === "/people";
+    if (!people && url.pathname !== "/runs") return respond({}, 404);
+    if (people && request.method === "GET") return directory(env, actor);
     if (request.method === "GET") return respond(await Promise.all(seed.map((r) => load(env, r))));
     if (
       request.method !== "POST" ||
@@ -42,6 +60,7 @@ export default {
     let r, event;
     try {
       const action = JSON.parse(body);
+      if (people) return await directory(env, actor, action);
       const source = seed.find((p) => p.id === action.run);
       ensure(source?.demo && source.editable, "This register is frozen.");
       r = await load(env, source);

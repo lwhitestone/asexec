@@ -68,7 +68,7 @@ let runs = [],
   timer;
 if (!preview && !hosted) {
   token = location.hash.slice(1) || sessionStorage.getItem("asexec");
-  history.replaceState(null, "", location.pathname);
+  history.replaceState(null, "", location.pathname + location.search);
   if (token) sessionStorage.setItem("asexec", token);
 }
 $("mode").textContent = hosted ? "Private preview" : preview ? "Offline preview" : "Local workspace";
@@ -79,8 +79,8 @@ function toast(msg) {
   clearTimeout(timer);
   timer = setTimeout(() => ($("toast").hidden = true), 4500);
 }
-async function api(edit) {
-  const response = await fetch("/runs", {
+async function api(edit, route = "/runs") {
+  const response = await fetch(route, {
     method: edit ? "POST" : "GET",
     headers: {
       ...(!hosted ? { Authorization: "Bearer " + token } : {}),
@@ -93,15 +93,41 @@ async function api(edit) {
   if (!response.ok) throw Error(data.error || "Open the private link printed by the dashboard.");
   return data;
 }
+const showingPeople = () => new URLSearchParams(location.search).get("view") === "people";
+function switchPage(people) {
+  if (busy) return;
+  active = null;
+  if (people !== showingPeople()) {
+    history.pushState(null, "", location.pathname + (people ? "?view=people" : ""));
+  }
+  refresh();
+}
+$("people").onclick = () => switchPage(true);
+window.onpopstate = () => {
+  drawer.close();
+  active = null;
+  refresh();
+};
 async function refresh() {
   busy = true;
   $("refresh").disabled = true;
   main.innerHTML = '<div class="empty">Reading saved registers…</div>';
   try {
+    const people = showingPeople();
+    $("people").classList.toggle("current", people);
+    $("home").classList.toggle("current", !people);
+    document.title = people ? "AsExec · People & keys" : "AsExec · Experiments";
+    if (people) {
+      $("crumb").textContent = "";
+      const saved = preview ? [] : await api(null, "/people");
+      if (showingPeople()) showPeople(saved);
+      return;
+    }
     runs = preview
       ? JSON.parse(localStorage.getItem("asexec-v2") || "null") || structuredClone(preview)
       : await api();
-    openRun(active?.id);
+    if (!preview) directoryUsers = await api(null, "/people").catch(() => []);
+    if (!showingPeople()) openRun(active?.id);
   } catch (e) {
     runs = [];
     active = null;
@@ -123,7 +149,8 @@ function openRun(id) {
   window.scrollTo(0, 0);
 }
 $("home").onclick = () => {
-  if (!busy) openRun();
+  if (showingPeople()) switchPage(false);
+  else if (!busy) openRun();
 };
 $("refresh").onclick = refresh;
 function bindTable(render, pick) {
@@ -481,7 +508,7 @@ function panel(title, content, actions = "") {
   $("close").focus();
 }
 drawer.onclick = (e) => {
-  if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) drawer.close();
+  if (e.target === drawer && e.detail > 0 && e.clientX < drawer.getBoundingClientRect().left) drawer.close();
 };
 function lastChange(c) {
   return c.id + (c.new === null ? " deleted" : " edited") + " · " + c.reason;
@@ -529,7 +556,7 @@ function signatures(row) {
   return (
     row.signers
       .map(
-        (s) => `<div class="signer"><b>${escape(s.name)}</b>
+        (s) => `<div class="signer"><b>${escape(personLabel(s.name, row))}</b>
         <div class="flex">${state(s.status === "approved" ? "good" : "wait", s.status === "approved" ? "Promise signed" : s.status === "stale" ? "New signature required" : s.status)}
         <small>${s.at ? stamp(s.at) : s.status === "approved" ? "Time unavailable" : ""}</small></div>
         ${row.phase === "approval" ? "" : `<div class="flex">${state(row.outcome === "simulated" ? "before" : s.result === "fulfilled" ? "good" : s.result ? "bad" : "wait", s.result ? (row.outcome === "simulated" ? "Demo signature · " : "Fulfillment signed · ") + s.result : s.resultAt ? "Fulfillment declined" : "Fulfillment pending")}<small>${s.resultAt ? stamp(s.resultAt) : s.result ? "Time unavailable" : ""}</small></div>`}</div>`,
@@ -563,7 +590,7 @@ function record(p) {
     ${outcome(p)}${when("Recorded", p.record?.actor, p.record?.at)}
     ${when("Requested", req?.actor, req?.at)}
     <p>${escape(p.note || "No evidence recorded")}</p>
-    ${p.signers.map((s) => when(signerDecision(p, s, true).label, s.name, s.resultAt)).join("")}</section>`;
+    ${p.signers.map((s) => when(signerDecision(p, s, true).label, personLabel(s.name, p), s.resultAt)).join("")}</section>`;
 }
 function timeline(id) {
   const r = active,
@@ -619,7 +646,7 @@ function queue() {
           (
             p,
           ) => `<section><h3>${escape(p.id)} · ${escape(p.deletion ? "Deletion" : p.request?.type || requestType(p))}</h3><p>${escape(p.text)}</p>
-    <p class="sub">${escape(p.deletion?.role || p.request?.names.join(", ") || "Ready to request")}</p>
+    <p class="sub">${escape(p.deletion ? personLabel(p.deletion.role, p) : p.request?.names.map((n) => personLabel(n,p)).join(", ") || "Ready to request")}</p>
     <button data-pick="${escape(p.id)}">${p.request || p.deletion ? "Review" : "Open promise"}</button></section>`,
         )
         .join("") || "<section>No requests due.</section>"),
@@ -635,8 +662,8 @@ function inspect(p) {
   const d = p.deletion,
     req = p.request;
   const pending = d
-    ? `<section><h3>Deletion pending · ${escape(d.role)}</h3><p>${escape(d.reason)}</p>${when("Requested", d.actor, d.at)}
-    ${active.demo ? '<p class="sub">Review as ' + escape(d.role) + ' in this simulation.</p><div class="actions">' + button("approveDelete", "Approve deletion", "danger") + button("declineDelete", "Decline") + "</div>" : "<p>Waiting for the assigned signer’s local approval.</p>"}
+    ? `<section><h3>Deletion pending · ${escape(personLabel(d.role,p))}</h3><p>${escape(d.reason)}</p>${when("Requested", d.actor, d.at)}
+    ${active.demo ? '<p class="sub">Review as ' + escape(personLabel(d.role,p)) + ' in this simulation.</p><div class="actions">' + button("approveDelete", "Approve deletion", "danger") + button("declineDelete", "Decline") + "</div>" : "<p>Waiting for the assigned signer’s local approval.</p>"}
     ${button("withdrawDelete", "Withdraw request")}</section>`
     : "";
   panel(
@@ -649,13 +676,13 @@ function inspect(p) {
     ${pending}
     ${p.phase !== "approval" ? "<section><h3>Evidence required</h3><p>" + escape(p.need || "Signed result") + "</p></section>" + record(p) : ""}
     <section><h3>Signatures</h3>${signatures(p)}
-    ${req ? `<div class="alert">${escape(req.type)} signatures requested from ${escape(req.names.join(", "))}${when("Requested", req.actor, req.at)}</div>` : ""}
+    ${req ? `<div class="alert">${escape(req.type)} signatures requested from ${escape(req.names.map((n) => personLabel(n,p)).join(", "))}${when("Requested", req.actor, req.at)}</div>` : ""}
     ${
       req && active.demo && !d
         ? options(
             "role",
             "Review as demo signer",
-            req.names.map((n) => [n, n]),
+            req.names.map((n) => [n, personLabel(n,p)]),
           ) +
           '<div class="actions">' +
           button("sign", "Sign (demo)", "primary") +
@@ -781,7 +808,7 @@ function requestForm(p) {
     <p>${escape(
       p.signers
         .filter((s) => (type === "promise" ? s.status !== "approved" : !s.result))
-        .map((s) => s.name)
+        .map((s) => personLabel(s.name, p))
         .join(", "),
     )}</p>
     ${type === "fulfillment" ? record(p) : ""}<p class="alert">${active.demo ? "This adds a demo request to Requests. No messages are sent." : "Queue this for AsExec review. Use the local signing workflow to collect signatures."}</p>`,
@@ -797,7 +824,7 @@ function deleteForm(p) {
       options(
         "reviewer",
         "Approval required from",
-        p.signers.map((s) => [s.name, s.name]),
+        p.signers.map((s) => [s.name, personLabel(s.name,p)]),
       ) +
       area("reason", "Why should this promise be removed?") +
       '<p class="sub">The promise stays visible and completion is blocked until review. Approved deletions stay in history.</p>',
@@ -898,6 +925,8 @@ const commands = {
   X: "Export history from History",
   "Ctrl / ⌘ + Enter": "Submit form",
   B: "Experiments",
+  P: "People & keys",
+  U: "Upload your public key from People & keys",
   "Shift + R": "Refresh",
   Esc: "Close or leave search",
   "Tab / Shift + Tab": "Focus any control",
@@ -975,6 +1004,7 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.repeat) return;
   if (key === "enter" && !e.target.closest("button,a,tr")) {
+    e.preventDefault();
     tr?.click();
     return;
   }
@@ -985,6 +1015,12 @@ document.addEventListener("keydown", (e) => {
   }
   if (key === "r" && e.shiftKey) {
     refresh();
+    return;
+  }
+  if (key === "p") return $("people").click();
+  if (showingPeople()) {
+    if (key === "b" || key === "escape") $("home").click();
+    if (key === "u") $("uploadKey")?.click();
     return;
   }
   if (!active) {

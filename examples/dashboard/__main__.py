@@ -5,7 +5,9 @@ import fcntl
 import json
 import os
 import secrets
+import subprocess
 from contextlib import contextmanager
+from getpass import getuser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock
@@ -25,6 +27,8 @@ def page(preview=None, *, hosted=False):
         html.replace("/* STYLE */", (HERE / "style.css").read_text())
         .replace("/* HOSTED */", json.dumps(hosted))
         .replace("/* ACTIONS */", (HERE / "actions.js").read_text())
+        .replace("/* DIRECTORY */", (HERE / "directory.js").read_text())
+        .replace("/* PEOPLE */", (HERE / "people.js").read_text())
         .replace("/* APP */", (HERE / "app.js").read_text())
         .replace("/* DATA */", data)
     ).encode()
@@ -45,6 +49,26 @@ class Portfolio:
     def __init__(self, paths):
         self.paths = paths
         self.lock = Lock()
+
+    def directory(self, change=None):
+        base = self.paths[0]
+        path = (base if base.is_dir() else base.parent) / "dashboard-directory.json"
+        with self.lock, locked(base):
+            entries = records.load_json(path) if path.exists() else []
+            payload = dict(records=entries, actor=getuser(), change=change)
+            response = subprocess.run(
+                ["node", str(HERE / "directory.cjs")],
+                input=json.dumps(payload),
+                text=True,
+                capture_output=True,
+                check=True,
+                timeout=10,
+            )
+            result = json.loads(response.stdout)
+            policy.require("error" not in result, result.get("error"))
+            if result["added"]:
+                records.save(path, [*entries, result["added"]])
+            return result["people"]
 
     def load(self, change=None, *, proof=None):
         runs = []
@@ -130,9 +154,9 @@ class Handler(BaseHTTPRequestHandler):
         host = f"127.0.0.1:{self.server.server_port}"
         if self.headers.get("Host") != host:
             return self.reply(403, b"{}")
-        if not write and self.path == "/":
+        if not write and self.path in ("/", "/?view=people"):
             return self.reply(200, page(), "text/html")
-        if self.path != "/runs":
+        if self.path not in ("/runs", "/people"):
             return self.reply(404, b"{}")
         if not secrets.compare_digest(
             self.headers.get("Authorization", "").encode(), b"Bearer " + self.server.token.encode()
@@ -150,7 +174,8 @@ class Handler(BaseHTTPRequestHandler):
                 policy.require(0 < length <= 49152, "Invalid request size")
                 edit = json.loads(self.rfile.read(length))
                 policy.require(isinstance(edit, dict) and bool(edit), "Invalid edit")
-            data = self.server.portfolio.load(edit)
+            app = self.server.portfolio
+            data = app.directory(edit) if self.path == "/people" else app.load(edit)
             self.reply(200, json.dumps(data).encode())
         except policy.RuleError as exc:
             self.reply(409, json.dumps(dict(error=str(exc))).encode())
