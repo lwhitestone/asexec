@@ -207,18 +207,83 @@ function outcome(row) {
   if (!row.outcome) return state(row.phase === "post" ? "neutral" : "wait", "Pending");
   return state("bad", row.outcome === "fulfilled" ? "Check signatures" : row.outcome);
 }
-function registerRow(row) {
-  const names = row.signers.map((s) => s.name).join(", ");
-  const total = row.signers.length,
-    n = count(row.signers, (s) => s.status === "approved");
-  const m = count(row.signers, (s) => !!s.result);
-  const refused = row.signers.some((s) => s.status === "rejected");
+// The header supplies a shared UTC date. A different day is always printed inline.
+const utcDay = (t) => new Date(t).toISOString().slice(0, 10);
+const shortDay = (t) =>
+  new Date(t).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+function signatureDay(rows) {
+  const counts = new Map();
+  for (const r of rows)
+    for (const s of r.signers)
+      for (const t of [s.at, s.resultAt]) {
+        if (!t || !Number.isFinite(Date.parse(t))) continue;
+        const day = utcDay(t);
+        counts.set(day, (counts.get(day) || 0) + 1);
+      }
+  return [...counts.keys()].sort((a, b) => counts.get(b) - counts.get(a))[0];
+}
+function signerDecision(row, s, result) {
+  const value = result ? s.resultAt : s.at;
+  const time = value && Number.isFinite(Date.parse(value)) ? value : null;
+  const declined = result ? !s.result && !!time : s.status === "rejected";
+  const signed = result ? !!s.result : s.status === "approved";
+  const simulated = result && row.outcome === "simulated";
+  const label = declined
+    ? "Declined"
+    : signed
+      ? simulated
+        ? "Demo signed"
+        : "Signed"
+      : !result && s.status === "stale"
+        ? "Re-sign"
+        : !result && s.status === "unknown"
+          ? "Unverified"
+          : "Pending";
+  return { time, signed, declined, label, simulated };
+}
+function rowSignatures(row, result, day) {
+  if (result && row.phase === "approval") return '<span class="muted">Not required</span>';
+  if (!row.signers.length) return '<span class="muted">Unassigned</span>';
+  return (
+    '<div class="signatures">' +
+    row.signers
+      .map((s) => {
+        const { time, signed, declined, label, simulated } = signerDecision(row, s, result);
+        const clock =
+          time && (signed || declined)
+            ? (utcDay(time) === day ? "" : shortDay(time) + " ") +
+              new Date(time).toISOString().slice(11, 19)
+            : "";
+        const details = [
+          s.name,
+          result ? "Fulfillment" : "Promise",
+          label,
+          clock ? stamp(time) : signed ? "Time unavailable" : "",
+        ]
+          .filter(Boolean)
+          .join(" · ");
+        const kind = declined ? "bad" : !signed ? "wait" : simulated ? "before" : "good";
+        return `<span class="receipt ${kind}" title="${escape(details)}" aria-label="${escape(details)}">
+      <span class="signature-name">${signed ? "✓ " : ""}${escape(s.name)}</span>
+      ${signed ? "" : "<span>" + label + "</span>"}
+      ${clock ? '<time datetime="' + escape(time) + '">' + escape(clock) + "</time>" : signed ? "<span>Time unavailable</span>" : ""}
+    </span>`;
+      })
+      .join("") +
+    "</div>"
+  );
+}
+function registerRow(row, day) {
   return `<tr tabindex="0" data-id="${escape(row.id)}">
         <td class="id">${escape(row.id)}</td>
         <td title="${escape(row.text)}">${row.edited ? '<span class="tag wait">Edited</span> ' : ""}${escape(row.summary || row.text)}</td>
         <td><span class="tag ${escape(row.phase)}">${phases[row.phase]}</span></td>
-        <td title="${escape(names)}"><div class="owner">${state(refused ? "bad" : approved(row) ? "good" : "wait", refused ? "Declined" : n + "/" + total)}
-        <span class="clip">${escape(names) || "Unassigned"}</span></div></td>
+        <td>${rowSignatures(row, false, day)}</td>
         <td>${outcome(row)}</td>
         <td>${
           row.phase === "approval"
@@ -231,24 +296,13 @@ function registerRow(row) {
                 "</button>"
               : '<span class="muted">Pending</span>'
         }</td>
-        <td>${
-          row.phase === "approval"
-            ? '<span class="muted">Not required</span>'
-            : state(
-                total && m === total
-                  ? row.outcome === "simulated"
-                    ? "before"
-                    : done(row)
-                      ? "good"
-                      : "bad"
-                  : "wait",
-                m + "/" + total + (row.outcome === "simulated" ? " demo" : " signed"),
-              )
-        }</td>
+        <td>${rowSignatures(row, true, day)}</td>
         <td class="arrow">›</td></tr>`;
 }
 function detail() {
   const r = active;
+  const day = signatureDay(r.rows);
+  const dateLabel = day ? shortDay(day) + " UTC" : "UTC";
   const prior = r.rows.filter((p) => p.phase === "before");
   const gates = [
     [
@@ -293,8 +347,8 @@ function detail() {
           )
           .join("")}</div>
         <div class="actions">${search}<button id="history">History</button>${link}<button id="queue">Requests (${r.rows.filter((p) => p.deletion || p.request).length})</button>${r.editable ? '<button id="add" class="primary">+ Promise</button>' : ""}</div></div>
-        <div class="scroll"><table><colgroup><col style="width:55px"><col><col style="width:90px"><col style="width:17%"><col style="width:138px"><col style="width:16%"><col style="width:152px"><col style="width:32px"></colgroup>
-        <thead><tr><th>ID</th><th>${r.demo ? "Promise summary" : "Promise"}</th><th>Due</th><th>Promise signatures</th><th>Fulfillment</th><th>Evidence</th><th>Fulfillment signatures</th><th></th></tr></thead>
+        <div class="scroll"><table><colgroup><col style="width:47px"><col><col style="width:79px"><col class="signed-col"><col style="width:129px"><col style="width:13%"><col class="signed-col"><col style="width:23px"></colgroup>
+        <thead><tr><th>ID</th><th>${r.demo ? "Promise summary" : "Promise"}</th><th>Due</th><th>Promise signatures · ${dateLabel}</th><th>Fulfillment</th><th>Evidence</th><th>Fulfillment signatures · ${dateLabel}</th><th></th></tr></thead>
         <tbody id="body"></tbody></table></div>
         <div class="historyline"><button id="changes">Edited &amp; deleted (${r.history.length})</button>
         <span class="clip">${escape(r.history.length ? lastChange(r.history.at(-1)) : "No changes to this register")}</span><span class="space"></span>
@@ -320,7 +374,7 @@ function detail() {
               .toLowerCase()
               .includes(q),
         )
-        .map(registerRow),
+        .map((row) => registerRow(row, day)),
     (id) => inspect(r.rows.find((p) => p.id === id)),
   );
   main.querySelectorAll("[data-filter]").forEach(
@@ -399,14 +453,18 @@ function signatures(row) {
         (s) => `<div class="signer"><b>${escape(s.name)}</b>
         <div class="flex">${state(s.status === "approved" ? "good" : "wait", s.status === "approved" ? "Promise signed" : s.status === "stale" ? "New signature required" : s.status)}
         <small>${s.at ? stamp(s.at) : s.status === "approved" ? "Time unavailable" : ""}</small></div>
-        ${row.phase === "approval" ? "" : `<div class="flex">${state(row.outcome === "simulated" ? "before" : s.result === "fulfilled" ? "good" : s.result ? "bad" : "wait", s.result ? (row.outcome === "simulated" ? "Demo signature · " : "Fulfillment signed · ") + s.result : "Fulfillment pending")}<small>${s.resultAt ? stamp(s.resultAt) : s.result ? "Time unavailable" : ""}</small></div>`}</div>`,
+        ${row.phase === "approval" ? "" : `<div class="flex">${state(row.outcome === "simulated" ? "before" : s.result === "fulfilled" ? "good" : s.result ? "bad" : "wait", s.result ? (row.outcome === "simulated" ? "Demo signature · " : "Fulfillment signed · ") + s.result : s.resultAt ? "Fulfillment declined" : "Fulfillment pending")}<small>${s.resultAt ? stamp(s.resultAt) : s.result ? "Time unavailable" : ""}</small></div>`}</div>`,
       )
       .join("") || "No signers assigned"
   );
 }
 
 const stamp = (t) =>
-  t ? new Date(t).toISOString().replace("T", " ").replace("Z", " UTC") : "Not recorded";
+  t && Number.isFinite(Date.parse(t))
+    ? (/^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(t) ? t : new Date(t).toISOString())
+        .replace("T", " ")
+        .replace("Z", " UTC")
+    : "Not recorded";
 const button = (id, label, cls = "") => `<button id="${id}" class="${cls}">${escape(label)}</button>`;
 const label = (id, title) => `<label for="${id}">${escape(title)}</label>`;
 const area = (id, title, value = "", rows = 3) =>
@@ -426,7 +484,7 @@ function record(p) {
     ${outcome(p)}${when("Recorded", p.record?.actor, p.record?.at)}
     ${when("Requested", req?.actor, req?.at)}
     <p>${escape(p.note || "No evidence recorded")}</p>
-    ${p.signers.map((s) => when(s.result ? "Signed" : "Awaiting signature", s.name, s.resultAt)).join("")}</section>`;
+    ${p.signers.map((s) => when(signerDecision(p, s, true).label, s.name, s.resultAt)).join("")}</section>`;
 }
 function timeline(id) {
   const r = active,
@@ -436,7 +494,7 @@ function timeline(id) {
     id ? id + " history" : "History",
     `<section><h3>${escape(r.title)} · UTC</h3>
     ${input("eventSearch", "Filter by promise, actor, evidence or action")}
-    ${r.demo ? '<p class="sub">Imported Doc events have batch times. Timestamps for individual signatures were unavailable.</p>' : ""}</section>
+    ${r.demo ? '<p class="sub">Batch requests use the Doc timeline. Signing times come from individual records when available.</p>' : ""}</section>
     <section class="timeline" id="entries"></section>`,
     button("download", "Export audit JSON") +
       button("seeChanges", "Edited & deleted") +

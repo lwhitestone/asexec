@@ -49,7 +49,10 @@ contains private register information. Keep it in protected storage.
 
 The overview lists the latest proposal and each recorded execution, including
 earlier attempts. Register read time is when AsExec recorded the proposal.
-Select a run, then a row for the full promise, signers, timestamps and evidence.
+Select a run to see who signed each promise and each fulfillment. The column
+headings show the common UTC date. Signatures from other days show their date
+inline. Hover over a name or open the row for full timestamp precision.
+Missing times stay unavailable. The request time never replaces a signing time.
 Use **History** for the same dated milestones as in the Doc. **Edited & deleted**
 shows earlier wording and local revision reasons. Earlier versions may include
 changes to timing, evidence, sources or assignments even when wording is identical.
