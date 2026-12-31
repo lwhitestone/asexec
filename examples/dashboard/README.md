@@ -25,6 +25,11 @@ outcome and evidence, **C** to attach a comment and **R** to request signatures.
 Use **Ctrl/Command + Enter** to confirm a form. Hover over evidence or focus
 its excerpt to read the full text. Open the promise for the complete record.
 
+The overview lists the most recently read register first. Click a column
+heading or focus it and press Enter or Space to sort. Repeat to reverse the
+order. Stage follows the workflow, and Promises signed uses the percentage
+of promises with all required signatures.
+
 The overview counts each experiment in one stage. The pre-run and post-run
 columns remain independent. **Q** lists outstanding requests. In a demo,
 choose a signer and sign or decline. Each action records the operator and

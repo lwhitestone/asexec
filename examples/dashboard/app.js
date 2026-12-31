@@ -153,7 +153,43 @@ function bindTable(render, pick) {
   update();
   return update;
 }
+const runColumns = {
+  title: "Experiment",
+  stage: "Stage",
+  pre: "Pre-run done",
+  post: "Post-run done",
+  signed: "Promises signed",
+  read: "Register read · UTC",
+};
+const titleOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+let sortBy = "read";
+let descending = true;
+
+function compareRuns(a, b) {
+  const newestFirst = b.read - a.read;
+  if (sortBy === "read" && (!Number.isFinite(a.read) || !Number.isFinite(b.read))) {
+    return Number(Number.isFinite(b.read)) - Number(Number.isFinite(a.read));
+  }
+  const order = sortBy === "title"
+    ? titleOrder.compare(a.title, b.title)
+    : a[sortBy] - b[sortBy];
+  return (descending ? -order : order) || newestFirst || titleOrder.compare(a.title, b.title);
+}
+
 function portfolio() {
+  const entries = runs.map((run) => {
+    const n = count(run.rows, approved);
+    return {
+      run,
+      n,
+      title: run.title,
+      stage: Object.keys(stages).indexOf(stage(run)),
+      pre: Number(run.pre),
+      post: Number(run.post),
+      signed: n / (run.rows.length || 1),
+      read: Date.parse(run.read),
+    };
+  });
   const items = Object.entries(stages).map(([key, label], i) => [
     label,
     count(runs, (r) => stage(r) === key),
@@ -170,21 +206,25 @@ function portfolio() {
           .join("")}</select></div></div>
         <div style="overflow:auto"><table class="portfolio"><colgroup>
         <col><col style="width:165px"><col style="width:115px"><col style="width:115px"><col style="width:140px"><col style="width:160px"><col style="width:36px">
-        </colgroup><thead><tr><th>Experiment</th><th>Stage</th><th>Pre-run done</th><th>Post-run done</th>
-        <th>Promises signed</th><th>Register read · UTC</th><th></th></tr></thead><tbody id="body"></tbody></table></div></div>
+        </colgroup><thead><tr>${Object.entries(runColumns)
+          .map(([key, label]) =>
+            `<th scope="col"${key === sortBy ? ' aria-sort="' + (descending ? "descending" : "ascending") + '"' : ""}>
+              <button data-sort="${key}" title="Sort by ${key === "signed" ? "percentage of promises signed" : label}">${label}<span aria-hidden="true"></span></button></th>`,
+          )
+          .join("")}<th></th></tr></thead><tbody id="body"></tbody></table></div></div>
         <div class="caption">Pre-run checks cover all promise signatures and required pre-run results. After a run finishes, post-run checks stay incomplete until all required results, evidence and signatures are verified.</div>`;
   const update = bindTable(
     (q) =>
-      runs
-        .filter((r) => {
+      entries
+        .filter(({ run: r }) => {
           const scope = $("scope").value;
           return (
             (r.title + " " + r.id + " " + status(r)).toLowerCase().includes(q) &&
             (scope === "all" || stage(r) === scope)
           );
         })
-        .map((r) => {
-          const n = count(r.rows, approved);
+        .sort(compareRuns)
+        .map(({ run: r, n }) => {
           const initials = r.title
             .split(/\s+/)
             .slice(0, 2)
@@ -200,6 +240,16 @@ function portfolio() {
     openRun,
   );
   $("scope").onchange = update;
+  for (const button of main.querySelectorAll("[data-sort]")) {
+    button.onclick = () => {
+      const key = button.dataset.sort;
+      descending = key === sortBy ? !descending : key !== "title" && key !== "stage";
+      sortBy = key;
+      main.querySelector("[aria-sort]").removeAttribute("aria-sort");
+      button.parentElement.setAttribute("aria-sort", descending ? "descending" : "ascending");
+      update();
+    };
+  }
 }
 function outcome(row) {
   if (row.deletion) return state("wait", "Deletion pending");
@@ -828,6 +878,7 @@ const commands = {
   "0–4": "Experiment stage filter",
   "Home / End": "First or last row",
   Enter: "Open row or activate focused control",
+  "Enter / Space": "Sort by focused column or reverse its order",
   "/": "Search",
   "1–4": "All, pre-run, post-run, open",
   N: "New promise",
