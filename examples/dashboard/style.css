@@ -1200,3 +1200,42 @@ nav button.current {
     gap: 2px;
   }
 }
+.agent-progress,
+.agent-complete {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 24px;
+  background: #edf0ff;
+  color: #3237a4;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.agent-progress small {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.agent-progress i {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border: 2px solid #b3b8f4;
+  border-top-color: #363dd6;
+  border-radius: 50%;
+  animation: turn 1s linear infinite;
+}
+.agent-complete {
+  background: #e1f7ef;
+  color: #076b55;
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .agent-progress i {
+    animation: none;
+  }
+}

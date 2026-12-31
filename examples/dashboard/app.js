@@ -29,8 +29,6 @@ const count = (rows, predicate) => rows.filter(predicate).length;
 const approved = signatureComplete;
 const allSigners = (r) => r.rows.flatMap((row) => row.signers);
 const signed = (r) => count(allSigners(r), (s) => s.status === "approved");
-const needed = (r) =>
-  r.rows.filter((row) => row.phase !== "approval").flatMap((row) => row.signers);
 const done = (row) =>
   approved(row) &&
   (row.phase === "approval" ||
@@ -608,6 +606,8 @@ function handlePanelKey(e, key) {
 }
 
 function panel(title, content, actions = "") {
+  clearTimeout(timer);
+  $("toast").hidden = true;
   hover.hidden = true;
   drawer.innerHTML = `<div class="panelhead"><h2 id="panelTitle">${escape(title)}</h2><span class="space"></span>${closeBtn}</div>
         <div class="panelbody">${content}</div>${actions ? '<div class="panelend">' + actions + "</div>" : ""}`;
@@ -617,7 +617,12 @@ function panel(title, content, actions = "") {
   $("close").focus();
 }
 drawer.onclick = (e) => {
-  if (e.target === drawer && e.detail > 0 && e.clientX < drawer.getBoundingClientRect().left)
+  if (
+    !busy &&
+    e.target === drawer &&
+    e.detail > 0 &&
+    e.clientX < drawer.getBoundingClientRect().left
+  )
     drawer.close();
 };
 function lastChange(c) {
@@ -646,15 +651,25 @@ function checks() {
   const r = active;
   const before = r.rows.filter((row) => row.phase === "before"),
     after = r.rows.filter((row) => row.phase === "post");
-  const n = needed(r);
+  const evidenceCount = (rows, phase) => {
+    const signers = rows.flatMap((p) => p.signers);
+    return (
+      count(signers, (s) => s.result) +
+      " of " +
+      signers.length +
+      " " +
+      phase +
+      " evidence signatures"
+    );
+  };
   panel(
     "Check details",
     `<section><h3>Pre-run complete</h3>${flag(r.pre)}
         <p>Every promise must be signed. Each pre-run check must pass and have signed evidence.</p>
-        <p>${signed(r)} of ${allSigners(r).length} promise signatures<br>${count(before, done)} of ${before.length} pre-run results fulfilled</p></section>
+        <p>${signed(r)} of ${allSigners(r).length} promise signatures<br>${count(before, done)} of ${before.length} pre-run checks passed<br>${evidenceCount(before, "pre-run")}</p></section>
         <section><h3>Post-run complete</h3>${flag(r.post)}
         <p>A recorded run and verified evidence for every duty are required. Simulated outcomes do not count.</p>
-        <p>${count(after, done)} of ${after.length} post-run results fulfilled<br>${count(n, (s) => s.result)} of ${n.length} evidence signatures${r.demo ? " shown in the demo" : ""}</p></section>
+        <p>${count(after, done)} of ${after.length} post-run checks passed${r.demo ? " in simulation" : ""}<br>${evidenceCount(after, "post-run")}</p></section>
         <section><h3>Run details · UTC</h3><p>Register read &nbsp; ${date(r.read)}<br>Checked &nbsp; ${date(r.checked)}<br>Readiness verified &nbsp; ${date(r.readyCheck)}<br>Started &nbsp; ${date(r.started)}<br>Finished &nbsp; ${date(r.finished)}</p>
         <p class="sub">${escape(r.notice)}</p>
         ${r.runRecord ? jsonBlock("Run record", r.runRecord) : ""}

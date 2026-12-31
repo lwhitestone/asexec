@@ -39,6 +39,9 @@ an administrator. Keep team private keys on separate signer devices.
 | 8 Sign post-run | Verify each outcome and the run reference, then sign or decline. |
 | 9 Verify | Check the document, public keys, decisions and report. Review remaining failures. Simulation verification stays separate from real post-run completion. |
 
+During an action the panel shows the current task and elapsed time. Wait for
+the completion message or review the error before continuing.
+
 Press a number on the detail page to open that step. Hover a button for help.
 Use D on Experiments to add a document, P for People, arrow keys to move,
 Enter to open, and ? for all shortcuts. Dialogs underline their shortcuts.

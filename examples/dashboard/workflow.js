@@ -21,22 +21,91 @@ async function sendBoard(action) {
   return response;
 }
 async function submitKey(data) {
-  await sendBoard({ kind: "upload", ...data });
-  await loadBoard();
-  return directoryUsers;
+  const stop = agentProgress({ kind: "upload" });
+  try {
+    await sendBoard({ kind: "upload", ...data });
+    await loadBoard();
+    return directoryUsers;
+  } finally {
+    stop();
+  }
 }
 function fail(error) {
   if (drawer.open && $("error")) $("error").textContent = error.message;
   else toast(error.message);
 }
+function agentProgress(action) {
+  const message =
+    {
+      document: "Adding the Google Doc",
+      extract: "Reading the plan and reviewing promises",
+      request: "Checking the source and preparing requests",
+      decide: "Verifying signatures against the assigned keys",
+      result: "Saving evidence",
+      simulate: "Preparing simulated evidence",
+      verifyPre: "Verifying pre-run checks",
+      beginPost: active?.demo ? "Checking simulation prerequisites" : "Recording the completed run",
+      verifyPost: "Checking post-run evidence",
+      upload: "Checking the public key",
+    }[action.kind] || "Updating the register";
+  const status = document.createElement("div");
+  status.className = "agent-progress";
+  status.setAttribute("role", "status");
+  status.innerHTML = "<i></i><span>" + message + '…</span><small aria-hidden="true">0s</small>';
+  const start = Date.now();
+  const timer = setInterval(() => {
+    status.querySelector("small").textContent = Math.floor((Date.now() - start) / 1000) + "s";
+  }, 1000);
+  const controls = [...drawer.querySelectorAll("input,select,textarea,button")].filter(
+    (x) => !x.disabled,
+  );
+  controls.forEach((x) => (x.disabled = true));
+  const prevent = (e) => e.preventDefault();
+  drawer.addEventListener("cancel", prevent);
+  drawer.setAttribute("aria-busy", "true");
+  drawer.querySelector(".panelhead").after(status);
+  return () => {
+    drawer.removeEventListener("cancel", prevent);
+    drawer.removeAttribute("aria-busy");
+    clearInterval(timer);
+    status.remove();
+    controls.forEach((x) => (x.disabled = false));
+  };
+}
+function completeAction(action) {
+  const r = active;
+  const n = action.decisions?.length;
+  const label = r.sourceChanged
+    ? "Source changed · review required"
+    : {
+        document: "Document added · ready to extract",
+        extract: r.rows.length + " promises extracted · ready for review",
+        request: "Signature requests created",
+        decide: n + (n === 1 ? " signature verified" : " signatures verified"),
+        result: "Evidence saved · ready for review",
+        simulate: "Simulated evidence prepared",
+        verifyPre: r.pre ? "Pre-run checks passed · launch blocked" : "Pre-run review incomplete",
+        beginPost: r.demo ? "Simulation started · no experiment ran" : "Run recorded",
+        verifyPost: r.simulationComplete
+          ? "Simulation verified · no experiment ran"
+          : r.post
+            ? "Post-run checks passed"
+            : "Post-run review incomplete",
+      }[action.kind] || "Saved to history";
+  if (drawer.open) {
+    const status = document.createElement("div");
+    status.className = "agent-complete";
+    status.setAttribute("role", "status");
+    status.textContent = label;
+    drawer.querySelector(".panelhead").after(status);
+  } else toast(label);
+}
 async function dispatch(action) {
   if (busy) return;
   busy = true;
-  if ($("error"))
-    $("error").textContent =
-      action.kind === "extract"
-        ? "Reading the plan and reviewing promises in fresh sessions. This can take several minutes."
-        : "Waiting for the agent…";
+  if ($("error")) $("error").textContent = "";
+  const stop = agentProgress(action);
+  let saved = false;
   try {
     const { run } = await sendBoard(
       action.kind === "document"
@@ -46,6 +115,7 @@ async function dispatch(action) {
     await loadBoard();
     drawer.close();
     openRun(run);
+    saved = true;
     if (active.sourceChanged || action.kind.startsWith("verify")) return checks();
     if (action.kind === "extract") return reviewBatch("promise");
     if (action.kind === "beginPost" || action.kind === "simulate")
@@ -61,11 +131,12 @@ async function dispatch(action) {
       markSelection(active.rows.indexOf(p), true);
       inspect(p);
     }
-    toast("Saved to history");
   } catch (e) {
     fail(e);
   } finally {
+    stop();
     busy = false;
+    if (saved) completeAction(action);
   }
 }
 function addDocument() {
