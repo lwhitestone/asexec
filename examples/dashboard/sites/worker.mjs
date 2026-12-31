@@ -169,6 +169,10 @@ export default {
           "beginPost",
           "verifyPost",
           "upload",
+          "editPerson",
+          "replaceKey",
+          "removeKey",
+          "deletePerson",
         ].includes(action.kind) ||
         JSON.stringify(action).toLowerCase().includes("private_key")
       )

@@ -66,6 +66,7 @@ class Case:
         self.pub = json.loads(self.key.with_suffix(".key.pub").read_text())
         self.doc = "C1 Morgan Tester signs.\nC2 Check alarm.\nC3 Report anomalies."
         monkeypatch.setattr(board, "read_plan", lambda doc: self.doc)
+        monkeypatch.setattr(board.plans, "publish", lambda run, published: None)
         monkeypatch.setattr(policy, "agent", lambda plan, commitments: proposal(self.person))
         monkeypatch.setattr(policy, "ask", model_response)
         self.rid = self.app.execute(
@@ -353,3 +354,37 @@ def test_receipt_from_different_key(case, tmp_path):
     keys.save(keys.generate()[0], str(key))
     with pytest.raises(ValueError, match="Wrong signing key"):
         sign.sign(packet, key, "approve")
+
+
+def test_directory_revocation_and_history(case):
+    t = case
+    t.approve()
+    person = t.app.view()["people"][0]
+    fields = {k: person[k] for k in ("keyid", "revision", "status")}
+    t.do("editPerson", name=t.person, title="Reviewer", **fields)
+    assert not t.r["promisesSigned"] and t.app.view()["people"][0]["status"] == "Pending"
+    with pytest.raises(policy.RuleError, match="changed"):
+        t.do("deletePerson", **fields)
+    t.grant()
+    assert not t.r["promisesSigned"]
+    fields["revision"] += 1
+    t.do("removeKey", **fields)
+    assert not t.r["pre"]
+    fields.update(revision=3, status="Revoked")
+    t.do("deletePerson", **fields)
+    assert not t.app.view()["people"]
+    assert t.app.view()["directoryHistory"][-1]["action"] == "deletePerson"
+    assert t.r["events"][-1]["key"]["name"] == t.person
+    assert any(e.get("receipt") for e in t.r["events"])
+
+
+def test_fictional_profiles_are_workspace_local(case):
+    t = case
+    profile = t.app.view()["demoPeople"][0]
+    fields = {k: profile[k] for k in ("keyid", "revision", "status")}
+    t.do("editPerson", name="Pat II", title="Engineering", **fields)
+    assert board.DEMO[0]["name"] != "Pat II"
+    fields["revision"] += 1
+    t.do("deletePerson", **fields)
+    assert all(p["name"] != "Pat II" for p in t.app.view()["demoPeople"])
+    assert len(t.app.view()["demoPeople"]) == len(board.DEMO) - 1

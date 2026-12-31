@@ -42,6 +42,7 @@ def fixture(base):
         return "C1 " + name + " signs.\nC2 Check the alarm.\nC3 Report anomalies."
 
     board.read_plan = read
+    board.plans.publish = lambda run, published: None
     policy.agent = lambda plan, commitments: proposal(
         "Pat Example" if "Pat Example" in plan else "Morgan Tester"
     )
@@ -180,8 +181,11 @@ def check(base, url):
         def person(name):
             path = base / name
             run([".venv/bin/asexec", "keygen", "--out", str(path)])
-            fill("#personName", "Morgan Tester")
-            fill("#personTitle", "Lab Director")
+            if p.is_editable("#personName"):
+                fill("#personName", "Morgan Tester")
+                fill("#personTitle", "Lab Director")
+            else:
+                assert p.input_value("#personName") == "Morgan Tester"
             p.set_input_files("#publicFile", path)
             assert p.is_disabled("#save")
             p.set_input_files("#publicFile", str(path) + ".pub")
@@ -193,7 +197,8 @@ def check(base, url):
             w(".portfolio")
             c("#shortcuts")
             close()
-            c("#refresh")
+            assert p.locator("#refresh").inner_text() == "Auto-sync on"
+            p.reload()
             w(".portfolio")
             c("#newDoc")
             fill("#docName", "Invalid")
@@ -202,6 +207,23 @@ def check(base, url):
             w("text=Paste the edit link", strict=False)
             c("#cancel")
             doc("demo")
+            p.reload()
+            w(".gate.incomplete")
+            assert p.locator(".gate.later").count() == 1
+            assert "3 seconds" in p.get_attribute("#refresh", "title")
+            row(2)
+            assert "Check the alarm." in p.inner_text("blockquote")
+            close()
+            c("#add")
+            fill("#names", "Pat")
+            key("Enter")
+            key(",")
+            p.keyboard.type("safety")
+            key("Enter")
+            assert p.input_value("#names") == "Pat Example, Jane Example"
+            fill("#clauses", "C2")
+            assert "Check the alarm." in p.inner_text("blockquote")
+            c("#back")
             step(7)
             c("#goChecks")
             close()
@@ -350,6 +372,23 @@ def check(base, url):
                 opt("#scope", i)
             c("#people")
             sort()
+            c("#newPair")
+            c("#generate")
+            download("#privateDownload", base / "secret")
+            download("#publicDownload", base / "pair.pub")
+            c("#done")
+            run(
+                [
+                    ".venv/bin/python",
+                    "-c",
+                    "import json,sys;from asexec import keys;"
+                    "secret,pub=keys.load_signing_key(sys.argv[1]);"
+                    "assert pub.hex()==json.load(open(sys.argv[2]))['public_key'] "
+                    "and keys.verify(pub,b'test',keys.sign(secret,b'test'))",
+                    str(base / "secret"),
+                    str(base / "pair.pub"),
+                ]
+            )
             c("#uploadKey")
             c("#cancelKey")
             c("#uploadKey")
@@ -403,6 +442,37 @@ def check(base, url):
             agent("revokeKey", kid)
             w("text=Re-sign", strict=False, timeout=10000)
             assert not p.evaluate("active.pre || active.post")
+            c("#people")
+            fill("#search", "Morgan")
+            c("tr[data-id]")
+            c("#editPerson")
+            fill("#personName", "Morgan Updated")
+            fill("#personTitle", "Senior lead")
+            c("#save")
+            hidden()
+            fill("#search", "Morgan Updated")
+            c("tr[data-id]")
+            c("#replaceKey")
+            p.set_input_files("#publicFile", base / "pair.pub")
+            c("#save")
+            hidden()
+            fill("#search", "Morgan Updated")
+            c("tr[data-id]")
+            c("#removeKey")
+            c("#save")
+            hidden()
+            assert agent("view")["people"][0]["status"] == "Revoked"
+            fill("#search", "Morgan")
+            c("tr[data-id]")
+            c("#deletePerson")
+            c("#cancel")
+            c("#deletePerson")
+            c("#save")
+            hidden()
+            assert not agent("view")["people"]
+            c("#keyHistory")
+            assert "Morgan Updated" in p.inner_text("#drawer")
+            close()
             print("team controls OK", len(clicked), sorted(clicked), flush=True)
             assert not errors
         except:

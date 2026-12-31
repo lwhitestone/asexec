@@ -5,7 +5,12 @@
 The [dashboard workflow](../dashboard/README.md#workflow) and its
 [agent API](../dashboard/README.md#agent-commands) share a private board.
 A register is a separate experiment even when it uses a previously read Doc.
-The source is read-only. The operator reviews extracted text, signer assignments,
+Extraction reads the source without modifying it. At the first accepted
+promise request for each version, append the register snapshot using the
+current Docs revision and verify readback. A full readable Doc without an
+editor revision uses a verified private working copy. A different error
+must not trigger a copy. Only exact recorded appends are excluded from
+the original plan text used for verification. The operator reviews extracted text, signer assignments,
 timing, evidence and warnings. Accepting an exact register revision creates
 requests. Compare the source before requesting, accepting a decision,
 checking readiness, recording an external run or verifying completion.

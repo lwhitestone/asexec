@@ -17,16 +17,20 @@ function personLabel(name, row) {
   const signer = row?.signers.find((s) => s.name === name);
   const role = signer?.title || active?.roles?.[name];
   if (role && typeof role === "string") return name + " · " + role;
-  const match = [...samplePeople, ...directoryUsers].filter((person) => person.name === name);
+  const match = [...demoPeople, ...directoryUsers].filter((person) => person.name === name);
   return name + " · " + (match.length === 1 ? match[0].title : "Title unavailable");
 }
 
 function showPeople(users) {
   directoryUsers = users;
   const mine = users.find((person) => person.mine);
-  const people = [...users, ...samplePeople].map((p) => ({
+  const people = [...users, ...demoPeople].map((p) => ({
     ...p,
-    profile: p.demo ? "Demo" : p.status || (p.mine ? "You" : "Uploaded"),
+    profile: p.demo
+      ? p.status === "Revoked"
+        ? "Revoked · demo"
+        : "Demo"
+      : p.status || (p.mine ? "You" : "Uploaded"),
   }));
   main.className = "list directory";
   main.innerHTML = `
@@ -34,6 +38,7 @@ function showPeople(users) {
     <p class="sub">Public keys for the experiment team. Uploading a key does not grant signing authority.</p>
     <div class="box">
       <div class="tools"><h2>Directory</h2><div class="actions">${search}
+        ${managed ? button("keyHistory", "History") + button("newPair", "Generate key pair") : ""}
         ${preview ? "" : button("uploadKey", mine ? "Replace my key" : "Upload my public key", "primary")}
       </div></div>
       <div class="key-table"><table class="sortable">
@@ -65,6 +70,10 @@ function showPeople(users) {
     (hex) => personProfile(people.find((p) => p.public_key === hex)),
   );
   bindSort(peopleSort, update);
+  if (managed) {
+    $("newPair").onclick = generatePair;
+    $("keyHistory").onclick = directoryHistory;
+  }
   if (!preview) $("uploadKey").onclick = () => uploadPublicKey(mine);
   window.scrollTo(0, 0);
 }
@@ -74,7 +83,8 @@ async function personProfile(p) {
   panel(
     "Person details",
     `<section><h2>${escape(p.name)}</h2><p>${escape(p.title)}</p>
-      ${p.demo ? pill("neutral", "Fictional profile") : sub((p.status || "Uploaded") + " · " + stamp(p.at))}
+      ${p.demo ? pill("neutral", p.status === "Revoked" ? "Fictional profile · revoked" : "Fictional profile") : sub((p.status || "Uploaded") + " · " + stamp(p.at))}
+     ${managed ? '<div class="keyactions">' + button("editPerson", "Edit person") + button("replaceKey", "Replace key") + (p.status !== "Revoked" ? button("removeKey", "Revoke key", "danger") : "") + button("deletePerson", "Delete person", "danger") + "</div>" : ""}
      </section>
      <section><h3>Ed25519 public key</h3><code>${p.public_key}</code>
        <h3>Key ID</h3><code>${file.keyid}</code>${p.status ? jsonBlock("Key approval history", p.reviews) : ""}<span id="copyStatus" role="status"></span>
@@ -93,7 +103,7 @@ async function personProfile(p) {
      }`,
     button("copyPublic", "Copy public key") +
       button("downloadPublic", "Download .pub", "primary") +
-      (p.mine ? button("replaceKey", "Replace my key") : ""),
+      (p.mine && !managed ? button("replaceKey", "Replace my key") : ""),
   );
   $("copyPublic").onclick = async () => {
     try {
@@ -116,24 +126,32 @@ async function personProfile(p) {
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   };
-  if (p.mine) $("replaceKey").onclick = () => uploadPublicKey(p);
+  for (const kind of ["editPerson", "removeKey", "deletePerson"])
+    if ($(kind)) $(kind).onclick = () => manageProfile(p, kind);
+  if ($("replaceKey")) $("replaceKey").onclick = () => uploadPublicKey(p);
 }
 
 function uploadPublicKey(mine) {
   panel(
-    mine ? "Replace my public key" : "Upload my public key",
+    mine ? "Replace public key" : "Upload my public key",
     `<p>Your name, title and public key are visible to everyone with dashboard access. A workspace administrator must verify the key ID before you can sign.</p>
+     ${mine?.demo ? "<p>Use a fictional key only. After replacing it, the original demo kit cannot sign for this person.</p>" : ""}
      ${input("personName", "Full name", mine?.name)}
      ${input("personTitle", "Job title", mine?.title)}
      <label for="publicFile">AsExec public key (.pub)</label>
      <input id="publicFile" type="file" accept=".pub">
      <p class="sub">Choose the .pub file created by AsExec. Keep your private key on your device.</p>
      <div id="keyPreview"></div>
-     ${mine ? '<p class="sub">The old key stays in your profile history. Replacement requires approval. The previous key stops counting in managed registers.</p>' : ""}
+     ${mine ? '<p class="sub">The previous key stays in history and stops counting. Replacement team keys require approval.</p>' : ""}
      <div class="alert" id="keyError" role="alert"></div>`,
     button("cancelKey", "Cancel") +
       button("save", mine ? "Replace public key" : "Save public key", "primary"),
   );
+  publicIdentityFields();
+  if (mine && managed) {
+    $("personName").readOnly = true;
+    $("personTitle").readOnly = true;
+  }
   $("cancelKey").onclick = () => drawer.close();
   const picker = $("publicFile"),
     saveButton = $("save"),
@@ -163,7 +181,19 @@ function uploadPublicKey(mine) {
             revision: mine?.revision ?? 0,
             file,
           };
-          const users = managed ? await submitKey(data) : await api(data, "/people");
+          const users = managed
+            ? await submitKey(
+                mine
+                  ? {
+                      kind: "replaceKey",
+                      keyid: mine.keyid,
+                      status: mine.status,
+                      revision: mine.revision,
+                      file,
+                    }
+                  : data,
+              )
+            : await api(data, "/people");
           drawer.close();
           showPeople(users);
           toast("Public key saved");
@@ -181,4 +211,137 @@ function uploadPublicKey(mine) {
     }
   };
   $("personName").focus();
+}
+
+function publicIdentityFields() {
+  choices(
+    "personTitle",
+    [...directoryUsers, ...demoPeople].map((p) => p.title),
+  );
+  choices(
+    "personName",
+    runs.filter((r) => r.managed && !r.demo).flatMap((r) => allSigners(r).map((s) => s.name)),
+  );
+}
+function directoryHistory() {
+  panel(
+    "People history",
+    [...keyEvents]
+      .reverse()
+      .map(
+        (e) =>
+          "<section><h3>" +
+          escape(e.name) +
+          " · " +
+          escape(e.status) +
+          "</h3>" +
+          when(e.action, e.actor, e.at) +
+          jsonBlock("Full record", e) +
+          "</section>",
+      )
+      .join("") || "<p>No directory changes yet.</p>",
+  );
+}
+async function manageProfile(p, kind) {
+  const edit = kind === "editPerson";
+  const title = edit ? "Edit person" : kind === "deletePerson" ? "Delete person" : "Revoke key";
+  const note = edit
+    ? "Changing a name leaves existing assignments under the original name. Edit those promises to reassign them. Team changes require key approval again."
+    : kind === "deletePerson"
+      ? "Remove this person from the directory and revoke their key? Their signatures will stop counting. History will keep prior records."
+      : "Stop accepting this key? Signatures from it will no longer count. The person stays in the directory and can receive a replacement key.";
+  panel(
+    title,
+    "<h3>" +
+      escape(p.name) +
+      " · " +
+      escape(p.title) +
+      "</h3><p>" +
+      note +
+      "</p>" +
+      (edit
+        ? input("personName", "Full name", p.name) + input("personTitle", "Job title", p.title)
+        : "<code>" + escape(p.keyid) + "</code>") +
+      errors(),
+    button("cancel", "Cancel") +
+      button("save", edit ? "Save changes" : title, edit ? "primary" : "danger"),
+  );
+  if (edit) publicIdentityFields();
+  $("cancel").onclick = () => personProfile(p);
+  $("save").onclick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const users = await submitKey({
+        kind,
+        keyid: p.keyid,
+        status: p.status,
+        revision: p.revision,
+        ...(edit ? { name: $("personName").value, title: $("personTitle").value } : {}),
+      });
+      drawer.close();
+      showPeople(users);
+      toast(
+        edit
+          ? "Profile updated"
+          : kind === "deletePerson"
+            ? "Person deleted · history kept"
+            : "Key revoked",
+      );
+    } catch (e) {
+      fail(e);
+    } finally {
+      busy = false;
+    }
+  };
+}
+function generatePair() {
+  panel(
+    "Generate key pair",
+    "<p>Generate an Ed25519 key pair in this browser. Save both files before closing. The private key file is unencrypted. Keep it on your own device in a protected folder. Only share the .pub file.</p><div id='generated' role='status'></div>" +
+      errors(),
+    button("cancel", "Cancel") + button("generate", "Generate", "primary"),
+  );
+  $("cancel").onclick = () => drawer.close();
+  const generate = $("generate");
+  generate.onclick = async () => {
+    generate.disabled = true;
+    try {
+      const pair = await crypto.subtle.generateKey("Ed25519", true, ["sign", "verify"]);
+      const jwk = await crypto.subtle.exportKey("jwk", pair.privateKey);
+      const hex = (v) =>
+        Array.from(atob(v.replaceAll("-", "+").replaceAll("_", "/")), (c) =>
+          c.charCodeAt(0).toString(16).padStart(2, "0"),
+        ).join("");
+      const pub = await publicFile(hex(jwk.x));
+      if (!generate.isConnected || !drawer.open) return;
+      const name = "asexec-" + pub.keyid.slice(8, 20);
+      panel(
+        "Save your key pair",
+        "<p>The key pair was generated on this device. Save the private file first. You cannot recover it here after closing.</p><h3>Key ID</h3><code>" +
+          pub.keyid +
+          "</code><div class='keyactions'>" +
+          button("privateDownload", "Save private key", "primary") +
+          button("publicDownload", "Save public .pub") +
+          "</div><p>Upload only the .pub file to People &amp; keys. Your administrator must verify it before use.</p>",
+        button("done", "Done"),
+      );
+      $("privateDownload").onclick = () => exportJson(name, { ...pub, private_key: hex(jwk.d) });
+      $("publicDownload").onclick = () => exportJson(name, pub, ".pub");
+      $("done").onclick = () => drawer.close();
+      drawer.addEventListener(
+        "close",
+        () => {
+          jwk.d = "";
+        },
+        { once: true },
+      );
+    } catch {
+      if (generate.isConnected) {
+        generate.disabled = false;
+        $("error").textContent =
+          "Browser key generation unavailable. Run asexec keygen --out my-key locally.";
+      }
+    }
+  };
 }

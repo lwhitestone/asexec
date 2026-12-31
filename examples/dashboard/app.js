@@ -45,7 +45,9 @@ const state = (kind, label) =>
   "</span>";
 const pill = (kind, label) => '<span class="pill ' + kind + '">' + escape(label) + "</span>";
 const flag = (value, waiting = false) =>
-  value ? pill("good", "✓ Yes") : pill(waiting ? "neutral" : "wait", "No");
+  value
+    ? pill("good completion", "✓ Yes")
+    : pill(waiting ? "neutral completion" : "bad completion", waiting ? "– No" : "× No");
 const sub = (text) => '<div class="sub clip">' + escape(text) + "</div>";
 const closeBtn =
   '<button id="close" aria-label="Close" aria-keyshortcuts="Escape"><kbd>Esc</kbd> ×</button>';
@@ -77,7 +79,18 @@ $("mode").textContent = hosted
   : preview
     ? "Offline preview"
     : "Local workspace";
-$("refresh").textContent = "Refresh";
+function syncState(ok) {
+  const el = $("refresh");
+  el.textContent = managed ? (ok ? "Auto-sync on" : "Retry sync") : "Refresh";
+  el.title = managed
+    ? ok
+      ? "Checks for new signatures, evidence and edits every 3 seconds and when you reload. Pauses while you edit."
+      : "Retry the connection to the agent and load the latest saved changes."
+    : "Reload saved records";
+  el.classList.toggle("synced", ok && managed);
+  el.setAttribute("aria-disabled", String(ok && managed));
+}
+syncState(true);
 function toast(msg) {
   $("toast").textContent = msg;
   $("toast").hidden = false;
@@ -119,7 +132,16 @@ async function refresh() {
   main.innerHTML = '<div class="empty">Reading saved registers…</div>';
   try {
     const people = showingPeople();
-    if (managed) await loadBoard();
+    if (managed) {
+      await loadBoard();
+      const offline = (await api(null, "/status")).offline;
+      syncState(!offline);
+      $("mode").textContent = offline
+        ? "Agent offline · saved view"
+        : hosted
+          ? "Private workspace"
+          : "Local workspace";
+    }
     $("people").classList.toggle("current", people);
     $("home").classList.toggle("current", !people);
     document.title = people ? "AsExec · People & keys" : "AsExec · Experiments";
@@ -134,8 +156,9 @@ async function refresh() {
         ? JSON.parse(localStorage.getItem("asexec-v2") || "null") || structuredClone(preview)
         : await api();
     if (!preview && !managed) directoryUsers = await api(null, "/people").catch(() => []);
-    if (!showingPeople()) openRun(active?.id);
+    if (!showingPeople()) openRun(active?.id || new URLSearchParams(location.search).get("run"));
   } catch (e) {
+    syncState(false);
     runs = [];
     active = null;
     main.innerHTML = '<div class="empty">' + escape(e.message) + "</div>";
@@ -146,6 +169,12 @@ async function refresh() {
 }
 function openRun(id) {
   active = runs.find((r) => r.id === id);
+  if (managed)
+    history.replaceState(
+      null,
+      "",
+      location.pathname + (active ? "?run=" + encodeURIComponent(active.id) : ""),
+    );
   filter = "all";
   selection = 0;
   $("crumb").textContent = active?.title || "";
@@ -159,7 +188,9 @@ $("home").onclick = () => {
   if (showingPeople()) switchPage(false);
   else if (!busy) openRun();
 };
-$("refresh").onclick = refresh;
+$("refresh").onclick = () => {
+  if (!managed || !$("refresh").classList.contains("synced")) refresh();
+};
 function bindTable(render, pick) {
   function update() {
     const items = render($("search").value.trim().toLowerCase());
@@ -183,6 +214,14 @@ function bindTable(render, pick) {
         };
       });
   }
+  choices(
+    "search",
+    showingPeople()
+      ? [...directoryUsers, ...demoPeople].flatMap((p) => [p.name, p.title])
+      : active
+        ? active.rows.flatMap((p) => [p.id, ...p.signers.map((s) => s.name), ...(p.clauses || [])])
+        : runs.map((r) => r.title),
+  );
   $("search").oninput = update;
   update();
   return update;
@@ -249,12 +288,12 @@ function portfolio() {
   const items = Object.entries(stages).map(([key, label], i) => [
     label,
     count(runs, (r) => stage(r) === key),
-    ["#d68b22", "#414bcc", "#7880a6", "#0b9568"][i],
+    ["#b1263d", "#087450", "#b1263d", "#087450"][i],
   ]);
   main.innerHTML = `
         <h1>Experiments (${runs.length})</h1><p class="sub">Each experiment counts once, under its current stage. All times UTC.</p>
         <div class="stats">${items.map(([name, n, color]) => `<div class="stat"><div class="flex"><span class="dot" style="background:${color}"></span>${name}</div><strong>${n}</strong></div>`).join("")}</div>
-        <div class="box"><div class="tools"><h2>All runs</h2><div class="actions">${managed ? button("newDoc", "0 Add document", "primary") : ""}${search}
+        <div class="box"><div class="tools"><h2>All runs</h2><div class="actions">${managed ? button("newDoc", "Add plan", "primary") : ""}${search}
         <select id="scope" aria-label="Filter runs"><option value="all">All stages</option>${Object.entries(
           stages,
         )
@@ -284,7 +323,7 @@ function portfolio() {
             .join("");
           return `<tr tabindex="0" data-id="${escape(r.id)}"><td><div class="flex"><div class="portrait">${escape(initials)}</div>
         <div class="clip"><div class="name">${escape(r.title)}</div>${sub("Register v" + r.version + " · " + r.rows.length + " promises" + (managed && !r.managed ? " · Archive" : r.simulationComplete ? " · Simulation verified" : r.demo ? " · Simulation" : " · " + (r.practice ? "Practice · " : "") + r.id.slice(0, 8)))}</div></div></td>
-        <td>${pill(r.draft ? "wait" : r.demo ? "post" : r.post ? "good" : r.pre ? "before" : "wait", status(r))}</td>
+        <td>${pill(["pre", "closed"].includes(stage(r)) ? "good" : "bad", status(r))}</td>
         <td>${flag(r.pre)}${r.readyCheck && r.pre ? sub(date(r.readyCheck)) : ""}</td><td>${flag(r.post, !r.finished)}</td>
         <td>${n} / ${r.rows.length}<div class="bar"><div style="width:${(100 * n) / (r.rows.length || 1)}%"></div></div></td>
         <td>${date(r.read)}${r.finished ? sub("End " + date(r.finished)) : ""}</td><td class="arrow">›</td></tr>`;
@@ -472,7 +511,7 @@ function detail() {
     : "";
   main.innerHTML = `<div class="heading"><div class="title"><h1 class="clip" title="${escape(r.title)}">${escape(r.title)}</h1>
         ${sub("Register v" + r.version + " · " + notice)}</div>
-        <div class="gates">${gates.map(([title, yes, info], i) => `<button class="gate" data-check="${i}"><div style="text-align:left"><b>${title}</b><small>${info}</small></div>${flag(yes, i && !r.finished)}</button>`).join("")}</div></div>
+        <div class="gates">${gates.map(([title, yes, info], i) => `<button title="${i ? "See post-run evidence and signatures" : "See pre-run requirements and signatures"}" class="gate ${yes ? "passed" : i && !r.finished ? "later" : "incomplete"}" data-check="${i}"><div style="text-align:left"><b>${title}</b><small>${info}</small></div>${flag(yes, i && !r.finished)}</button>`).join("")}</div></div>
         ${r.managed ? workflowBar(r) : ""}<div class="box"><div class="tools"><div class="filters">${Object.entries(
           {
             all: "All promises",
@@ -509,7 +548,16 @@ function detail() {
         .filter(
           (p) =>
             match[filter](p) &&
-            [p.id, p.text, p.summary, p.note, p.need, p.outcome, ...p.signers.map((s) => s.name)]
+            [
+              p.id,
+              p.text,
+              p.summary,
+              p.note,
+              p.need,
+              p.outcome,
+              ...(p.clauses || []).flatMap((k) => [k, r.sources?.[k]]),
+              ...p.signers.map((s) => s.name),
+            ]
               .join(" ")
               .toLowerCase()
               .includes(q),
@@ -667,7 +715,7 @@ function checks() {
     `<section><h3>Pre-run complete</h3>${flag(r.pre)}
         <p>Every promise must be signed. Each pre-run check must pass and have signed evidence.</p>
         <p>${signed(r)} of ${allSigners(r).length} promise signatures<br>${count(before, done)} of ${before.length} pre-run checks passed<br>${evidenceCount(before, "pre-run")}</p></section>
-        <section><h3>Post-run complete</h3>${flag(r.post)}
+        <section><h3>Post-run complete</h3>${flag(r.post, !r.finished)}
         <p>A recorded run and verified evidence for every duty are required. Simulated outcomes do not count.</p>
         <p>${count(after, done)} of ${after.length} post-run checks passed${r.demo ? " in simulation" : ""}<br>${evidenceCount(after, "post-run")}</p></section>
         <section><h3>Run details · UTC</h3><p>Register read &nbsp; ${date(r.read)}<br>Checked &nbsp; ${date(r.checked)}<br>Readiness verified &nbsp; ${date(r.readyCheck)}<br>Started &nbsp; ${date(r.started)}<br>Finished &nbsp; ${date(r.finished)}</p>
@@ -750,6 +798,10 @@ function timeline(id) {
         .join("") || "No matching events.";
   };
   draw();
+  choices(
+    "eventSearch",
+    events.flatMap((e) => [e.id, e.actor, e.kind, ...(e.ids || [])]),
+  );
   $("eventSearch").oninput = () => {
     draw();
     setPanelKeys();
@@ -809,8 +861,7 @@ function inspect(p) {
   panel(
     "Promise " + p.id,
     `<section><span class="tag ${due(p)}">${phases[p.phase]}</span>
-    ${p.clauses?.length ? "<small>Source · " + escape(p.clauses.join(", ")) + "</small>" : ""}
-    <h2>${escape(p.text)}</h2>${outcome(p)}
+    <h2>${escape(p.text)}</h2>${outcome(p)}${sourceText(p, true)}
     <p class="sub">${phaseHelp[p.phase]}</p>
     ${p.promiseRequest ? when("Promise signatures requested", p.promiseRequest.actor, p.promiseRequest.at) : ""}</section>
     ${pending}
@@ -899,6 +950,7 @@ function form(p, title, body, action, submit) {
   );
   $("back").onclick = () => (p ? inspect(p) : drawer.close());
   $("save").onclick = () => save({ id: p?.id, ...submit() });
+  if (!active.managed && $("names")) formSuggestions();
   drawer.querySelector("textarea,input,select")?.focus();
 }
 function promiseForm(p) {
@@ -1069,23 +1121,23 @@ const commands = {
   Enter: "Open row or activate focused control",
   "Enter / Space": "Sort by focused column or reverse its order",
   "/": "Search",
-  D: "Add document from Experiments",
-  "0–9": "Open the numbered workflow step",
+  D: "Add plan from Experiments",
+  "0–9": "0 opens the plan. 1–9 open each step.",
   "1–4": "All, pre-run, post-run, open in legacy registers",
   N: "New promise",
-  E: "Edit promise",
+  E: "Edit a promise or person",
   F: "Record evidence",
   V: "View evidence",
   C: "Comment on the selected promise",
   R: "Request signatures",
   Q: "Requests",
-  Delete: "Request deletion",
+  Delete: "Review deletion of a promise or person",
   "Underlined letter": "Use a button in the open window, outside input fields",
   "↑ / ↓ in a window": "Move between repeated actions or records",
   H: "History",
   T: "Edited and deleted",
   K: "Check details",
-  G: "Google Doc",
+  G: "Open Google Doc or generate a key pair on People",
   X: "Export history from History",
   "Ctrl / ⌘ + Enter": "Submit form",
   B: "Experiments",
@@ -1174,6 +1226,12 @@ document.addEventListener("keydown", (e) => {
   if (showingPeople()) {
     if (key === "b" || key === "escape") $("home").click();
     if (key === "u") $("uploadKey")?.click();
+    if (key === "g") $("newPair")?.click();
+    if (key === "h") $("keyHistory")?.click();
+    if (managed && tr && ["e", "delete"].includes(key)) {
+      const person = [...demoPeople, ...directoryUsers].find((p) => p.public_key === tr.dataset.id);
+      if (person) manageProfile(person, key === "e" ? "editPerson" : "deletePerson");
+    }
     return;
   }
   if (!active) {

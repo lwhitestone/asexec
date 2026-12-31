@@ -805,6 +805,7 @@ section p {
   .gates {
     width: 100%;
     gap: 5px;
+    align-items: stretch;
   }
   .gate {
     flex: 1;
@@ -812,6 +813,7 @@ section p {
     gap: 4px;
     align-items: start;
     flex-direction: column-reverse;
+    justify-content: flex-end;
   }
   .heading h1 {
     font-size: 21px;
@@ -1237,5 +1239,147 @@ nav button.current {
 @media (prefers-reduced-motion: reduce) {
   .agent-progress i {
     animation: none;
+  }
+}
+
+/* A glanceable status, with words and symbols as well as color. */
+.gate.passed {
+  --tone: #087450;
+  --wash: #dcf7e9;
+  --edge: #70c8a0;
+}
+.gate.incomplete {
+  --tone: #b1263d;
+  --wash: #ffebee;
+  --edge: #ef94a2;
+}
+.gate.later {
+  --tone: #506078;
+  --wash: #e8edf4;
+  --edge: #bac5d4;
+}
+.gate {
+  background: var(--wash);
+  border-color: var(--edge);
+  color: var(--tone);
+  box-shadow: inset 4px 0 var(--tone);
+  padding-left: 15px;
+}
+.gate:hover {
+  border-color: var(--tone);
+  background: var(--wash);
+  color: var(--tone);
+}
+.gate b {
+  font-size: 16px;
+  font-weight: 750;
+}
+.gate small {
+  color: #33445a;
+  font-size: 12px;
+}
+.pill.completion {
+  color: white;
+  font-weight: 700;
+  font-size: 14px;
+  justify-content: center;
+  min-width: 56px;
+}
+.gate .completion {
+  font-size: 17px;
+  padding: 6px 10px;
+}
+.completion.good {
+  background: #087450;
+}
+.completion.bad {
+  background: #b1263d;
+}
+.completion.neutral {
+  background: #506078;
+}
+#refresh.synced {
+  cursor: help;
+  color: var(--green);
+  border-color: transparent;
+  background: transparent;
+}
+#refresh.synced::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.source {
+  margin: 9px 0;
+  color: var(--ink);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.source summary {
+  font-weight: 600;
+  color: var(--blue);
+  cursor: pointer;
+}
+.passage {
+  border-left: 3px solid #b7c0f4;
+  background: #f4f6fc;
+  margin-top: 7px;
+  padding: 9px 12px;
+}
+.passage b {
+  font-size: 13px;
+  color: var(--blue);
+}
+.passage blockquote {
+  white-space: pre-wrap;
+  margin: 3px 0;
+  line-height: 1.5;
+}
+.suggestions {
+  position: relative;
+  max-height: 175px;
+  overflow: auto;
+  margin: 6px 0;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+.suggestions div {
+  padding: 6px 10px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.suggestions small {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.suggestions [aria-selected="true"],
+.suggestions div:hover {
+  background: var(--pale);
+  color: var(--blue);
+}
+.keyactions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+@media (max-width: 720px) {
+  .gate {
+    white-space: normal;
+  }
+  .gate b {
+    font-size: 14px;
+  }
+  .gate .completion {
+    font-size: 15px;
+    padding: 4px 8px;
+  }
+  .gate small {
+    white-space: normal;
+    text-align: left;
   }
 }

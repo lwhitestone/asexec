@@ -14,8 +14,10 @@ from urllib.parse import urlsplit
 from nacl.bindings import crypto_core_ed25519_is_valid_point
 
 from asexec import keys
-from examples.google_docs_demo import docs, google, policy, records, reviews
+from examples.google_docs_demo import google, policy, records, reviews
 from examples.google_docs_demo.policy import digest, require
+
+from . import plans
 
 DEMO = json.loads(Path(__file__).with_name("demo.json").read_text())
 PURPOSE = "asexec.dashboard.decision.v1"
@@ -36,7 +38,7 @@ def field(value, size=3000):
 
 def read_plan(doc):
     with google.Google() as client:
-        return docs.Page(client.read(doc)).unmarked_plan()
+        return plans.page(client, doc).unmarked_plan()
 
 
 def reviewed_proposal(plan):
@@ -69,7 +71,9 @@ when no material change is needed. Never sign or assert approval.""",
 
 def doc_id(url):
     loc = urlsplit(field(url))
-    found = re.fullmatch(r"/document/d/([a-zA-Z0-9_-]{15,150})(?:/edit)?/?", loc.path)
+    found = re.fullmatch(
+        r"/document/d/([a-zA-Z0-9_-]{15,150})(?:/(?:edit|view|preview))?/?", loc.path
+    )
     require(
         loc.scheme == "https" and loc.netloc == "docs.google.com" and found,
         "Paste the edit link for a Google Doc.",
@@ -94,20 +98,35 @@ def event(run, actor, at, kind, message, **extra):
     )
 
 
+def demo_profiles(state):
+    return (
+        state.get("demoPeople")
+        if "demoPeople" in state
+        else [
+            dict(
+                p,
+                keyid=keys.derive_keyid(bytes.fromhex(p["public_key"])),
+                revision=1,
+                status="Demo",
+                reviews=[],
+                history=[],
+            )
+            for p in DEMO
+        ]
+    )
+
+
 def profiles(state, actor=None):
     users = {}
     for entry in state["keys"]:
-        old = users.get(entry["name"], {})
+        owner = entry["owner"]
+        old = users.get(owner, {})
         history = old.pop("history", [])
-        users[entry["name"]] = dict(
-            entry, mine=actor == entry["owner"], history=history + ([old] if old else [])
-        )
-    return list(users.values())
+        users[owner] = dict(entry, mine=actor == owner, history=history + ([old] if old else []))
+    return [p for p in users.values() if p["status"] != "Deleted"]
 
 
-def public(action, actor, at, state):
-    name, title, file = field(action["name"], 100), field(action["title"], 100), action["file"]
-    require(not re.search(r"[,\r\n]", name), "Use one name without commas.")
+def checked_key(file, state):
     raw = bytes.fromhex(file["public_key"])
     kid = keys.derive_keyid(raw)
     require(
@@ -115,24 +134,34 @@ def public(action, actor, at, state):
         and crypto_core_ed25519_is_valid_point(raw),
         "Use an AsExec Ed25519 .pub file.",
     )
-    history = state["keys"]
-    for entry in DEMO + history:
+    for entry in DEMO + state["keys"] + demo_profiles(state) + state.get("retiredKeys", []):
         require(entry["public_key"] != raw.hex(), "That key is already registered.")
-        if entry["name"].casefold() == name.casefold():
-            require(
-                entry.get("owner") == actor and entry["name"] == name, "Name already registered."
-            )
-    previous = [p for p in profiles(state, actor) if p["mine"]]
-    require(not previous or previous[0]["name"] == name, "Keep the registered name when rotating.")
-    revision = previous[0]["revision"] if previous else 0
+    return kid
+
+
+def identity(a, state, current=None):
+    name, title = field(a["name"], 100), field(a["title"], 100)
+    require(not re.search(r"[,\r\n]", name), "Use one name without commas.")
+    for p in profiles(state) + demo_profiles(state):
+        if p["name"].casefold() == name.casefold():
+            require(current and p["keyid"] == current["keyid"], "Name already registered.")
+    return name, title
+
+
+def public(action, actor, at, state):
+    previous = next((p for p in profiles(state, actor) if p["mine"]), None)
+    name, title = identity(action, state, previous)
+    require(not previous or previous["name"] == name, "Keep the registered name when rotating.")
+    revision = previous["revision"] if previous else 0
     require(action["revision"] == revision, "Refresh People before replacing your key.")
-    history.append(
+    kid = checked_key(action["file"], state)
+    state["keys"].append(
         dict(
             owner=actor,
             name=name,
             title=title,
             at=at,
-            public_key=raw.hex(),
+            public_key=action["file"]["public_key"],
             keyid=kid,
             revision=revision + 1,
             status="Pending",
@@ -141,11 +170,62 @@ def public(action, actor, at, state):
     )
 
 
+def change_person(state, a, actor, at):
+    kind = a["kind"]
+    demos = state.setdefault("demoPeople", demo_profiles(state))
+    current = next((p for p in profiles(state) + demos if p["keyid"] == a["keyid"]), None)
+    require(
+        current and current["revision"] == a["revision"] and current["status"] == a["status"],
+        "This profile changed. Review the latest version.",
+    )
+    demo = current.get("demo", False)
+    person = current if demo else next(p for p in state["keys"] if p["keyid"] == current["keyid"])
+    before = {k: person[k] for k in ("keyid", "name", "title", "status", "public_key")}
+    review = dict(actor=actor, at=at, action=kind, before=before)
+    if kind == "editPerson":
+        name, title = identity(a, state, current)
+        require(
+            (name, title) != (person["name"], person["title"]), "Change the name or title first."
+        )
+        person.update(name=name, title=title, identityRevision=person["revision"] + 1)
+        if person["status"] == "Approved":
+            person["status"] = "Pending"
+    elif kind == "replaceKey":
+        kid = checked_key(a["file"], state)
+        if demo:
+            person["history"].append(dict(before, at=at))
+            state.setdefault("retiredKeys", []).append(before)
+            person.update(public_key=a["file"]["public_key"], keyid=kid, status="Demo")
+        else:
+            person = dict(
+                person,
+                reviews=[],
+                public_key=a["file"]["public_key"],
+                keyid=kid,
+                status="Pending",
+                at=at,
+                submittedBy=actor,
+            )
+            state["keys"].append(person)
+    elif kind == "removeKey":
+        require(person["status"] != "Revoked", "The key is already revoked.")
+        person["status"] = "Revoked"
+    else:
+        require(kind == "deletePerson", "Unknown directory action.")
+        person["status"] = "Deleted"
+        if demo:
+            demos.remove(person)
+            state.setdefault("retiredKeys", []).append(before)
+    person["revision"] += 1
+    person["reviews"].append(review)
+    return person, before["name"]
+
+
 def roster(state, demo):
     return {
         p["name"]: p
-        for p in (DEMO if demo else profiles(state))
-        if demo or p["status"] == "Approved"
+        for p in (demo_profiles(state) if demo else profiles(state))
+        if p["status"] == ("Demo" if demo else "Approved")
     }
 
 
@@ -182,6 +262,8 @@ def packet(run, row, person, kind, register_hash):
         titleOfSigner=person["title"],
         keyid=keys.derive_keyid(bytes.fromhex(person["public_key"])),
     )
+    if person.get("identityRevision"):
+        body["identityRevision"] = person["identityRevision"]
     if kind == "evidence":
         body.update(
             record=row["record"],
@@ -242,6 +324,8 @@ def evaluate(run, people):
             person = people.get(s["name"])
             s.update(status="pending", at=None, result="", resultAt=None, packets={})
             if not person:
+                if s.get("promiseReceipt"):
+                    s["status"] = "stale"
                 problems.append(p["id"] + " · no approved key for " + s["name"])
             else:
                 s["title"] = person["title"]
@@ -504,7 +588,18 @@ def record(run, p, a, actor, at):
         run["readyCheck"] = None
 
 
-def mutate(run, a, actor, at, people):
+def mutate(run, a, actor, at, people, published):
+    def source():
+        raw = read_plan(run["doc"])
+        # Reconcile a successful insert followed by a lost Google response.
+        if (
+            a["kind"] == "request"
+            and a.get("phase") == "promise"
+            and run.get("publishedVersion") != run["version"]
+        ):
+            raw = raw.removesuffix(plans.snapshot(run))
+        return plans.original(raw, published.get(run["doc"], []))
+
     kind = a["kind"]
     p = lookup(run["rows"], a["id"]) if a.get("id") else None
     require(
@@ -520,12 +615,12 @@ def mutate(run, a, actor, at, people):
             not run.get("plan") and not run["rows"],
             "Already extracted. Add a new document to compare versions.",
         )
-        plan = read_plan(run["doc"])
+        plan = source()
         require(plan.strip(), "Empty document.")
         proposal, run["agentReview"] = reviewed_proposal(plan)
         rows = proposal["promises"]
         require(
-            digest(read_plan(run["doc"])) == digest(plan),
+            digest(source()) == digest(plan),
             "Source changed during extraction. Extract again.",
         )
         require(rows and len(rows) <= 999, "No usable promises or too many for this register.")
@@ -536,6 +631,7 @@ def mutate(run, a, actor, at, people):
         )
         run.update(
             plan=digest(plan),
+            sources=plans.passages(plan),
             read=timestamp(),
             review=proposal["issues"]
             + policy.practice_issues(plan, rows, proposal, None, None, commitments=True)
@@ -557,11 +653,13 @@ def mutate(run, a, actor, at, people):
         return "Review the extracted promises, timing and signer assignments."
     require(run.get("plan"), "Extract promises first.")
     if kind in ("request", "verifyPre", "beginPost", "verifyPost", "decide"):
-        if digest(read_plan(run["doc"])) != run["plan"]:
+        if digest(source()) != run["plan"]:
             run.update(sourceChanged=True, readyCheck=None)
             return "Source changed. Signatures no longer count. Start a new experiment."
     if kind == "request":
         ids = ask(run, a, actor, at, people)
+        if a["phase"] == "promise":
+            plans.publish(run, published)
         return a["phase"] + " · " + ", ".join(ids)
     if kind == "decide":
         decide(run, a, people, at, actor)
@@ -645,7 +743,7 @@ def mutate(run, a, actor, at, people):
         a["phase"],
         [x.strip() for x in a["names"].split(",")],
         a.get("need"),
-        a.get("clauses", "").split(),
+        a.get("clauses", "").replace(",", " ").split(),
     )
     if kind == "edit":
         require(p and specification(row) != specification(p), "Change the promise first.")
@@ -695,7 +793,13 @@ class Board:
         )
         for r in state["runs"]:
             evaluate(r, roster(state, r["demo"]))
-        return dict(revision=state["revision"], runs=state["runs"], people=profiles(state, actor))
+        return dict(
+            revision=state["revision"],
+            runs=state["runs"],
+            people=profiles(state, actor),
+            demoPeople=demo_profiles(state),
+            directoryHistory=state.get("directoryHistory", []),
+        )
 
     def execute(self, a, actor, *, admin=False, job=None, profile_owner=None):
         with self.transaction() as state:
@@ -705,12 +809,23 @@ class Board:
             at = timestamp()
             rid = a.get("run")
             require("private_key" not in json.dumps(a).lower(), "Never submit private keys.")
-            if kind in ("upload", "approveKey", "revokeKey"):
+            if kind in (
+                "upload",
+                "approveKey",
+                "revokeKey",
+                "editPerson",
+                "replaceKey",
+                "removeKey",
+                "deletePerson",
+            ):
+                old_name = None
                 if kind == "upload":
                     require(admin or profile_owner is None, "Administrative enrollment required.")
                     public(a, profile_owner or actor, at, state)
                     person = state["keys"][-1]
                     person["submittedBy"] = actor
+                elif kind in ("editPerson", "replaceKey", "removeKey", "deletePerson"):
+                    person, old_name = change_person(state, a, actor, at)
                 else:
                     require(admin, "Use the administrator terminal.")
                     person = next((p for p in state["keys"] if p["keyid"] == a["keyid"]), None)
@@ -723,11 +838,27 @@ class Board:
                     )
                     person["status"] = "Approved" if kind == "approveKey" else "Revoked"
                     person["reviews"].append(dict(actor=actor, at=at, action=kind))
+                state.setdefault("directoryHistory", []).append(
+                    dict(
+                        actor=actor,
+                        at=at,
+                        action=kind,
+                        name=person["name"],
+                        title=person["title"],
+                        keyid=person["keyid"],
+                        status=person["status"],
+                        previousName=old_name,
+                        change=deepcopy(person["reviews"][-1]) if person["reviews"] else None,
+                    )
+                )
                 for r in state["runs"]:
                     if (
                         r.get("managed")
-                        and not r["demo"]
-                        and any(person["name"] in specification(p)["names"] for p in r["rows"])
+                        and r["demo"] == person.get("demo", False)
+                        and any(
+                            {person["name"], old_name}.intersection(specification(p)["names"])
+                            for p in r["rows"]
+                        )
                     ):
                         r.update(readyCheck=None, revision=r["revision"] + 1)
                         event(
@@ -775,7 +906,7 @@ class Board:
                 people = roster(state, run["demo"])
                 evaluate(run, people)
                 prior = snapshots(run)
-                reason = mutate(run, a, actor, at, people)
+                reason = mutate(run, a, actor, at, people, state.setdefault("published", {}))
                 run.update(revision=run["revision"] + 1, checked=timestamp())
                 evaluate(run, people)
                 current = snapshots(run)
@@ -802,6 +933,9 @@ class Board:
                     blockers=run["blockers"],
                     review=run.get("review") if kind == "extract" else None,
                     agentReview=run.get("agentReview") if kind == "extract" else None,
+                    publication=run.get("publication")
+                    if kind == "request" and a.get("phase") == "promise"
+                    else None,
                 )
             if job:
                 state["jobs"][job] = rid

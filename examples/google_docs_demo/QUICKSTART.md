@@ -4,8 +4,10 @@
 
 [Connect Google Drive](README.md#connect-once), then run
 `uv run python -m examples.dashboard --workspace "$HOME/.asexec/experiments"`.
-Open the private link and choose **0 Add document**. Choose Demo for the
-fictional keys or Team for individually approved keys.
+Open the private link and choose **Add plan**. Choose Demo for the
+fictional keys or Team for individually approved keys. Check the plan's
+sharing settings. Accepting promises appends them and signer names to the Doc.
+View-only plans use a private working copy. Use **Plan** to open it.
 
 1. **Extract**, review the proposal, then **Request** and **Sign promises**.
 2. Record **Pre-run evidence**, review and request signatures, then **Sign pre-run**

@@ -2,10 +2,12 @@
 
 ## The dashboard and the agent
 
-[Dashboard steps 0–9](../dashboard/README.md#workflow) and the
+[Add plan and dashboard steps 1–9](../dashboard/README.md#workflow) and the
 [dashboard agent](../dashboard/README.md#agent-commands) operate on the same
 workspace. The agent reads the linked plan, proposes duties and checks team
-evidence. The operator approves each request. Signers review exact requests
+evidence. The operator checks the source passages and approves each request.
+Accepting a register appends its promises to the editable plan. A view-only
+plan uses a private copy. The dashboard keeps the live status and history. Signers review exact requests
 on their own devices and return signed decisions. The server verifies the
 assigned public key, version and content before updating either completion
 indicator. Signed declines and signed failures remain visible. An edited

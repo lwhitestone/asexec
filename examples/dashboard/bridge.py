@@ -15,6 +15,7 @@ from asexec import keys
 from examples.google_docs_demo.policy import RuleError, digest, require
 
 from .board import Board, event, timestamp
+from .plans import passages
 
 
 class NoRedirect(request.HTTPRedirectHandler):
@@ -81,6 +82,7 @@ def bootstrap(board, data, draft, plan):
                 managed=True,
                 editable=True,
                 plan=digest(plan),
+                sources=passages(plan),
                 review=[
                     "Check previous edits against the linked plan before requesting signatures."
                 ],

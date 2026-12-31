@@ -156,7 +156,7 @@ class Handler(BaseHTTPRequestHandler):
         host = f"127.0.0.1:{self.server.server_port}"
         if self.headers.get("Host") != host:
             return self.reply(403, b"{}")
-        if not write and self.path in ("/", "/?view=people"):
+        if not write and self.path.partition("?")[0] == "/":
             return self.reply(
                 200, page(managed=getattr(self.server, "managed", False)), "text/html"
             )

@@ -1,10 +1,14 @@
 // Browser adapter for the same board transactions used by the command line.
+let demoPeople = samplePeople,
+  keyEvents = [];
 let boardRevision = -1,
   demoKit;
 async function loadBoard() {
   const data = await api(null, "/board");
   runs = data.runs;
   directoryUsers = data.people;
+  demoPeople = data.demoPeople || samplePeople;
+  keyEvents = data.directoryHistory || [];
   boardRevision = data.revision;
 }
 async function sendBoard(action) {
@@ -21,7 +25,7 @@ async function sendBoard(action) {
   return response;
 }
 async function submitKey(data) {
-  const stop = agentProgress({ kind: "upload" });
+  const stop = agentProgress({ kind: data.kind || "upload" });
   try {
     await sendBoard({ kind: "upload", ...data });
     await loadBoard();
@@ -39,7 +43,10 @@ function agentProgress(action) {
     {
       document: "Adding the Google Doc",
       extract: "Reading the plan and reviewing promises",
-      request: "Checking the source and preparing requests",
+      request:
+        action.phase === "promise"
+          ? "Saving accepted promises to Google Docs"
+          : "Checking the source and preparing requests",
       decide: "Verifying signatures against the assigned keys",
       result: "Saving evidence",
       simulate: "Preparing simulated evidence",
@@ -47,6 +54,10 @@ function agentProgress(action) {
       beginPost: active?.demo ? "Checking simulation prerequisites" : "Recording the completed run",
       verifyPost: "Checking post-run evidence",
       upload: "Checking the public key",
+      editPerson: "Updating this person",
+      removeKey: "Revoking the key",
+      replaceKey: "Checking the new key",
+      deletePerson: "Removing this person",
     }[action.kind] || "Updating the register";
   const status = document.createElement("div");
   status.className = "agent-progress";
@@ -78,9 +89,12 @@ function completeAction(action) {
   const label = r.sourceChanged
     ? "Source changed · review required"
     : {
-        document: "Document added · ready to extract",
+        document: "Plan added · ready to extract",
         extract: r.rows.length + " promises extracted · ready for review",
-        request: "Signature requests created",
+        request:
+          action.phase === "promise" && r.publication
+            ? "Requests created · saved to " + r.publication.mode
+            : "Signature requests created",
         decide: n + (n === 1 ? " signature verified" : " signatures verified"),
         result: "Evidence saved · ready for review",
         simulate: "Simulated evidence prepared",
@@ -141,16 +155,16 @@ async function dispatch(action) {
 }
 function addDocument() {
   panel(
-    "0 · Add document",
+    "Add plan",
     input("docName", "Experiment name") +
-      input("docURL", "Google Docs link · first tab") +
+      input("docURL", "Google Docs link · single-tab plan") +
       options("environment", "Register", [
         ["team", "Team · approved public keys"],
         ["demo", "Demo · fictional signers and simulated evidence"],
       ]) +
-      "<p>Use a private copy the connected agent can read. Step 1 sends its plan to Codex. Your source document stays unchanged.</p>" +
+      "<p>Step 1 sends the plan to Codex. When you accept the promises, the agent adds them to this Doc. If you only have view access, it creates a private copy instead.</p>" +
       errors(),
-    button("cancel", "Cancel") + button("save", "Add document", "primary"),
+    button("cancel", "Cancel") + button("save", "Add plan", "primary"),
   );
   $("cancel").onclick = () => drawer.close();
   $("save").onclick = () =>
@@ -160,6 +174,14 @@ function addDocument() {
       title: $("docName").value,
       demo: $("environment").value === "demo",
     });
+  choices(
+    "docName",
+    runs.map((r) => r.title),
+  );
+  choices(
+    "docURL",
+    runs.filter((r) => r.doc).map((r) => "https://docs.google.com/document/d/" + r.doc + "/edit"),
+  );
   $("docName").focus();
 }
 function managedPromise(p) {
@@ -173,15 +195,11 @@ function managedPromise(p) {
         "Required signers, separated by commas",
         p?.signers.map((s) => s.name).join(", "),
       ) +
-      sub(
-        (active.demo ? samplePeople : directoryUsers.filter((x) => x.status === "Approved"))
-          .map((x) => x.name)
-          .join(", ") || "Approve signer keys in People first.",
-      ) +
+      "<small>Type a name or title. Use Enter to select and a comma to add another signer.</small>" +
       '<div id="requirement">' +
       input("need", "Evidence required", p?.need) +
       "</div>" +
-      input("clauses", "Source labels", p?.clauses?.join(" ")) +
+      input("clauses", "Source labels · search by label or passage", p?.clauses?.join(" ")) +
       (p ? area("reason", "Why is it changing?") : "") +
       "<p>Changing the register requires fresh signatures and evidence for the new version. Previous records remain in History.</p>",
     p ? "Save revision" : "Add promise",
@@ -189,19 +207,20 @@ function managedPromise(p) {
       kind: p ? "edit" : "add",
       text: $("text").value,
       phase: $("phase").value,
-      names: $("names").value,
+      names: $("names").value.replace(/,\s*$/, ""),
       need: $("need").value,
       clauses: $("clauses").value,
       reason: $("reason")?.value,
     }),
   );
+  formSuggestions();
   $("phase").onchange = () => {
     $("requirement").hidden = $("phase").value === "approval";
   };
   $("phase").onchange();
 }
 const workflow = [
-  ["Document", "View the linked plan or add a new experiment."],
+  ["Plan", "View the linked plan or add a new experiment."],
   ["Extract", "Ask Codex to identify promises, timing, signers and evidence."],
   ["Request", "Review the register and request all promise signatures."],
   ["Sign promises", "Approve or decline individual promises as the assigned signer."],
@@ -238,7 +257,7 @@ function workflowBar(r) {
     workflow
       .map(
         ([title, help], i) =>
-          `<button class="${next === i ? "next" : ""}" title="${help}" data-step="${i}" aria-keyshortcuts="${i}"><b>${i}</b> ${title}</button>`,
+          `<button class="${next === i ? "next" : ""}" title="${help}" data-step="${i}" aria-keyshortcuts="${i}">${i ? "<b>" + i + "</b> " : ""}${title}</button>`,
       )
       .join("") +
     "</nav>"
@@ -249,9 +268,9 @@ function workflowStep(i) {
     phase = i < 6 ? "before" : "post";
   if (i === 0) {
     panel(
-      "0 · Document",
-      `<section><h2>${escape(r.title)}</h2><a href="https://docs.google.com/document/d/${escape(r.doc)}/edit" rel="noreferrer" target="_blank">Open Google Doc ↗</a>${r.plan ? jsonBlock("Plan SHA-256", r.plan) : ""}</section>`,
-      button("newDoc", "Add document"),
+      "Plan",
+      `<section><h2>${escape(r.title)}</h2><a href="https://docs.google.com/document/d/${escape(r.doc)}/edit" rel="noreferrer" target="_blank">Open source plan ↗</a>${r.publication ? "<p>Accepted promises · v" + r.publishedVersion + " · " + r.publication.mode + "</p>" + (r.publication.mode === "private copy" ? '<a target="_blank" rel="noreferrer" href="https://docs.google.com/document/d/' + escape(r.publication.document) + '/edit">Open working copy ↗</a>' : "") : ""}${r.plan ? jsonBlock("Plan SHA-256", r.plan) : ""}</section>`,
+      button("newDoc", "Add plan"),
     );
     $("newDoc").onclick = addDocument;
     return;
@@ -354,9 +373,13 @@ function reviewBatch(phase) {
         : "") +
       notes.map((x) => "<p>" + escape(x) + "</p>").join("") +
       "<p>Review each item and the assigned signers before accepting.</p></section>" +
+      (promise && due && editable && active.publishedVersion !== active.version
+        ? "<p>Accepting appends this register version to the source Doc or a private copy if view-only. Anyone with access to that Doc can read the promises and signer names.</p>"
+        : "") +
       rows
         .map(
           (p) => `<section><h3>${p.id} · ${phases[p.phase]}</h3><p>${escape(p.text)}</p>
+ ${sourceText(p)}
  <p class="sub">${escape(p.signers.map((s) => personLabel(s.name, p)).join(", "))}</p>
  ${p.phase === "approval" ? "" : "<p>Required · " + escape(p.need) + "</p>"}
  ${promise ? "" : "<p>" + escape(p.note ? p.outcome + " · " + p.note : "Missing") + "</p>"}
@@ -385,19 +408,21 @@ function reviewBatch(phase) {
   if ($("requestBatch"))
     $("requestBatch").onclick = () => dispatch({ kind: "request", phase, accept: true });
 }
-function exportJson(name, data) {
+function exportJson(name, data, extension = ".json") {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(
     new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }),
   );
-  a.download = name + ".json";
+  a.download = name + extension;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 }
 const binaryHex = (hex) => Uint8Array.from(hex.match(/../g), (b) => parseInt(b, 16));
 async function demoSign(item, decision) {
   const payload = item.payload,
-    person = demoKit.keys[item.name];
+    person = Object.values(demoKit.keys).find(
+      (k) => k.public_key === demoPeople.find((p) => p.name === item.name)?.public_key,
+    );
   if (!person || !/^[a-f0-9]{64}$/.test(person.private_key))
     throw Error("Load the matching demo kit.");
   const key = await crypto.subtle.importKey(
@@ -454,6 +479,7 @@ function decisions(kind, rows) {
         .map((item, i) => {
           const d = JSON.parse(item.payload);
           return `<section><h3>${item.id} · ${escape(item.name)} · ${escape(d.titleOfSigner)}</h3><p>${escape(d.promise.text)}</p>
+   ${sourceText(d.promise)}
    <p>${phases[d.promise.phase]} · ${escape(d.promise.need)}</p>
    ${kind === "delete" ? "<strong>Remove this promise?</strong><p>" + escape(d.request.reason) + "</p>" : ""}
    ${kind === "evidence" ? "<p>" + escape(d.outcome + " · " + d.note) + "</p>" + (d.runRecord ? "<p>" + escape(d.runRecord.reference) + "</p>" : "") : ""}
@@ -480,7 +506,11 @@ function decisions(kind, rows) {
         const data = JSON.parse(await $("kit").files[0].text());
         if (
           data.demoOnly !== true ||
-          !samplePeople.every((p) => data.keys?.[p.name]?.public_key === p.public_key)
+          !items.every((item) =>
+            Object.values(data.keys).some(
+              (k) => k.public_key === demoPeople.find((p) => p.name === item.name)?.public_key,
+            ),
+          )
         )
           throw Error();
         demoKit = data;
@@ -540,7 +570,12 @@ if (managed)
         : hosted
           ? "Private workspace"
           : "Local workspace";
-      if (data.revision !== boardRevision && !busy && !drawer.open) {
+      syncState(!data.offline);
+      if (
+        (data.revision !== boardRevision || !main.querySelector("table")) &&
+        !busy &&
+        !drawer.open
+      ) {
         const search = $("search")?.value,
           previous = filter,
           scope = $("scope")?.value;
@@ -548,12 +583,203 @@ if (managed)
         await refresh();
         if (active) main.querySelector('[data-filter="' + previous + '"]')?.click();
         if (scope && $("scope")) $("scope").value = scope;
-        if (search || scope) {
+        if ((search || scope) && $("search")) {
           $("search").value = search;
           $("search").dispatchEvent(new Event("input"));
         }
       }
     } catch {
+      syncState(false);
       $("mode").textContent = "Disconnected · saved view";
     }
   }, 3000);
+
+// Known values are suggestions only. New facts and decisions always require human input.
+function choices(id, values) {
+  const field = $(id);
+  if (!field || field.list) return;
+  const list = document.createElement("datalist");
+  list.id = id + "-options";
+  for (const value of new Set(values.filter(Boolean))) {
+    const option = document.createElement("option");
+    option.value = value;
+    list.append(option);
+  }
+  field.setAttribute("list", list.id);
+  field.after(list);
+}
+function sourceText(p, expanded = false) {
+  if (!p.clauses?.length) return "";
+  const passages = p.clauses
+    .map((key) => {
+      const value = Object.hasOwn(active.sources || {}, key)
+        ? active.sources[key]
+        : "Passage unavailable for this label.";
+      return (
+        '<div class="passage"><b>' +
+        escape(key) +
+        "</b><blockquote>" +
+        escape(value) +
+        "</blockquote></div>"
+      );
+    })
+    .join("");
+  return (
+    '<details class="source" ' +
+    (expanded ? "open" : "") +
+    "><summary>Source · " +
+    escape(p.clauses.join(", ")) +
+    "</summary>" +
+    passages +
+    "</details>"
+  );
+}
+function tokens(id, items, delimiter) {
+  const field = $(id);
+  if (!field) return;
+  const menu = document.createElement("div");
+  menu.className = "suggestions";
+  menu.id = id + "-list";
+  menu.hidden = true;
+  menu.setAttribute("role", "listbox");
+  field.after(menu);
+  field.setAttribute("role", "combobox");
+  field.autocomplete = "off";
+  field.setAttribute("aria-autocomplete", "list");
+  field.setAttribute("aria-controls", menu.id);
+  let selected, matches, start, end;
+  function hide() {
+    menu.hidden = true;
+    field.setAttribute("aria-expanded", "false");
+    field.removeAttribute("aria-activedescendant");
+  }
+  function accept(i) {
+    const before = field.value.slice(0, start),
+      after = field.value.slice(end);
+    const prefix = before + (delimiter === "," && before ? " " : "") + matches[i][0];
+    field.value = prefix + after;
+    field.setSelectionRange(prefix.length, prefix.length);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    hide();
+  }
+  function highlight(i) {
+    selected = i;
+    [...menu.children].forEach((el, n) => el.setAttribute("aria-selected", String(i === n)));
+    const el = menu.children[i];
+    field.setAttribute("aria-activedescendant", el.id);
+    if (el.offsetTop < menu.scrollTop) menu.scrollTop = el.offsetTop;
+    else if (el.offsetTop + el.offsetHeight > menu.scrollTop + menu.clientHeight)
+      menu.scrollTop = el.offsetTop + el.offsetHeight - menu.clientHeight;
+  }
+  function draw() {
+    const value = field.value,
+      pos = field.selectionStart;
+    const clean = delimiter === "," ? value : value.replace(/,/g, " ");
+    start = clean.lastIndexOf(delimiter, pos - 1) + 1;
+    end = clean.indexOf(delimiter, pos);
+    if (end < 0) end = value.length;
+    const q = value.slice(start, end).trim().toLowerCase();
+    const used = clean
+      .toLowerCase()
+      .split(delimiter)
+      .map((x) => x.trim());
+    // A complete value must not turn into a longer partial match on Tab.
+    if (q && items.some(([v]) => v.toLowerCase() === q)) return hide();
+    matches = items
+      .filter(
+        ([v, label]) =>
+          !used.includes(v.toLowerCase()) && (v + " " + label).toLowerCase().includes(q),
+      )
+      .sort(
+        (a, b) =>
+          Number(b[0].toLowerCase().startsWith(q)) - Number(a[0].toLowerCase().startsWith(q)),
+      )
+      .slice(0, 30);
+    if (!matches.length) return hide();
+    menu.replaceChildren();
+    matches.forEach(([v, label], i) => {
+      const el = document.createElement("div");
+      el.id = id + "-option-" + i;
+      el.setAttribute("role", "option");
+      el.innerHTML = "<b>" + escape(v) + "</b><small>" + escape(label) + "</small>";
+      el.onmousedown = (e) => e.preventDefault();
+      el.onclick = () => accept(i);
+      menu.append(el);
+    });
+    menu.hidden = false;
+    field.setAttribute("aria-expanded", "true");
+    highlight(0);
+    const body = field.closest(".panelbody");
+    const overflow = menu.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
+    if (overflow > 0) body.scrollTop += overflow + 6;
+  }
+  hide();
+  for (const event of ["focus", "input", "click"]) field.addEventListener(event, draw);
+  field.addEventListener("blur", hide);
+  field.addEventListener("keydown", (e) => {
+    if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (menu.hidden) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        draw();
+      }
+      return;
+    }
+    if (e.key === "Escape") {
+      e.preventDefault();
+      hide();
+    } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      highlight((selected + (e.key === "ArrowUp" ? -1 : 1) + matches.length) % matches.length);
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      accept(selected);
+    } else if (
+      e.key === "," &&
+      delimiter === "," &&
+      field.value.slice(start, end).trim() &&
+      end === field.value.length
+    ) {
+      e.preventDefault();
+      accept(selected);
+      field.value += ", ";
+      draw();
+    } else if (["Home", "End", "ArrowLeft", "ArrowRight"].includes(e.key)) hide();
+  });
+}
+function formSuggestions() {
+  const people = active.demo
+    ? demoPeople.filter((x) => x.status !== "Revoked")
+    : directoryUsers.filter((x) => x.status === "Approved");
+  tokens(
+    "names",
+    people.map((p) => [p.name, p.title]),
+    ",",
+  );
+  tokens(
+    "clauses",
+    Object.entries(active.sources || {}).sort(([a], [b]) =>
+      a.localeCompare(b, undefined, { numeric: true }),
+    ),
+    " ",
+  );
+  choices(
+    "need",
+    active.rows.filter((p) => p.phase !== "approval").map((p) => p.need),
+  );
+  if ($("clauses")) {
+    const preview = document.createElement("div");
+    $("clauses-list").after(preview);
+    const show = () =>
+      (preview.innerHTML = sourceText(
+        {
+          clauses: $("clauses")
+            .value.split(/[\s,]+/)
+            .filter(Boolean),
+        },
+        true,
+      ));
+    $("clauses").addEventListener("input", show);
+    show();
+  }
+}

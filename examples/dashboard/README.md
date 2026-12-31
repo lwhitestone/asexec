@@ -28,7 +28,7 @@ an administrator. Keep team private keys on separate signer devices.
 
 | Button | What to do |
 | --- | --- |
-| 0 Add document | Enter a name, a private single-tab Google Docs edit link, and Team or Demo. Each submission starts a distinct experiment. |
+| Add plan | Enter a name and a single-tab Google Docs link. Choose Team or Demo. Each submission starts a distinct experiment. |
 | 1 Extract | Have the connected Codex agent read the plan and propose promises, source references, signers, deadlines and evidence. Fresh reviews must agree three times in a row. Check the notes and compare the list to the document. |
 | 2 Request | Edit assignments and timing, then accept the entire register and request promise signatures. Check the Requests list. No email is sent. |
 | 3 Sign promises | Review and approve or decline each assigned promise. A signature-only approval needs no evidence. Every post-run promise must also be signed now. |
@@ -39,11 +39,31 @@ an administrator. Keep team private keys on separate signer devices.
 | 8 Sign post-run | Verify each outcome and the run reference, then sign or decline. |
 | 9 Verify | Check the document, public keys, decisions and report. Review remaining failures. Simulation verification stays separate from real post-run completion. |
 
+Expand **Source** to compare a promise with the original line or clause.
+When editing a promise, type a name or title, press Enter, and type a comma
+to choose another signer. Source labels also match words in the plan.
+
+Accepting the register in **Request** appends a versioned snapshot
+of duties, signer names, timing and evidence requirements to the linked Doc.
+Anyone who can read it can see these details. Check its sharing settings first.
+With view-only access, the agent uses a private copy in My Drive. Open **Plan**
+to see the original and the copy. A failed or conflicting write stops the
+request. The original plan remains the source for signature verification.
+Each accepted version is published once. Live decisions, evidence and edits
+stay in the dashboard.
+
+Green means complete. Red means incomplete. Gray means a real run has
+yet to finish. Both status buttons open the detailed checks.
+**Auto-sync on** checks for saved changes every three seconds while the
+page is visible, pausing during edits. Reloading fetches the current saved
+data. Use **Retry sync** after a connection error. The source Doc is checked
+at workflow actions, independently of this automatic refresh.
+
 During an action the panel shows the current task and elapsed time. Wait for
 the completion message or review the error before continuing.
 
-Press a number on the detail page to open that step. Hover a button for help.
-Use D on Experiments to add a document, P for People, arrow keys to move,
+Press 0 to view the plan or 1–9 to open a step. Hover a button for help.
+Use D on Experiments to add a plan, P for People, arrow keys to move,
 Enter to open, and ? for all shortcuts. Dialogs underline their shortcuts.
 To correct a pending decision, finish or decline the request, then request
 again after review. A re-request after a decline reopens that row for all
@@ -59,7 +79,7 @@ authorizes or starts a real experiment.
 
 ### Demo
 
-Choose Demo in Step 0. Use the ten fictional names in People or edit the
+Choose Demo in **Add plan**. Use the ten fictional names in People or edit the
 assignments. At the first signing step choose the separate
 `asexec-demo-keys.json` file supplied with this preview. It stays in this
 browser tab until reload. Select decisions individually or select all approvals,
@@ -71,6 +91,10 @@ team authority. Do not use them as personal keys.
 ### Team
 
 1. Each signer runs `uv run asexec keygen --out my-key` on their own device.
+   Alternatively, on a trusted device use **People & keys → Generate key pair**.
+   Save both files. The browser creates Ed25519 keys locally in AsExec JSON format.
+   Protect the unencrypted private file. Use its filename in place of `my-key`.
+   Only the public file belongs in the directory.
    Keep `my-key` private. Share only `my-key.pub` with the operator.
 2. The operator can upload their own public file, name and job title in
    **People & keys**. To stage each teammate's file use
@@ -101,6 +125,16 @@ team authority. Do not use them as personal keys.
    administrator verifying who controls it. The signed time is the signer's
    clock. History also records server receipt time.
 
+### People and keys
+
+Open a person to change their name or title, replace or revoke a public key,
+or delete their profile. A changed approved profile or replacement team key
+requires fresh administrator approval. Renaming does not transfer existing
+promise assignments. Review those promises before reassigning them.
+Revocation disables the key. Deletion also removes the person from the active
+list. People history and affected experiment records retain previous decisions.
+Deleting a profile does not erase the private key on the signer's device.
+
 ### Changes and history
 
 Open a row to add a comment, inspect every field or request deletion. Give
@@ -116,7 +150,7 @@ Use **History** to filter events or export the complete experiment JSON.
 decisions, requests and timestamps. The workspace owner can change local files.
 Use access controls, backups and a separate append-only archive for independent
 audit retention. A changed source detected during verification requires a new
-register. The dashboard leaves the Google Doc unchanged.
+register. Only accepted snapshots are appended to the document.
 
 ## Agent commands
 
@@ -130,7 +164,7 @@ uv run python -m examples.dashboard.agent --workspace "$BOARD" do < action.json
 uv run python -m examples.dashboard.agent --workspace "$BOARD" packet "$RUN" P1 "Morgan Lee" promise > request.json
 ```
 
-For Step 0 supply `{"kind":"document","url":"<Google Docs URL>","title":"Alarm test","demo":false}`.
+For **Add plan** supply `{"kind":"document","url":"<Google Docs URL>","title":"Alarm test","demo":false}`.
 For subsequent actions include the current `run` ID and **run** `revision` from
 `view`, for example `{"kind":"extract","run":"<id>","revision":1}`.
 Read the returned register before taking another step. Wait for the human's
@@ -148,6 +182,10 @@ review at each acceptance or decision.
 | delete | id, role (assigned name), reason |
 | withdrawDelete | id |
 | comment | id, note |
+
+Directory actions `editPerson`, `replaceKey`, `removeKey` and `deletePerson`
+use the current profile's `keyid`, `revision` and `status`. For edits send
+`name` and `title`. For replacement send the public JSON object as `file`.
 
 Packet kinds are `promise`, `evidence` and `delete`. Codex proposes duties and
 screens team evidence. Deterministic code handles key enrollment, reviews,
