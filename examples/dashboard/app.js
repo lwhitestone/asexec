@@ -591,7 +591,7 @@ function detail() {
               `<button data-filter="${k}" class="${k === "all" ? "active" : ""}">${v} <span>${count(r.rows, match[k])}</span></button>`,
           )
           .join("")}</div>
-        <div class="actions">${search}<button id="history" title="Changes, evidence and signed decisions for this experiment (H)">Experiment history</button>${link}<button id="queue">Requests (${r.rows.filter((p) => p.deletion || p.request).length} rows)</button>${(r.editable || r.imported) && (!r.managed || r.plan) ? '<button id="add" class="primary" title="Add a promise (+ or N)" aria-keyshortcuts="Plus Shift+= N">+ Promise</button>' : ""}</div></div>
+        <div class="actions">${search}<button id="history" title="Changes, evidence and signed decisions for this experiment (H)">Experiment history</button>${link}${r.managed && nextTask(r).step === "waiting" ? "" : '<button id="queue">Requests (' + r.rows.reduce((n, p) => n + (p.deletion ? 1 : p.request?.names?.length || 0), 0) + ")</button>"}${(r.editable || r.imported) && (!r.managed || r.plan) ? '<button id="add" class="secondary" title="Add a promise (+ or N)" aria-keyshortcuts="Plus Shift+= N">+ Promise</button>' : ""}</div></div>
         <div class="scroll"><table class="sortable register"><colgroup><col class="id-col"><col><col style="width:86px"><col class="signed-col"><col style="width:129px"><col style="width:14%"><col class="signed-col"><col style="width:23px"></colgroup>
         <thead><tr>${sortHeaders(columns, sort)}<th></th></tr></thead>
         <tbody id="body"></tbody></table></div>
@@ -650,78 +650,248 @@ function detail() {
   $("changes").onclick = changes;
   $("history").onclick = () => timeline();
   if ($("add")) $("add").onclick = () => promiseForm();
-  $("queue").onclick = queue;
+  if ($("queue")) $("queue").onclick = queue;
 }
 // Each new panel owns its letters. Reserve initials before assigning fallbacks.
-function setPanelKeys() {
-  const used = new Set();
-  for (const selector of ["button:not(#close)", "summary"]) {
-    const groups = new Map();
-    for (const control of drawer.querySelectorAll(selector)) {
-      const text = control.textContent.trim();
-      if (!groups.has(text)) groups.set(text, []);
-      groups.get(text).push(control);
-    }
-    const pending = [...groups];
-    for (const firstOnly of [true, false]) {
-      for (const [label, controls] of pending) {
-        if (!groups.has(label)) continue;
-        const letters = label.toLowerCase();
-        const i = [...letters].findIndex((k) => /[a-z0-9]/.test(k) && !used.has(k));
-        if (i < 0 || (firstOnly && i !== 0)) continue;
-        const key = letters[i];
-        used.add(key);
-        groups.delete(label);
-        for (const control of controls) {
-          const letter = document.createElement("u");
-          letter.textContent = label[i];
-          control.replaceChildren(label.slice(0, i), letter, label.slice(i + 1));
-          control.dataset.mnemonic = key;
-          control.setAttribute("aria-label", label);
-          control.setAttribute("aria-keyshortcuts", key.toUpperCase());
-          control.toggleAttribute("data-repeat", controls.length > 1);
-        }
-        if (controls.length > 1) controls[0].classList.add("key-target");
-      }
-    }
-  }
+// One key map per scope. Menus and dialogs never share active accelerators.
+const controls = 'button, a[href], summary, input[type="file"], input[type="checkbox"]';
+const preferredKeys = {
+  brand: "b",
+  home: "x",
+  people: "p",
+  activity: "a",
+  who: "i",
+  shortcuts: "?",
+  refresh: "shift+r",
+  newDoc: "d",
+  add: "+",
+  history: "h",
+  keyHistory: "h",
+  checks: "k",
+  changes: "t",
+  queue: "q",
+  uploadKey: "u",
+  newPair: "g",
+  close: "escape",
+  edit: "e",
+  comment: "c",
+  approveOne: "a",
+  skipOne: "s",
+  declineOne: "d",
+  cancel: "c",
+  back: "c",
+  cancelKey: "c",
+};
+const keyMaps = { page: new Map(), panel: new Map() };
+let prefix = "",
+  prefixTimer;
+function clearPrefix() {
+  clearTimeout(prefixTimer);
+  prefix = "";
+  document
+    .querySelectorAll(".shortcut-match")
+    .forEach((el) => el.classList.remove("shortcut-match"));
 }
-drawer.addEventListener("focusin", (event) => {
-  const control = event.target.closest("[data-repeat]");
-  if (!control) return;
-  const key = control.dataset.mnemonic;
-  drawer.querySelector(`[data-mnemonic="${key}"].key-target`)?.classList.remove("key-target");
-  control.classList.add("key-target");
+function keyLabel(k) {
+  return k === "escape" ? "Esc" : k === "shift+r" ? "⇧R" : k.toUpperCase();
+}
+function decorateKey(control, k) {
+  const el = control.labels?.[0] || control;
+  if (
+    control.dataset.mnemonic === k &&
+    (el.querySelector("u.hot") || el.dataset.hint || ["close", "shortcuts"].includes(control.id))
+  )
+    return;
+  el.querySelectorAll("u.hot").forEach((u) => u.replaceWith(u.textContent));
+  el.querySelectorAll(".shortcut-word").forEach((v) => v.replaceWith(v.textContent));
+  el.normalize();
+  delete el.dataset.hint;
+  control.dataset.mnemonic = k;
+  if (k.length > 1 && k.startsWith("j")) {
+    control.removeAttribute("aria-keyshortcuts");
+    control.setAttribute("aria-description", "Type " + keyLabel(k));
+  } else {
+    control.removeAttribute("aria-description");
+    control.setAttribute(
+      "aria-keyshortcuts",
+      k === "escape" ? "Escape" : k === "shift+r" ? "Shift+R" : k.toUpperCase(),
+    );
+  }
+  if (["close", "shortcuts"].includes(control.id)) return;
+  const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  for (let node; (node = walk.nextNode());) {
+    if (k.length !== 1 || control.matches(".snippet,.picker-toggle")) break;
+    const text = node.textContent;
+    const pos = text.toLowerCase().indexOf(k);
+    if (pos < 0) continue;
+    const group = document.createElement("span"),
+      letter = document.createElement("u");
+    group.className = "shortcut-word";
+    letter.className = "hot";
+    letter.textContent = text[pos];
+    group.append(text.slice(0, pos), letter, text.slice(pos + 1));
+    node.replaceWith(group);
+    return;
+  }
+  el.dataset.hint = keyLabel(k);
+}
+function mapKeys(panelScope) {
+  const scope = panelScope ? drawer : document;
+  const map = panelScope ? keyMaps.panel : keyMaps.page;
+  map.clear();
+  const available = [...scope.querySelectorAll(controls)].filter(
+    (el) =>
+      !el.hidden &&
+      !el.closest("[hidden]") &&
+      (panelScope || !drawer.contains(el)) &&
+      el.getAttribute("aria-disabled") !== "true",
+  );
+  const used = new Set(panelScope ? ["j"] : ["j", "w", "n", "e", "c", "v", "f"]);
+  const assign = (el, k) => {
+    used.add(k);
+    map.set(k, el);
+    decorateKey(el, k);
+  };
+  const remaining = [];
+  for (const el of available) {
+    const k =
+      (el.id === "nextTask" && !document.getElementById("queue") ? "q" : null) ||
+      (el.dataset.sort === "id" ? "d" : null) ||
+      preferredKeys[el.id] ||
+      (!panelScope && el.matches("a") ? "g" : "");
+    if (k && !used.has(k)) assign(el, k);
+    else remaining.push(el);
+  }
+  const counts = new Map();
+  const groupFor = (el) => el.textContent.split(/[·(]/, 1)[0].trim();
+  for (const el of remaining)
+    if (el.matches("summary")) counts.set(groupFor(el), (counts.get(groupFor(el)) || 0) + 1);
+  const numbered = [];
+  const candidates = [];
+  for (const el of remaining) {
+    const text = (el.labels?.[0] || el).textContent.trim().toLowerCase();
+    if (
+      el.matches(".snippet,[data-pick],[data-download],[data-review],[data-open]") ||
+      (el.matches("summary") && counts.get(groupFor(el)) > 1)
+    ) {
+      numbered.push(el);
+      continue;
+    }
+    const letters = el.matches(".picker-toggle") ? el.id.toLowerCase() : text;
+    candidates.push({
+      el,
+      text: letters,
+      priority: el.matches(".primary")
+        ? 0
+        : el.matches("[data-sort],.picker-toggle,summary")
+          ? 2
+          : 1,
+    });
+  }
+  candidates.sort((a, b) => a.priority - b.priority);
+  for (const { el, text } of candidates) {
+    const k = [...text].find((c) => /[a-z]/.test(c) && !used.has(c));
+    if (k) assign(el, k);
+    else numbered.push(el);
+  }
+  const width = String(numbered.length).length;
+  numbered.forEach((el, i) => assign(el, "j" + String(i + 1).padStart(width, "0")));
+}
+function setPanelKeys() {
+  mapKeys(true);
+}
+// Rebuild after live filtering, identity changes, async results and form insertion.
+const watchKeys = new MutationObserver((changes) => {
+  if (
+    !changes.some(
+      (m) =>
+        (m.type === "attributes" && m.target.querySelector(controls)) ||
+        m.target.closest?.(controls) ||
+        [...m.addedNodes, ...m.removedNodes].some(
+          (n) => n.nodeType === 1 && (n.matches(controls) || n.querySelector(controls)),
+        ),
+    )
+  )
+    return;
+  watchKeys.disconnect();
+  mapKeys(false);
+  if (drawer.open) setPanelKeys();
+  observeKeys();
 });
+function observeKeys() {
+  watchKeys.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    attributeFilter: ["hidden", "aria-disabled"],
+  });
+}
+observeKeys();
+function shortcutVisible(el) {
+  if (!el?.isConnected || el.disabled || !el.getClientRects().length) return false;
+  // Collapsed details can retain layout boxes. Only their own summary is reachable.
+  const parent = el.matches("summary") ? el.parentElement?.parentElement : el.parentElement;
+  return !parent?.closest("details:not([open])") && (!el.checkVisibility || el.checkVisibility());
+}
+function invokeShortcut(e, key) {
+  const map = drawer.open ? keyMaps.panel : keyMaps.page;
+
+  if (prefix || key === "j") {
+    if (key === "escape" && prefix) {
+      clearPrefix();
+      e.preventDefault();
+      return true;
+    }
+    if (key === "j" || /^\d$/.test(key)) {
+      e.preventDefault();
+      if (e.repeat) return true;
+      const code = key === "j" ? "j" : prefix + key;
+      clearPrefix();
+      const match = map.get(code);
+      if (shortcutVisible(match)) {
+        match.click();
+        return true;
+      }
+      const options = [...map].filter(([k, el]) => k.startsWith(code) && shortcutVisible(el));
+      if ([...map.keys()].some((k) => k.startsWith("j") && k.length > code.length)) {
+        prefix = code;
+        for (const [, el] of options) el.classList.add("shortcut-match");
+        prefixTimer = setTimeout(clearPrefix, 3000);
+      }
+      return true;
+    }
+    clearPrefix();
+  }
+  const target = map.get(e.shiftKey && key === "r" ? "shift+r" : key);
+  if (!shortcutVisible(target)) return false;
+  e.preventDefault();
+  if (!e.repeat) {
+    if (target.matches("summary")) target.focus();
+    target.click();
+  }
+  return true;
+}
 function handlePanelKey(e, key) {
   if (key === "arrowdown" || key === "arrowup") {
     const items = [
-      ...drawer.querySelectorAll("[data-pick], [data-open], [data-download], summary"),
-    ];
-    if (items.length < 2) return;
-    const index = items.indexOf(document.activeElement);
-    const next =
-      key === "arrowdown" ? Math.min(index + 1, items.length - 1) : Math.max(index - 1, 0);
+      ...drawer.querySelectorAll("[data-pick],[data-open],[data-review],[data-download],summary"),
+    ].filter(shortcutVisible);
+    if (!items.length) return;
     e.preventDefault();
-    items[next].focus();
+    const i = items.indexOf(document.activeElement);
+    items[key === "arrowdown" ? Math.min(i + 1, items.length - 1) : Math.max(i - 1, 0)].focus();
     return;
   }
-  let target;
-  if (/^[a-z0-9]$/.test(key)) {
-    target = drawer.querySelector(
-      `[data-mnemonic="${key}"]:not([data-repeat]),[data-mnemonic="${key}"].key-target`,
-    );
+  const alias = key === "delete" && "remove";
+  const target = alias ? drawer.querySelector("#" + alias) : null;
+  if (shortcutVisible(target)) {
+    e.preventDefault();
+    target.click();
   }
-  // Keep earlier shortcuts where they do not shadow a visible letter.
-  const alias = { delete: "remove", f: "result", h: "rowHistory", x: "download" }[key];
-  if (!target && alias) target = drawer.querySelector("#" + alias);
-  if (!target || target.disabled || !target.getClientRects().length) return;
-  e.preventDefault();
-  if (target.matches("summary")) target.focus();
-  target.click();
 }
 
 function panel(title, content, actions = "") {
+  clearPrefix();
   clearTimeout(timer);
   $("toast").hidden = true;
   hover.hidden = true;
@@ -1240,16 +1410,18 @@ const commands = {
   F: "Record evidence",
   V: "View evidence",
   C: "Comment on the selected promise",
-  R: "Request signatures",
+  "Shift + Q": "Request signatures for the selected row",
   Q: "Requests",
   Delete: "Review deletion of a promise or person",
-  "Underlined letter": "Use a button in the open window, outside input fields",
+  "Underlined letter": "Activate the matching control outside text fields",
+  "J then digits": "Type each key on a numbered button, including leading zeros",
+  "↓ / ↑ in a field": "Open suggestions or move through choices. Enter selects.",
   "↑ / ↓ in a window": "Move between repeated actions or records",
   H: "Experiment history or People history",
   T: "Edited and deleted",
   K: "Check details",
   G: "Open Google Doc or generate a key pair on People",
-  X: "Experiments (export when Experiment history is open)",
+  X: "Experiments",
   "Ctrl / ⌘ + Enter": "Submit form",
   B: "Experiments",
   P: "People & keys",
@@ -1285,18 +1457,20 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (e.target.matches("textarea,input,select") || e.target.isContentEditable) {
+  if (
+    e.target.matches("textarea,input:not([type=file]):not([type=checkbox]),select") ||
+    e.target.isContentEditable
+  ) {
+    clearPrefix();
     if (key === "escape" && !drawer.open) {
       e.target.blur();
       hover.hidden = true;
     }
     return;
   }
-  if (key === "?" && (!managed || operator)) {
-    e.preventDefault();
-    help.click();
-    return;
-  }
+  const rowRequest = !drawer.open && active && e.shiftKey && key === "q";
+  if (!rowRequest && invokeShortcut(e, key)) return;
+
   if (drawer.open) {
     if (
       e.key === "Enter" &&
@@ -1323,7 +1497,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (e.repeat) return;
-  if (key === "enter" && !e.target.closest("button,a,tr")) {
+  if (key === "enter" && !e.target.closest("button,a,tr,input")) {
     e.preventDefault();
     tr?.click();
     return;
@@ -1337,16 +1511,9 @@ document.addEventListener("keydown", (e) => {
     refresh();
     return;
   }
-  if (managed && key === "a") return $("activity").click();
-  if (managed && key === "i") return $("who").click();
   if (active?.managed && key === "w") return $("nextTask").click();
-  if (key === "x") return $("home").click();
-  if (key === "p") return $("people").click();
   if (showingPeople()) {
-    if (key === "b" || key === "escape") $("home").click();
-    if (key === "u") $("uploadKey")?.click();
-    if (key === "g") $("newPair")?.click();
-    if (key === "h") $("keyHistory")?.click();
+    if (key === "escape") $("home").click();
     if (managed && tr && ["e", "delete"].includes(key)) {
       const person = [...demoPeople, ...directoryUsers].find((p) => p.public_key === tr.dataset.id);
       if (person) {
@@ -1357,7 +1524,6 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (!active) {
-    if (key === "d") return $("newDoc")?.click();
     if ("01234".includes(key) && $("scope")) {
       $("scope").selectedIndex = Number(key);
       $("scope").dispatchEvent(new Event("change"));
@@ -1377,14 +1543,16 @@ document.addEventListener("keydown", (e) => {
   }
   if ("1234".includes(key) && key.length === 1)
     main.querySelectorAll("[data-filter]")[Number(key) - 1]?.click();
-  const cmd = { b: "home", n: "add", q: "queue", h: "history", t: "changes", k: "checks" }[key];
+  const cmd = !rowRequest && { n: "add" }[key];
   if (cmd) $(cmd)?.click();
-  if (key === "g") main.querySelector("a")?.click();
-  if (p && ["delete", "e", "f", "v", "r", "c"].includes(key)) {
+
+  if (p && (rowRequest || ["delete", "e", "f", "v", "c"].includes(key))) {
     e.preventDefault();
     noteInteraction("Open row " + p.id);
     inspect(p);
-    const c = { c: "comment", delete: "remove", e: "edit", f: "result", r: "request" }[key];
+    const c = rowRequest
+      ? "request"
+      : { c: "comment", delete: "remove", e: "edit", f: "result" }[key];
     if (c) $(c)?.click();
   }
 });

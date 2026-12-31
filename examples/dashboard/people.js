@@ -190,11 +190,10 @@ function uploadPublicKey(mine, enroll = false) {
     button("cancelKey", "Cancel") +
       button("save", mine ? "Replace public key" : "Save public key", "primary"),
   );
-  publicIdentityFields();
   if (mine && managed) {
     $("personName").readOnly = true;
     $("personTitle").readOnly = true;
-  }
+  } else publicIdentityFields();
   $("cancelKey").onclick = () => drawer.close();
   const picker = $("publicFile"),
     saveButton = $("save"),

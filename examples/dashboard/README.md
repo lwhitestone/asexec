@@ -96,7 +96,12 @@ Press 0 to view the plan or 1–9 to open a step. Select either status card to r
 On an editable register press **+** (Shift and = on a US keyboard), keypad
 **+** or **N** to add a promise. These shortcuts pause while typing in fields.
 Use D on Experiments to add a plan, X for Experiments, P for People & keys, arrow keys to move,
-Enter to open, and ? for all shortcuts. Click AsExec to return home. Dialogs underline their shortcuts.
+Enter to open, and ? for all shortcuts. Click AsExec to return home. Press an underlined letter outside a text field to activate its control.
+For a badge such as **J03**, type J, 0 and 3 in order. Dialogs have their
+own shortcuts. Use Shift + Q to request signatures for a selected promise.
+The arrow beside a field opens its choices even if it already has a value.
+Use the arrow keys to move, Enter to select and Escape to dismiss.
+Press Enter again to confirm a selected name or choose Apply.
 To correct a pending decision, finish or decline the request, then request
 again after review. A re-request after a decline reopens that row for all
 its signers. Signed negative outcomes need corrected evidence and new signatures.

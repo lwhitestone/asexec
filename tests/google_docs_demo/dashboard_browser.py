@@ -69,7 +69,30 @@ def check(base, url):
         key = p.keyboard.press
         opt = p.select_option
 
+        def shortcuts():
+            problems = p.evaluate("""() => {
+                const scope = drawer.open ? drawer : document;
+                const bindings = drawer.open ? keyMaps.panel : keyMaps.page;
+                const seen=new Set();
+                const failures=[];
+                const sel="button,a[href],summary,input[type=file],input[type=checkbox]";
+                for (const el of scope.querySelectorAll(sel)){
+                    if(el.getAttribute("aria-disabled")==="true" ||
+                       el.disabled || !el.getClientRects().length) continue;
+                    const label=el.labels?.[0]||el;
+                    const key=el.dataset.mnemonic;
+                    if(!key || bindings.get(key)!==el || seen.has(key) ||
+                       !(label.querySelector("u.hot,kbd") || label.dataset.hint ||
+                         el.id==="shortcuts"))
+                       failures.push([el.id,el.textContent.slice(0,40),key]);
+                    seen.add(key);
+                }
+                return failures;
+            }""")
+            assert not problems, problems
+
         def c(s):
+            shortcuts()
             p.click(s)
             clicked.add(s)
 
@@ -187,6 +210,18 @@ def check(base, url):
 
         try:
             w("#operator")
+            c("#operator-toggle")
+            w("#operator-option-0")
+            key("ArrowDown")
+            key("Enter")
+            assert p.input_value("#operator") == "Fake Person2" and p.is_visible("#identify")
+            c("#operator-toggle")
+            c("#operator-option-3")
+            assert p.input_value("#operator") == "Fake Person4"
+            key("ArrowDown")
+            w("#operator-list")
+            key("Escape")
+            assert not p.is_visible("#operator-list") and p.is_visible("#identify")
             fill("#operator", "Jordan Organizer")
             c("#identify")
             hidden()
@@ -350,17 +385,27 @@ def check(base, url):
             c("#openSigning")
             close()
             c("#queue")
-            c('[data-pick="P1"]')
+            code = p.get_attribute('[data-pick="P1"]', "data-mnemonic")
+            assert code.startswith("j")
+            for letter in code:
+                key(letter)
+            w("#rowHistory")
             close()
             step(3)
             w("#approveOne")
             for _ in range(3):
                 c("#skipOne")
             c("#reviewRemaining")
-            c("#skipOne")
+            key("s")
+            assert "2 of 3" in p.inner_text("#panelTitle")
+            jump = p.get_attribute('[data-review="0"]', "data-mnemonic")
+            for letter in jump:
+                key(letter)
             assert "2 of 3" in p.inner_text("#panelTitle")
             c(".review-list summary")
-            c('[data-review="0"]')
+            for letter in jump:
+                key(letter)
+            assert "1 of 3" in p.inner_text("#panelTitle")
             c("#declineOne")
             w('#panelTitle:has-text("2 of 3")')
             close()
@@ -497,6 +542,11 @@ def check(base, url):
                 close()
                 step(4 if i == 2 else 7)
                 c("#requestBatch")
+                w("#receipt", state="attached")
+                close()
+                assert p.inner_text("#nextTask") == "Requests (1)"
+                assert not p.locator("#queue,.workflow button.primary").count()
+                key("q")
                 w("#receipt", state="attached")
                 team_sign(1)
                 if i == 2:

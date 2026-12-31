@@ -317,8 +317,8 @@ function nextTask(r) {
             " " +
             (phase === "promise" ? "promise" : "evidence item") +
             (n === 1 ? "" : "s")
-        : "See who’s outstanding",
-      sign,
+        : "Requests (" + pending.length + ")",
+      n ? sign : "waiting",
       pending.length +
         " " +
         (phase === "promise" ? "promise" : "evidence") +
@@ -367,13 +367,19 @@ function workflowBar(r) {
       .join('<span aria-hidden="true">›</span>') +
     '<span class="workflow-hint">' +
     escape(next.hint) +
-    '</span><button class="primary" id="nextTask" title="Next action (W)">' +
+    '</span><button class="' +
+    (["waiting", "checks", "revise"].includes(next.step) ? "" : "primary") +
+    '" id="nextTask" title="' +
+    (next.step === "waiting" ? "See all pending signatures" : "Next action (W)") +
+    '">' +
     escape(next.label) +
     "</button></div>"
   );
 }
 function doNext() {
   const next = nextTask(active);
+  if (next.step === "waiting")
+    return decisions(active.promisesSigned ? "evidence" : "promise", active.rows);
   if (next.step === "revise") return revisionForm();
   if (next.step === "checks") return checks();
   if (next.step === "delete") return inspect(active.rows.find((p) => p.deletion));
@@ -888,7 +894,7 @@ if (managed)
     if (busy || drawer.open || document.hidden) return;
     try {
       const data = await api(null, "/status");
-      $("mode").textContent = data.offline ? "Agent offline · saved view" : hosted ? "" : "";
+      $("mode").textContent = data.offline ? "Agent offline · saved view" : "";
       syncState(!data.offline);
       if (
         (data.revision !== boardRevision || !main.querySelector("table")) &&
@@ -915,17 +921,11 @@ if (managed)
 
 // Known values are suggestions only. New facts and decisions always require human input.
 function choices(id, values) {
-  const field = $(id);
-  if (!field || field.list) return;
-  const list = document.createElement("datalist");
-  list.id = id + "-options";
-  for (const value of new Set(values.filter(Boolean))) {
-    const option = document.createElement("option");
-    option.value = value;
-    list.append(option);
-  }
-  field.setAttribute("list", list.id);
-  field.after(list);
+  tokens(
+    id,
+    [...new Set(values.filter(Boolean))].map((value) => [value, ""]),
+    null,
+  );
 }
 function sourceText(p, expanded = false) {
   if (!p.clauses?.length) return "";
@@ -955,19 +955,49 @@ function sourceText(p, expanded = false) {
 }
 function tokens(id, items, delimiter) {
   const field = $(id);
-  if (!field) return;
+  if (
+    !field ||
+    field.readOnly ||
+    field.hasAttribute("aria-controls") ||
+    (!items.length && !delimiter)
+  )
+    return;
+  const frame = document.createElement("div");
+  frame.className = "picker";
+  field.before(frame);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "picker-toggle";
+  toggle.id = id + "-toggle";
+  toggle.textContent = "▾";
+  toggle.title = "Show choices (↓ in the field)";
+  toggle.setAttribute(
+    "aria-label",
+    "Show choices for " +
+      (field.labels?.[0]?.textContent || field.getAttribute("aria-label") || id),
+  );
+  frame.append(field, toggle);
   const menu = document.createElement("div");
   menu.className = "suggestions";
   menu.id = id + "-list";
   menu.hidden = true;
   menu.setAttribute("role", "listbox");
-  field.after(menu);
+  toggle.setAttribute("aria-controls", menu.id);
+  frame.append(menu);
+  toggle.onmousedown = (e) => e.preventDefault();
+  toggle.onclick = () => {
+    const open = !menu.hidden;
+    field.focus();
+    if (open) hide();
+    else draw(true);
+  };
   field.setAttribute("role", "combobox");
   field.autocomplete = "off";
   field.setAttribute("aria-autocomplete", "list");
   field.setAttribute("aria-controls", menu.id);
   let selected, matches, start, end;
   function hide() {
+    toggle.setAttribute("aria-expanded", "false");
     menu.hidden = true;
     field.setAttribute("aria-expanded", "false");
     field.removeAttribute("aria-activedescendant");
@@ -990,20 +1020,23 @@ function tokens(id, items, delimiter) {
     else if (el.offsetTop + el.offsetHeight > menu.scrollTop + menu.clientHeight)
       menu.scrollTop = el.offsetTop + el.offsetHeight - menu.clientHeight;
   }
-  function draw() {
-    const value = field.value,
-      pos = field.selectionStart;
-    const clean = delimiter === "," ? value : value.replace(/,/g, " ");
-    start = clean.lastIndexOf(delimiter, pos - 1) + 1;
-    end = clean.indexOf(delimiter, pos);
+  function draw(all = false) {
+    const value = field.value;
+    const pos = field.selectionStart ?? value.length;
+    const clean = delimiter === " " ? value.replace(/,/g, " ") : value;
+    start = delimiter ? clean.lastIndexOf(delimiter, pos - 1) + 1 : 0;
+    end = delimiter ? clean.indexOf(delimiter, pos) : value.length;
     if (end < 0) end = value.length;
-    const q = value.slice(start, end).trim().toLowerCase();
-    const used = clean
-      .toLowerCase()
-      .split(delimiter)
-      .map((x) => x.trim());
-    // A complete value must not turn into a longer partial match on Tab.
-    if (q && items.some(([v]) => v.toLowerCase() === q)) return hide();
+    const token = value.slice(start, end).trim().toLowerCase();
+    const q = all ? "" : token;
+    const used = delimiter
+      ? (clean.slice(0, start) + clean.slice(end))
+          .toLowerCase()
+          .split(delimiter)
+          .map((t) => t.trim())
+      : [];
+    if (!all && ((!q && !delimiter) || (q && items.some(([v]) => v.toLowerCase() === q))))
+      return hide();
     matches = items
       .filter(
         ([v, label]) =>
@@ -1012,10 +1045,15 @@ function tokens(id, items, delimiter) {
       .sort(
         (a, b) =>
           Number(b[0].toLowerCase().startsWith(q)) - Number(a[0].toLowerCase().startsWith(q)),
-      )
-      .slice(0, 30);
-    if (!matches.length) return hide();
-    menu.replaceChildren();
+      );
+    if (!matches.length) {
+      if (!all) return hide();
+      menu.textContent = "No more choices. You can type a new value.";
+    }
+    if (matches.length) {
+      menu.replaceChildren();
+      menu.scrollTop = 0;
+    }
     matches.forEach(([v, label], i) => {
       const el = document.createElement("div");
       el.id = id + "-option-" + i;
@@ -1027,25 +1065,45 @@ function tokens(id, items, delimiter) {
     });
     menu.hidden = false;
     field.setAttribute("aria-expanded", "true");
-    highlight(0);
+    toggle.setAttribute("aria-expanded", "true");
+    if (matches.length)
+      highlight(
+        Math.max(
+          0,
+          matches.findIndex(([v]) => v.toLowerCase() === token),
+        ),
+      );
     const body = field.closest(".panelbody");
+    if (!body) {
+      menu.style.left =
+        frame.getBoundingClientRect().left + menu.offsetWidth > innerWidth - 10 ? "auto" : "0px";
+      menu.style.right = menu.style.left === "auto" ? "0px" : "auto";
+      return;
+    }
     const overflow = menu.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
     if (overflow > 0) body.scrollTop += overflow + 6;
   }
   hide();
-  for (const event of ["focus", "input", "click"]) field.addEventListener(event, draw);
+  field.addEventListener("input", () => draw());
+  field.addEventListener("click", () => {
+    if (delimiter) draw();
+  });
   field.addEventListener("blur", hide);
   field.addEventListener("keydown", (e) => {
     if (e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (menu.hidden) {
-      if (e.key === "ArrowDown") {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
         e.preventDefault();
-        draw();
+        draw(true);
+        if (matches.length && e.key === "ArrowUp") highlight(matches.length - 1);
       }
       return;
     }
     if (e.key === "Escape") {
       e.preventDefault();
+      hide();
+      if (!drawer.open) field.blur();
+    } else if (!matches.length) {
       hide();
     } else if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
@@ -1073,7 +1131,7 @@ function formSuggestions() {
   ];
   tokens(
     "names",
-    people.map((p) => [p.name, p.title]),
+    people.map((p) => [p.name, p.title + (p.demo ? " · Fake" : "")]),
     ",",
   );
   tokens(
@@ -1089,7 +1147,7 @@ function formSuggestions() {
   );
   if ($("clauses")) {
     const preview = document.createElement("div");
-    $("clauses-list").after(preview);
+    $("clauses").closest(".picker").after(preview);
     const show = () =>
       (preview.innerHTML = sourceText(
         {
@@ -1127,17 +1185,20 @@ function chooseOperator() {
   panel(
     "Who’s using this dashboard?",
     input("operator", "Your full name", operator) +
-      "<p>Choose your name or enter it here. It stays visible in this tab. Actions are recorded under this self-reported name. Each signature is verified against the assigned public key.</p>" +
+      "<p>Choose or type your name. We record your name and role with each action.</p>" +
       '<label class="adminMode"><input type="checkbox" id="adminMode" ' +
       (administrator ? "checked" : "") +
       "> Act as Administrator</label>" +
-      "<p>Private workspace owners can manage all registers, enroll people, approve keys and withdraw deletion requests. Your name and role are recorded. Only the assigned signer can sign.</p>" +
+      "<p>Administrators can add people, approve keys and cancel deletion requests. You can only sign your own assignments.</p>" +
       errors(),
     button("identify", operator ? "Apply" : "Continue", "primary"),
   );
-  choices(
+  tokens(
     "operator",
-    [...directoryUsers, ...demoPeople].map((p) => p.name),
+    [...directoryUsers, ...demoPeople]
+      .sort(comparePeople)
+      .map((p) => [p.name, p.title + (p.demo ? " · Fake" : "")]),
+    null,
   );
   const entry = $("operator");
   entry.addEventListener("input", () => {
@@ -1147,7 +1208,7 @@ function chooseOperator() {
   entry.focus();
   entry.select();
   entry.onkeydown = (e) => {
-    if (e.key === "Enter") {
+    if (!e.defaultPrevented && e.key === "Enter") {
       e.preventDefault();
       $("identify").click();
     }
