@@ -3,12 +3,12 @@
 ## Try the dashboard and MCP on one computer
 
 Start with a risk plan. Sign what you agree to do, then check and sign the
-evidence that you did it. In this example, the team must test an emergency
-stop and show that a simulated agent stopped within 10 seconds.
+evidence that you did it. In this example, the team tests an emergency stop
+and checks the shutdown log against a 10-second limit.
 
 Use this exercise with a local **OpenAI Codex** or **Claude Code** terminal client,
 or just a browser. It uses SQLite and fictional signers. No Google account, cloud
-database or public URL is needed. The [60-second walkthrough](../dashboard/demo/AsExec.mp4)
+database or public URL is needed. The [captioned 60-second walkthrough](../dashboard/demo/AsExec.mp4)
 and [recorded conversation](../dashboard/demo/README.md) follow one promise about
 the 10-second limit. The exercise below adds a second promise to test the stop
 mechanism before the run.

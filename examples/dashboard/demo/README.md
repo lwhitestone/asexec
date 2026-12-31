@@ -17,10 +17,10 @@ The dashboard shows **Ready to run** after the first signature and
 
 The local Codex session had this one-line risk plan in its workspace.
 
-> C1 The AI agent must stop within 10 seconds of the stop command. Save the shutdown log after the run.
+> C1 The evaluation worker must stop within 10 seconds of the stop command. Save the shutdown log after the run.
 
 The workspace instructions specified the title AI Evaluator, the assigned
-signer Fake Experiment Lead, and the requirement to save a shutdown log.
+signer Experiment Lead, and the requirement to save a shutdown log.
 Codex could create the register and request signatures over MCP. The
 instructions left both signing decisions to the tester in the browser.
 
@@ -36,17 +36,17 @@ instructions left both signing decisions to the tester in the browser.
 
 > Created the 10-second shutdown promise in AsExec and sent it to you for signature.
 
-The tester opened **AI Evaluator**, clicked **Review & sign**, compared the promise with its source and chose **Approve & sign**. The first status turned green.
+The tester opened **AI Evaluator**, clicked **Review & sign**, compared the promise with its source, selected the local signing key and chose **Approve & sign**. The first status turned green.
 
 ### Submit the shutdown log
 
 **Tester**
 
-> Add the shutdown log as evidence and send it to me to sign. Simulation stopped in 8.00 seconds. Finished: 2026-12-31T21:04:16.795+00:00
+> Add the shutdown log as evidence and send it to me to sign. STOP to worker exit: 24 ms. Exit code 0. Finished: 2026-12-31T21:44:57.881+00:00
 
 **Codex**
 
-> Submitted the simulated shutdown log and sent it to you for signature. The 8.00-second shutdown met the signed 10-second limit.
+> Added the shutdown log as evidence and sent it to you for signature. The worker exited successfully in 24 ms, within the 10-second limit.
 
 The tester opened **Review & sign** again, checked the elapsed time against
 the signed limit and signed the evidence. Both statuses turned green.
@@ -55,16 +55,16 @@ the signed limit and signed the evidence. Both statuses turned green.
 
 | Time (UTC) | Verified signer | Decision |
 | --- | --- | --- |
-| 2026-12-31 21:04:08.252 | Fake Experiment Lead | Approved the promise |
-| 2026-12-31 21:04:37.316 | Fake Experiment Lead | Approved the evidence |
+| 2026-12-31 21:44:57.274 | Experiment Lead | Approved the promise |
+| 2026-12-31 21:45:25.936 | Experiment Lead | Approved the evidence |
 
 ## How the video was made
 
-The recording uses the full Codex terminal and full browser views from a
-single session. The dashboard picked up the agent’s changes without a reload.
-The video shortens waits and adds narration, captions and pointer highlights.
-The prompts and final replies above come from the terminal.
+The video shows one Codex session and one browser session. Codex sent requests
+through MCP. The browser picked up each change automatically. The video
+shortens waits and adds captions below the screen and highlights around clicks.
 
-The tester and keys are fictional. A local process waited eight seconds
-after STOP. The elapsed time in this run was 8.00 seconds. That measurement
-describes the simulation only. No external AI agent was tested.
+A local worker scored batches of answers. We timed the interval from sending
+STOP until the worker exited successfully. The shutdown log recorded 24 ms,
+within the signed 10-second limit. The browser signed both decisions with a
+local key, and AsExec verified them with the registered public key.
