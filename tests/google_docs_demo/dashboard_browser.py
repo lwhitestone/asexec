@@ -101,6 +101,7 @@ def check(base, url):
             p.locator("dialog").wait_for(state="hidden")
 
         def step(i):
+            c("#allTools")
             c(f'[data-step="{i}"]')
 
         def row(i):
@@ -118,9 +119,8 @@ def check(base, url):
             hidden()
 
         def signall():
-            if p.locator("#selectAll").count():
-                c("#selectAll")
-                c("#submitDecisions")
+            if p.locator("#signAll").count():
+                c("#signAll")
                 hidden()
             else:
                 decide()
@@ -134,12 +134,17 @@ def check(base, url):
             )
             opt("#environment", mode)
             c("#save")
-            hidden()
+            w("#requestBatch")
+            close()
+            assert p.locator("[data-stage]").count() == 3
+            for stage in range(3):
+                c(f'[data-stage="{stage}"]')
+                w("#goChecks" if stage == 2 else "#requestBatch")
+                close()
             step(0)
             c("#newDoc")
             c("#cancel")
-            step(1)
-            c("#extract")
+            c("#nextTask")
             w("#requestBatch")
             close()
 
@@ -194,6 +199,10 @@ def check(base, url):
             return json.loads(Path(str(path) + ".pub").read_text())["keyid"]
 
         try:
+            w("#operator")
+            fill("#operator", "Jordan Organizer")
+            c("#identify")
+            hidden()
             w(".portfolio")
             c("#shortcuts")
             close()
@@ -316,6 +325,9 @@ def check(base, url):
             c("#requestBatch")
             w("#choice0")
             close()
+            assert p.evaluate(
+                "active.events.some(e=>e.kind==='approval'&&e.actor==='Jordan Organizer')"
+            )
             step(2)
             c("#openSigning")
             close()
@@ -366,6 +378,13 @@ def check(base, url):
             close()
             step(7)
             c("#beginPost")
+            w("#noteP3")
+            c("#requestBatch")
+            assert "P3" in p.inner_text("#error")
+            fill("#noteP3", "Unsaved evidence")
+            c("#fill")
+            assert p.input_value("#noteP3") == "Unsaved evidence"
+            fill("#noteP3", "")
             c("#fill")
             c("#requestBatch")
             w("#choice0")
@@ -416,11 +435,29 @@ def check(base, url):
             w("text=Approved", timeout=9500)
             print("directory controls and CLI refresh OK", flush=True)
             c("#home")
+            c("#who")
+            fill("#operator", "Morgan Tester")
+            c("#identify")
+            hidden()
             doc("team")
             step(2)
             c("#requestBatch")
             w("#receipt")
-            team_sign(3)
+            p.set_input_files("#localKey", base / "first")
+            w("text=This key does not match")
+            p.set_input_files("#localKey", base / "second")
+            w("text=Key ready for this tab")
+            c("#signAll")
+            hidden()
+            assert p.evaluate("active.promisesSigned")
+            assert p.evaluate(
+                "active.events.filter(e=>e.verifiedSigner==='Morgan Tester').length===3"
+            )
+            c("#who")
+            fill("#operator", "Jordan Organizer")
+            c("#identify")
+            hidden()
+            assert p.evaluate("!teamKey")
             for i, note in [
                 (2, "Alarm log 433 measured 1s delay."),
                 (3, "No anomalies in run 234."),
@@ -452,6 +489,15 @@ def check(base, url):
             close()
             assert p.evaluate("active.pre && active.post && !active.demo")
             assert agent("view")["runs"][-1]["post"]
+            c("#activity")
+            w("#auditSearch")
+            fill("#auditSearch", "Morgan Tester")
+            assert "self-reported" in p.inner_text("#auditEntries")
+            download("#auditDownload", base / "activity.json")
+            log = json.loads((base / "activity.json").read_text())["activity"]
+            assert any(e.get("failed") for e in log)
+            assert all(e["actor"] and e["at"] and e["action"] for e in log)
+            close()
             agent("revokeKey", kid)
             w("text=Re-sign", strict=False, timeout=10000)
             assert not p.evaluate("active.pre || active.post")

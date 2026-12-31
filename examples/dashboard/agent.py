@@ -12,6 +12,7 @@ from .board import Board, lookup
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--workspace", required=True)
+    parser.add_argument("--operator", help="Person directing this action (self-reported)")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("view")
     commands.add_parser("do")
@@ -29,11 +30,18 @@ def main():
     args = parser.parse_args()
     board = Board(args.workspace)
     actor = getuser()
+
+    def execute(action, **kwargs):
+        if args.operator:
+            action["operator"] = args.operator
+        return board.execute(action, actor, **kwargs)
+
     if args.command == "view":
+        execute(dict(kind="activity", description="Viewed dashboard via CLI"))
         result = board.view(actor)
     elif args.command == "enroll":
         current = next((p for p in board.view()["people"] if p["name"] == args.name), None)
-        board.execute(
+        execute(
             dict(
                 kind="upload",
                 name=args.name,
@@ -41,7 +49,6 @@ def main():
                 file=json.loads(args.file.read_text()),
                 revision=current["revision"] if current else 0,
             ),
-            actor,
             admin=True,
             profile_owner="enrolled:" + args.name,
         )
@@ -50,11 +57,18 @@ def main():
         run = lookup(board.view()["runs"], args.run)
         row = lookup(run["rows"], args.id)
         signer = next(s for s in row["signers"] if s["name"] == args.name)
+        execute(
+            dict(
+                kind="activity",
+                run=args.run,
+                description=f"Exported {args.kind} request for {args.id} · {args.name}",
+            )
+        )
         result = dict(payload=signer["packets"][args.kind])
     else:
         admin = args.command != "do"
         action = dict(kind=args.command, keyid=args.keyid) if admin else json.load(sys.stdin)
-        rid = board.execute(action, actor, admin=admin)
+        rid = execute(action, admin=admin)
         view = board.view(actor)
         result = lookup(view["runs"], rid) if rid else view["people"]
     print(json.dumps(result, ensure_ascii=False, indent=2))

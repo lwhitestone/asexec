@@ -105,6 +105,7 @@ async function api(edit, route = "/runs") {
       "Content-Type": "application/json",
       "X-AsExec": "dashboard",
     },
+    keepalive: edit?.kind === "activity",
     body: edit ? JSON.stringify(edit) : undefined,
   });
   const data = await response.json();
@@ -128,7 +129,7 @@ window.onpopstate = () => {
 };
 async function refresh() {
   busy = true;
-  $("refresh").disabled = true;
+  for (const id of ["who", "activity", "home", "people", "refresh"]) $(id).disabled = true;
   main.innerHTML = '<div class="empty">Reading saved registers…</div>';
   try {
     const people = showingPeople();
@@ -164,7 +165,9 @@ async function refresh() {
     main.innerHTML = '<div class="empty">' + escape(e.message) + "</div>";
   } finally {
     busy = false;
-    $("refresh").disabled = false;
+    for (const id of ["who", "activity", "home", "people", "refresh"]) $(id).disabled = false;
+    showOperator();
+    if (managed && !operator && !drawer.open) chooseOperator();
   }
 }
 function openRun(id) {
@@ -330,7 +333,10 @@ function portfolio() {
         }),
     openRun,
   );
-  $("scope").onchange = update;
+  $("scope").onchange = () => {
+    noteInteraction("Filter experiments · " + $("scope").selectedOptions[0].text);
+    update();
+  };
   bindSort(runSort, update, ["pre", "post", "signed", "read"]);
 }
 function outcome(row) {
@@ -576,9 +582,13 @@ function detail() {
       }),
   );
   main.querySelectorAll("[data-check], #checks").forEach((b) => (b.onclick = checks));
-  main
-    .querySelectorAll("[data-step]")
-    .forEach((b) => (b.onclick = () => workflowStep(+b.dataset.step)));
+  if (r.managed) {
+    main
+      .querySelectorAll("[data-stage]")
+      .forEach((b) => (b.onclick = () => stageOpen(+b.dataset.stage)));
+    $("nextTask").onclick = doNext;
+    $("allTools").onclick = moreTools;
+  }
   $("changes").onclick = changes;
   $("history").onclick = () => timeline();
   if ($("add")) $("add").onclick = () => promiseForm();
@@ -658,8 +668,12 @@ function panel(title, content, actions = "") {
   $("toast").hidden = true;
   hover.hidden = true;
   drawer.innerHTML = `<div class="panelhead"><h2 id="panelTitle">${escape(title)}</h2><span class="space"></span>${closeBtn}</div>
-        <div class="panelbody">${content}</div>${actions ? '<div class="panelend">' + actions + "</div>" : ""}`;
+        <div class="panelbody">${managed && operator ? sub("Acting as " + operator + " · self-reported") : ""}${content}</div>${actions ? '<div class="panelend">' + actions + "</div>" : ""}`;
   $("close").onclick = () => drawer.close();
+  if (managed && !operator) {
+    $("close").hidden = true;
+    drawer.oncancel = (e) => e.preventDefault();
+  } else drawer.oncancel = null;
   setPanelKeys();
   if (!drawer.open) drawer.showModal();
   $("close").focus();
@@ -667,6 +681,7 @@ function panel(title, content, actions = "") {
 drawer.onclick = (e) => {
   if (
     !busy &&
+    (!managed || operator) &&
     e.target === drawer &&
     e.detail > 0 &&
     e.clientX < drawer.getBoundingClientRect().left
@@ -791,7 +806,7 @@ function timeline(id) {
         .map(
           (e) =>
             `<div class="event"><time>${escape(stamp(e.at))}</time><p>${escape(e.message)}</p>
-      <small>${escape(e.identity || e.actor || "Imported activity")}${e.seq ? " · #" + e.seq : ""}</small>
+      <small>${escape(e.identity || (e.actor ? activityLabel(e) : "Imported activity"))}${e.seq ? " · #" + e.seq : ""}</small>
       ${e.reason ? "<p>" + escape(e.reason) + "</p>" : ""}
       ${e.kind ? jsonBlock("Full record · before and after", e) : jsonBlock("Source details", e)}</div>`,
         )
@@ -1122,7 +1137,11 @@ const commands = {
   "Enter / Space": "Sort by focused column or reverse its order",
   "/": "Search",
   D: "Add plan from Experiments",
-  "0–9": "0 opens the plan. 1–9 open each step.",
+  "0–9": "Extra actions under More, from Plan to Verify",
+  A: "Activity",
+  I: "Switch person",
+  W: "Next action",
+  M: "More actions",
   "1–4": "All, pre-run, post-run, open in legacy registers",
   "+ or N": "Add a promise (Shift and = on a US keyboard)",
   E: "Edit a promise or person",
@@ -1161,6 +1180,10 @@ help.onclick = () =>
       .join(""),
   );
 document.addEventListener("keydown", (e) => {
+  if (managed && !operator && !drawer.open) {
+    chooseOperator();
+    return;
+  }
   if (busy || e.defaultPrevented || e.altKey || e.isComposing) return;
   const key = e.key.toLowerCase();
   if (e.ctrlKey || e.metaKey) {
@@ -1177,7 +1200,7 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (key === "?") {
+  if (key === "?" && (!managed || operator)) {
     e.preventDefault();
     help.click();
     return;
@@ -1222,6 +1245,10 @@ document.addEventListener("keydown", (e) => {
     refresh();
     return;
   }
+  if (managed && key === "a") return $("activity").click();
+  if (managed && key === "i") return $("who").click();
+  if (active?.managed && key === "w") return $("nextTask").click();
+  if (active?.managed && key === "m") return $("allTools").click();
   if (key === "p") return $("people").click();
   if (showingPeople()) {
     if (key === "b" || key === "escape") $("home").click();
@@ -1230,7 +1257,10 @@ document.addEventListener("keydown", (e) => {
     if (key === "h") $("keyHistory")?.click();
     if (managed && tr && ["e", "delete"].includes(key)) {
       const person = [...demoPeople, ...directoryUsers].find((p) => p.public_key === tr.dataset.id);
-      if (person) manageProfile(person, key === "e" ? "editPerson" : "deletePerson");
+      if (person) {
+        noteInteraction((key === "e" ? "Edit " : "Delete ") + person.name + " · opened form");
+        manageProfile(person, key === "e" ? "editPerson" : "deletePerson");
+      }
     }
     return;
   }
@@ -1249,7 +1279,10 @@ document.addEventListener("keydown", (e) => {
     }
     return;
   }
-  if (active.managed && /^\d$/.test(key)) return workflowStep(+key);
+  if (active.managed && /^\d$/.test(key)) {
+    noteInteraction("Shortcut · " + workflow[+key][0]);
+    return workflowStep(+key);
+  }
   if ("1234".includes(key) && key.length === 1)
     main.querySelectorAll("[data-filter]")[Number(key) - 1]?.click();
   const cmd = { b: "home", n: "add", q: "queue", h: "history", t: "changes", k: "checks" }[key];
@@ -1257,6 +1290,7 @@ document.addEventListener("keydown", (e) => {
   if (key === "g") main.querySelector("a")?.click();
   if (p && ["delete", "e", "f", "v", "r", "c"].includes(key)) {
     e.preventDefault();
+    noteInteraction("Open row " + p.id);
     inspect(p);
     const c = { c: "comment", delete: "remove", e: "edit", f: "result", r: "request" }[key];
     if (c) $(c)?.click();

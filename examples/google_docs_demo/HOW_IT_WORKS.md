@@ -2,9 +2,13 @@
 
 ## The dashboard and the agent
 
-[Add plan and dashboard steps 1–9](../dashboard/README.md#workflow) and the
+[Review plan, Before run and After run](../dashboard/README.md#workflow) and the
 [dashboard agent](../dashboard/README.md#agent-commands) operate on the same
-workspace. The agent reads the linked plan, proposes duties and checks team
+workspace. Add plan triggers extraction. Anyone with access can approve
+and request signatures. Recording the end of an external run opens post-run
+reporting. The final required signatures trigger verification. Activity
+distinguishes the self-reported operator from each verified signer.
+The agent reads the linked plan, proposes duties and checks team
 evidence. The operator checks the source passages and approves each request.
 Accepting a register appends its promises to the editable plan. A view-only
 plan uses a private copy. The dashboard keeps the live status and history. Signers review exact requests

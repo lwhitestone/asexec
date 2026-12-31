@@ -631,6 +631,7 @@ def mutate(run, a, actor, at, people, published):
         )
         run.update(
             plan=digest(plan),
+            sourceText=plan,
             sources=plans.passages(plan),
             read=timestamp(),
             review=proposal["issues"]
@@ -773,7 +774,7 @@ class Board:
         self.file = root / "board.json"
 
     @contextmanager
-    def transaction(self):
+    def transaction(self, *, changed=True):
         with self.file.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             state = (
@@ -782,15 +783,31 @@ class Board:
                 else dict(keys=[], runs=[], revision=0, jobs={})
             )
             yield state
-            state["revision"] += 1
+            if changed:
+                state["revision"] += 1
             records.save(self.file, state)
 
     def view(self, actor=None):
-        state = (
-            records.load_json(self.file)
-            if self.file.exists()
-            else dict(keys=[], runs=[], revision=0)
-        )
+        raw = self.file.read_bytes() if self.file.exists() else None
+        state = json.loads(raw) if raw else dict(keys=[], runs=[], revision=0)
+        receipt = self.file.with_name("drive.json")
+        archive = records.load_json(receipt) if receipt.exists() else None
+        if archive:
+            archive["pending"] = bool(archive.get("error") or archive.get("sha256") != digest(raw))
+        activity = list(state.get("activity", []))
+        for run in state["runs"]:
+            for e in run["events"]:
+                if "channel" not in e:
+                    activity.append(
+                        dict(
+                            at=e.get("at"),
+                            actor=e.get("actor") or "Unknown",
+                            channel="Imported history",
+                            run=run["id"],
+                            action=e.get("kind", "Imported"),
+                            message=e.get("message") or e.get("kind") or "Historical record",
+                        )
+                    )
         for r in state["runs"]:
             evaluate(r, roster(state, r["demo"]))
         return dict(
@@ -799,144 +816,391 @@ class Board:
             people=profiles(state, actor),
             demoPeople=demo_profiles(state),
             directoryHistory=state.get("directoryHistory", []),
+            activity=sorted(activity, key=lambda e: e.get("at") or ""),
+            archive=archive,
         )
 
-    def execute(self, a, actor, *, admin=False, job=None, profile_owner=None):
-        with self.transaction() as state:
-            if job and job in state["jobs"]:
-                return state["jobs"][job]
-            kind = a["kind"]
-            at = timestamp()
-            rid = a.get("run")
-            require("private_key" not in json.dumps(a).lower(), "Never submit private keys.")
-            if kind in (
-                "upload",
-                "approveKey",
-                "revokeKey",
-                "editPerson",
-                "replaceKey",
-                "removeKey",
-                "deletePerson",
-            ):
-                old_name = None
-                if kind == "upload":
-                    require(admin or profile_owner is None, "Administrative enrollment required.")
-                    public(a, profile_owner or actor, at, state)
-                    person = state["keys"][-1]
-                    person["submittedBy"] = actor
-                elif kind in ("editPerson", "replaceKey", "removeKey", "deletePerson"):
-                    person, old_name = change_person(state, a, actor, at)
-                else:
-                    require(admin, "Use the administrator terminal.")
-                    person = next((p for p in state["keys"] if p["keyid"] == a["keyid"]), None)
+    def execute(self, a, actor, *, admin=False, job=None, profile_owner=None, channel="CLI"):
+        """Keep the account from the trusted transport separate from the operator's claim."""
+        account = actor
+        identity = "account"
+        started = timestamp()
+        kind = a.get("kind")
+        key = fingerprint = None
+        operation = a.get("operationId") or job
+        try:
+            if operation is not None:
+                require(
+                    isinstance(operation, str) and re.fullmatch("[A-Za-z0-9_-]{1,100}", operation),
+                    "Invalid operation ID.",
+                )
+                fingerprint = digest(dict(action=a, admin=admin, owner=profile_owner))
+                key = digest([channel, account, operation])
+            if channel != "CLI" or "operator" in a:
+                actor = field(a.get("operator"), 100)
+                require(actor.isprintable(), "Enter your name on one line.")
+                identity = "self-reported"
+            with self.transaction(changed=False) as state:
+                cached = state.get("operations", {}).get(key)
+                if cached:
                     require(
-                        person
-                        and any(p["keyid"] == a["keyid"] for p in profiles(state))
-                        and person["status"]
-                        in (("Pending",) if kind == "approveKey" else ("Pending", "Approved")),
-                        "Check the current key ID and status.",
+                        cached["fingerprint"] == fingerprint,
+                        "Operation ID already used for different data.",
                     )
-                    person["status"] = "Approved" if kind == "approveKey" else "Revoked"
-                    person["reviews"].append(dict(actor=actor, at=at, action=kind))
-                state.setdefault("directoryHistory", []).append(
+                    require(
+                        not cached.get("failed"),
+                        "Operation already rejected. Review and submit a new action.",
+                    )
+                    return cached["run"]
+                if job and job in state["jobs"]:
+                    return state["jobs"][job]
+                offsets = {r["id"]: len(r["events"]) for r in state["runs"]}
+                previous = len(state.get("directoryHistory", []))
+                context = dict(
+                    account=account, identitySource=identity, channel=channel, operationId=operation
+                )
+                if kind == "activity":
+                    rid = a.get("run")
+                    if rid:
+                        lookup(state["runs"], rid)
+                    description = field(a["description"], 200)
+                else:
+                    rid = self._apply(state, a, actor, account, admin, profile_owner)
+                    description = kind
+                activity = state.setdefault("activity", [])
+                for r in state["runs"]:
+                    for item in r["events"][offsets.get(r["id"], 0) :]:
+                        item.update(context)
+                        if item["kind"] == "decision":
+                            payload = json.loads(item["receipt"]["payload"])
+                            item.update(
+                                verifiedSigner=payload["signer"], signerKey=payload["keyid"]
+                            )
+                        activity.append(
+                            dict(
+                                **context,
+                                at=item["at"],
+                                actor=actor,
+                                run=r["id"],
+                                action=item["kind"],
+                                message=item["message"],
+                                seq=item["seq"],
+                                verifiedSigner=item.get("verifiedSigner"),
+                                automatic=item.get("automatic", False),
+                            )
+                        )
+                for item in state.get("directoryHistory", [])[previous:]:
+                    item.update(context)
+                    activity.append(
+                        dict(
+                            **context,
+                            at=item["at"],
+                            actor=actor,
+                            action=kind,
+                            message=kind + " · " + item["name"],
+                        )
+                    )
+                if kind == "activity":
+                    activity.append(
+                        dict(
+                            **context,
+                            at=started,
+                            actor=actor,
+                            run=rid,
+                            action=kind,
+                            message=description,
+                            clientReported=True,
+                        )
+                    )
+                if kind != "activity":
+                    state["revision"] += 1
+                if key:
+                    state.setdefault("operations", {})[key] = dict(fingerprint=fingerprint, run=rid)
+                if job:
+                    state["jobs"][job] = rid
+                return rid
+        except Exception as exc:
+            # Keep failed attempts out of the signed state. Never log untrusted payloads or keys.
+            with self.transaction(changed=False) as failed:
+                if key:
+                    existing = failed.setdefault("operations", {}).get(key)
+                    if existing and existing["fingerprint"] == fingerprint:
+                        raise
+                    if not existing:
+                        failed["operations"][key] = dict(fingerprint=fingerprint, failed=True)
+                name = (
+                    kind
+                    if isinstance(kind, str) and re.fullmatch("[A-Za-z]{1,32}", kind)
+                    else "unknown"
+                )
+                rid = a.get("run")
+                failed.setdefault("activity", []).append(
                     dict(
                         actor=actor,
-                        at=at,
-                        action=kind,
-                        name=person["name"],
-                        title=person["title"],
-                        keyid=person["keyid"],
-                        status=person["status"],
-                        previousName=old_name,
-                        change=deepcopy(person["reviews"][-1]) if person["reviews"] else None,
+                        at=timestamp(),
+                        channel=channel,
+                        account=account,
+                        identitySource=identity,
+                        action=name,
+                        run=rid if any(r["id"] == rid for r in failed["runs"]) else None,
+                        message="Rejected · " + name,
+                        failed=True,
+                        operationId=operation if key else None,
+                        error=type(exc).__name__,
                     )
                 )
-                for r in state["runs"]:
-                    if (
-                        r.get("managed")
-                        and r["demo"] == person.get("demo", False)
-                        and any(
-                            {person["name"], old_name}.intersection(specification(p)["names"])
-                            for p in r["rows"]
-                        )
-                    ):
-                        r.update(readyCheck=None, revision=r["revision"] + 1)
-                        event(
-                            r,
-                            actor,
-                            at,
-                            kind,
-                            person["name"] + " · " + person["status"],
-                            key=person,
-                        )
-            elif kind == "document":
-                rid = secrets.token_hex(12)
-                require(type(a.get("demo")) is bool, "Select team or demo.")
-                run = dict(
-                    id=rid,
-                    title=field(a["title"], 160),
-                    doc=doc_id(a["url"]),
-                    read=at,
-                    checked=at,
-                    version=1,
-                    revision=1,
-                    demo=a["demo"],
-                    managed=True,
-                    history=[],
-                    events=[],
-                    rows=[],
-                    roles={},
-                    finished=None,
-                    plan=None,
-                    review=[],
-                    nextId=1,
+            raise
+
+    def _apply(self, state, a, actor, account, admin=False, profile_owner=None, *, automatic=False):
+        kind = a["kind"]
+        at = timestamp()
+        rid = a.get("run")
+        require("private_key" not in json.dumps(a).lower(), "Never submit private keys.")
+        if kind == "addPlan":
+            rid = self._apply(state, dict(a, kind="document"), actor, account)
+            self._apply(
+                state, dict(kind="extract", run=rid, revision=1), actor, account, automatic=True
+            )
+            return rid
+        if kind == "report":
+            run = lookup(state["runs"], rid)
+            phase = a.get("phase")
+            require(
+                run.get("managed")
+                and phase in ("before", "post")
+                and a["revision"] == run["revision"],
+                "Review the current evidence report first.",
+            )
+            entries = a.get("entries")
+            require(
+                a.get("accept") is True and isinstance(entries, list) and entries,
+                "Review and accept the evidence first.",
+            )
+            seen = set()
+            for item in entries:
+                pid = item["id"]
+                require(
+                    pid not in seen and lookup(run["rows"], pid)["phase"] == phase,
+                    "Check evidence IDs and timing.",
                 )
-                state["runs"].append(run)
-                event(
-                    run,
+                seen.add(pid)
+                self._apply(
+                    state,
+                    dict(
+                        kind="result",
+                        run=rid,
+                        revision=run["revision"],
+                        id=pid,
+                        note=item["note"],
+                        outcome=item["outcome"],
+                        reason=item.get("reason", ""),
+                    ),
                     actor,
-                    at,
-                    kind,
-                    "Added document · " + run["title"],
-                    document=run["doc"],
-                    demo=run["demo"],
+                    account,
                 )
+            self._apply(
+                state,
+                dict(kind="request", phase=phase, run=rid, revision=run["revision"], accept=True),
+                actor,
+                account,
+            )
+            return rid
+        if kind in (
+            "upload",
+            "approveKey",
+            "revokeKey",
+            "editPerson",
+            "replaceKey",
+            "removeKey",
+            "deletePerson",
+        ):
+            old_name = None
+            if kind == "upload":
+                require(admin or profile_owner is None, "Administrative enrollment required.")
+                public(a, profile_owner or account, at, state)
+                person = state["keys"][-1]
+                person["submittedBy"] = actor
+            elif kind in ("editPerson", "replaceKey", "removeKey", "deletePerson"):
+                person, old_name = change_person(state, a, actor, at)
             else:
-                run = lookup(state["runs"], rid)
-                people = roster(state, run["demo"])
-                evaluate(run, people)
-                prior = snapshots(run)
-                reason = mutate(run, a, actor, at, people, state.setdefault("published", {}))
-                run.update(revision=run["revision"] + 1, checked=timestamp())
-                evaluate(run, people)
-                current = snapshots(run)
-                ids = sorted(
-                    i for i in prior.keys() | current.keys() if prior.get(i) != current.get(i)
+                require(admin, "Use the administrator terminal.")
+                person = next((p for p in state["keys"] if p["keyid"] == a["keyid"]), None)
+                require(
+                    person
+                    and any(p["keyid"] == a["keyid"] for p in profiles(state))
+                    and person["status"]
+                    in (("Pending",) if kind == "approveKey" else ("Pending", "Approved")),
+                    "Check the current key ID and status.",
                 )
+                person["status"] = "Approved" if kind == "approveKey" else "Revoked"
+                person["reviews"].append(dict(actor=actor, at=at, action=kind))
+            state.setdefault("directoryHistory", []).append(
+                dict(
+                    actor=actor,
+                    at=at,
+                    action=kind,
+                    name=person["name"],
+                    title=person["title"],
+                    keyid=person["keyid"],
+                    status=person["status"],
+                    previousName=old_name,
+                    change=deepcopy(person["reviews"][-1]) if person["reviews"] else None,
+                )
+            )
+            for r in state["runs"]:
+                if (
+                    r.get("managed")
+                    and r["demo"] == person.get("demo", False)
+                    and any(
+                        {person["name"], old_name}.intersection(specification(p)["names"])
+                        for p in r["rows"]
+                    )
+                ):
+                    r.update(readyCheck=None, revision=r["revision"] + 1)
+                    event(
+                        r,
+                        actor,
+                        at,
+                        kind,
+                        person["name"] + " · " + person["status"],
+                        key=person,
+                    )
+        elif kind == "document":
+            rid = secrets.token_hex(12)
+            require(type(a.get("demo")) is bool, "Select team or demo.")
+            run = dict(
+                id=rid,
+                title=field(a["title"], 160),
+                doc=doc_id(a["url"]),
+                read=at,
+                checked=at,
+                version=1,
+                revision=1,
+                demo=a["demo"],
+                managed=True,
+                history=[],
+                events=[],
+                rows=[],
+                roles={},
+                finished=None,
+                plan=None,
+                review=[],
+                nextId=1,
+            )
+            state["runs"].append(run)
+            event(
+                run,
+                actor,
+                at,
+                kind,
+                "Added document · " + run["title"],
+                document=run["doc"],
+                demo=run["demo"],
+            )
+        else:
+            run = lookup(state["runs"], rid)
+            people = roster(state, run["demo"])
+            evaluate(run, people)
+            prior = snapshots(run)
+            if kind == "withdrawDelete":
+                req = lookup(run["rows"], a["id"]).get("deleteRequest") or {}
+                require(req.get("account", account) == account, "Only the requester may withdraw.")
+            reason = mutate(run, a, actor, at, people, state.setdefault("published", {}))
+            if kind == "delete":
+                lookup(run["rows"], a["id"])["deleteRequest"]["account"] = account
+            run.update(revision=run["revision"] + 1, checked=timestamp())
+            evaluate(run, people)
+            current = snapshots(run)
+            ids = sorted(i for i in prior.keys() | current.keys() if prior.get(i) != current.get(i))
+            label = {
+                "add": "Added promise",
+                "edit": "Edited promise",
+                "delete": "Requested deletion",
+                "withdrawDelete": "Withdrew deletion request",
+                "comment": "Commented",
+                "result": "Recorded evidence",
+                "simulate": "Prepared simulated evidence",
+                "extract": "Extracted promises",
+                "decide": "Verified decisions",
+                "beginPost": "Started simulation" if run["demo"] else "Recorded run finished",
+                "verifyPre": "Checked pre-run requirements",
+                "verifyPost": "Checked post-run requirements",
+                "request": "Requested signatures",
+            }[kind]
+            if run.get("sourceChanged") and kind != "comment":
+                label = "Source changed · stopped " + kind
+            elif kind == "request":
+                what = {
+                    "promise": "plan",
+                    "before": "pre-run evidence",
+                    "post": "post-run evidence",
+                }[a["phase"]]
                 event(
                     run,
                     actor,
                     run["checked"],
-                    kind,
-                    kind + " · " + run["title"],
-                    reason=reason,
-                    id=a.get("id"),
-                    ids=ids,
+                    "approval",
+                    "Approved " + what + " for signature requests",
+                    phase=a["phase"],
                     version=run["version"],
                     plan=run["plan"],
-                    runRecord=run.get("runRecord"),
-                    readyCheck=run.get("readyCheck"),
-                    before={i: prior[i] for i in ids if i in prior},
-                    after={i: current[i] for i in ids if i in current},
-                    pre=run["pre"],
-                    post=run["post"],
-                    blockers=run["blockers"],
-                    review=run.get("review") if kind == "extract" else None,
-                    agentReview=run.get("agentReview") if kind == "extract" else None,
-                    publication=run.get("publication")
-                    if kind == "request" and a.get("phase") == "promise"
-                    else None,
+                    ids=ids,
+                    register=register(run),
                 )
-            if job:
-                state["jobs"][job] = rid
-            return rid
+                label += " for " + what
+            event(
+                run,
+                actor,
+                run["checked"],
+                kind,
+                label + " · " + (a.get("id") or run["title"]),
+                automatic=automatic,
+                phase=a.get("phase"),
+                reason=reason,
+                id=a.get("id"),
+                ids=ids,
+                version=run["version"],
+                plan=run["plan"],
+                runRecord=run.get("runRecord"),
+                readyCheck=run.get("readyCheck"),
+                before={i: prior[i] for i in ids if i in prior},
+                after={i: current[i] for i in ids if i in current},
+                pre=run["pre"],
+                post=run["post"],
+                blockers=run["blockers"],
+                review=run.get("review") if kind == "extract" else None,
+                agentReview=run.get("agentReview") if kind == "extract" else None,
+                publication=run.get("publication")
+                if kind == "request" and a.get("phase") == "promise"
+                else None,
+            )
+
+            # decide and beginPost have just checked the live document. evaluate has
+            # reconstructed and verified every current receipt in this same transaction.
+            if kind in ("decide", "beginPost") and not run.get("sourceChanged"):
+                if run["pre"] and not run.get("readyCheck") and not run.get("runRecord"):
+                    run["readyCheck"] = run["checked"]
+                    event(
+                        run,
+                        actor,
+                        run["checked"],
+                        "verifyPre",
+                        "Pre-run complete · launch blocked",
+                        automatic=True,
+                        version=run["version"],
+                        pre=True,
+                        launchAllowed=False,
+                    )
+                if run["post"] or run["simulationComplete"]:
+                    event(
+                        run,
+                        actor,
+                        run["checked"],
+                        "verifyPost",
+                        "Simulation verified" if run["demo"] else "Post-run complete",
+                        automatic=True,
+                        version=run["version"],
+                        post=run["post"],
+                        simulationComplete=run["simulationComplete"],
+                    )
+        return rid

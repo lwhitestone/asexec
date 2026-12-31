@@ -1,6 +1,6 @@
 # Experiment dashboard
 
-One operator can manage a team register from the browser or from the
+Team members can manage a shared register from the browser or from the
 [agent CLI](#agent-commands). Signers can work offline. The same workspace
 stores the requests, signed decisions, evidence and history.
 Use this for a new register. Existing Google Docs signing sessions keep
@@ -20,33 +20,41 @@ uv run python -m examples.dashboard --workspace "$BOARD"
 Open the private loopback link printed by the server. Leave the terminal open.
 Reuse the same directory across runs. The link contains a fresh access token.
 The dashboard removes it from the address bar and retains it in the current tab.
-The operator uses the local OS account. There is no separate dashboard password.
-Anyone with access to that account or the private workspace is trusted as
-an administrator. Keep team private keys on separate signer devices.
+Choose your name on first use. **Acting as** shows the current name and
+lets you switch. The name lasts for this tab. You can claim any name, so
+ordinary edits are self-reported. The server also records its OS account
+or the private site's account. Neither a typed name nor access to the
+dashboard is enough to sign for someone. Administrator commands require
+access to the private workspace. Keep that directory and the link private.
 
 ## Workflow
 
-| Button | What to do |
-| --- | --- |
-| Add plan | Enter a name and a single-tab Google Docs link. Choose Team or Demo. Each submission starts a distinct experiment. |
-| 1 Extract | Have the connected Codex agent read the plan and propose promises, source references, signers, deadlines and evidence. Fresh reviews must agree three times in a row. Check the notes and compare the list to the document. |
-| 2 Request | Edit assignments and timing, then accept the entire register and request promise signatures. Check the Requests list. No email is sent. |
-| 3 Sign promises | Review and approve or decline each assigned promise. A signature-only approval needs no evidence. Every post-run promise must also be signed now. |
-| 4 Pre-run evidence | Record the outcome and observed facts for each pre-run check. Inspect the report and accept it to request evidence signatures. Team evidence is screened by Codex. |
-| 5 Sign pre-run | Review and sign the pre-run evidence. Signing a failed check records the failure. |
-| 6 Check readiness | Verify the source and signatures. Resolve any gaps. Launch remains blocked. |
-| 7 Post-run evidence | In Team, record the ID, end time and report reference for an independently authorized, completed run. In Demo, start a simulation. This freezes pre-run inputs. Record and review the evidence, then request signatures. |
-| 8 Sign post-run | Verify each outcome and the run reference, then sign or decline. |
-| 9 Verify | Check the document, public keys, decisions and report. Review remaining failures. Simulation verification stays separate from real post-run completion. |
+The organizer has three main actions when teammates supply the evidence.
+Anyone with dashboard access can review, edit, approve a request or request
+signatures. Each assigned signer must make their own decision. Requests
+appear in the dashboard. Share the experiment link internally when needed.
+No email is sent. No button launches an experiment.
+
+| Stage | Organizer | Team |
+| --- | --- | --- |
+| Review plan | **Add plan** with a name, a single-tab Google Docs link and Team or Demo. The agent extracts promises and checks them until three consecutive reviews agree. Review the text, sources, signers, timing and warnings. Choose **Approve & request**. | Check every assigned promise, including duties after the run. Sign or decline it. |
+| Before run | Check the status for missing decisions or evidence. | After all promises are signed, enter each required outcome and observation. **Save & request signatures** submits the report. The agent checks team evidence. Assigned signers review and sign. Readiness updates automatically. |
+| After run | For an externally authorized, completed run, choose **Record run finished** and enter the run reference and UTC finish time. This freezes pre-run inputs. In Demo choose **Simulate run** instead. | Submit the post-run report and sign it in the same way. Verification runs automatically. Simulated results never count as real post-run completion. |
+
+The highlighted action follows the current state. **More** opens individual
+tools and manual verification. If you also supply evidence or sign, those are
+additional tasks. Use **Sign all reviewed** to approve the displayed items
+together, or choose individual approvals and declines and submit only those.
+A signature-only promise needs no separate evidence.
 
 Expand **Source** to compare a promise with the original line or clause.
 When editing a promise, type a name or title, press Enter, and type a comma
 to choose another signer. Source labels also match words in the plan.
 
-Accepting the register in **Request** appends a versioned snapshot
+Accepting the register with **Approve & request** appends a versioned snapshot
 of duties, signer names, timing and evidence requirements to the linked Doc.
 Anyone who can read it can see these details. Check its sharing settings first.
-With view-only access, the agent uses a private copy in My Drive. Open **Plan**
+With view-only access, the agent uses a private copy in My Drive. Open **More** then **Plan**
 to see the original and the copy. A failed or conflicting write stops the
 request. The original plan remains the source for signature verification.
 Each accepted version is published once. Live decisions, evidence and edits
@@ -84,8 +92,8 @@ authorizes or starts a real experiment.
 Choose Demo in **Add plan**. Use the ten fictional names in People or edit the
 assignments. At the first signing step choose the separate
 `asexec-demo-keys.json` file supplied with this preview. It stays in this
-browser tab until reload. Select decisions individually or select all approvals,
-then click **Sign selected**. The browser signs with Ed25519 and sends decisions
+browser tab until reload or a change of person. Use **Sign all reviewed**
+or choose decisions individually and click **Sign selected**. The browser signs with Ed25519 and sends decisions
 and signatures. Use **Fill simulated evidence** for missing entries only.
 These shared demo keys can represent any fictional signer. They confer no
 team authority. Do not use them as personal keys.
@@ -110,7 +118,12 @@ team authority. Do not use them as personal keys.
    remain available. Before recording a run, collect fresh signatures for affected decisions.
    After that point pre-run approvals cannot be replaced. An invalidated
    prerequisite leaves the gates closed and its history available.
-4. The operator exports each request from the signing step and transfers it
+4. On a trusted device, select your enrolled name, open your pending requests
+   and choose your AsExec private file locally. The browser imports a signing
+   key in memory and sends only signed decisions. Switching names or reloading
+   clears the key. Use the offline option if you cannot trust the browser.
+
+   For offline signing, the operator exports each request from the signing step and transfers it
    through an approved internal channel. The signer checks the exact person,
    action, promise, experiment, version, evidence and run reference. On their
    machine, from the same checkout, they run
@@ -154,6 +167,39 @@ Use access controls, backups and a separate append-only archive for independent
 audit retention. A changed source detected during verification requires a new
 register. Only accepted snapshots are appended to the document.
 
+## Storage and audit
+
+**Activity** searches and exports actions across experiments. Each managed
+change saves server UTC time, account, operator, channel and action together
+with the new state. Approval to request signatures and each signed decision
+are separate events. Open History for before and after values, signature
+receipts, the assigned key, signing time and receipt time. Automatic checks
+identify their initiator. Older records retain their original metadata.
+The agent records rejected actions without saving the submitted payload.
+Navigation and button events are client-reported and best effort. They can
+be lost offline. Passive refreshes, typing, hover and requests blocked before
+reaching the agent are outside this history.
+
+The authoritative file is `$BOARD/board.json`. One writer at a time replaces
+it atomically. The private site also stores a synchronized view and queued
+jobs. Keep access restricted to both. A successful retry with the same
+operation ID, account, channel and input returns the original run ID without
+a second mutation or audit event. A different payload with that ID fails.
+A rejected operation needs a new ID. A deliberate new submission has a new ID
+and may create a separate experiment, even for the same document.
+Google Docs writes use separate revision and readback checks.
+
+For a company rollout, restrict the service to an existing employee group
+using [Google sign-in through IAP](https://docs.cloud.google.com/run/docs/securing/identity-aware-proxy-cloud-run).
+Record the verified account on the server. Use restricted company Drive
+folders and migrate the board to a company-managed database with transactional
+audit writes, unique operation IDs, automatic backups and tested restores.
+[Point-in-time recovery](https://docs.cloud.google.com/sql/docs/postgres/backup-recovery/configure-pitr)
+helps recover mistakes. Export events separately under a company-approved
+[retention policy](https://docs.cloud.google.com/storage/docs/bucket-lock).
+These are deployment recommendations. The pilot uses a local register, optional Drive backups and
+self-reported names. Do not share a writable board through a sync folder.
+
 ## Agent commands
 
 Run in the same private workspace. The open browser checks for updates every
@@ -166,7 +212,11 @@ uv run python -m examples.dashboard.agent --workspace "$BOARD" do < action.json
 uv run python -m examples.dashboard.agent --workspace "$BOARD" packet "$RUN" P1 "Morgan Lee" promise > request.json
 ```
 
-For **Add plan** supply `{"kind":"document","url":"<Google Docs URL>","title":"Alarm test","demo":false}`.
+Use `--operator "Morgan Lee"` before the command to identify who directed
+the agent. Otherwise the CLI records the workstation account. For reliable
+retries include an `operationId` (one UUID per intended action) in the JSON.
+For **Add plan** supply `{"kind":"addPlan","url":"<Google Docs URL>","title":"Alarm test","demo":false}`.
+Use `document` followed by `extract` only to split the two actions.
 For subsequent actions include the current `run` ID and **run** `revision` from
 `view`, for example `{"kind":"extract","run":"<id>","revision":1}`.
 Read the returned register before taking another step. Wait for the human's
@@ -175,6 +225,8 @@ review at each acceptance or decision.
 | kind | Additional fields |
 | --- | --- |
 | extract, verifyPre, verifyPost | None |
+| report | phase (before or post), accept true, entries with id, outcome and note for each missing result. Saves and requests signatures together. |
+| activity | description, optional run ID. Records a client-reported interaction without changing the register. |
 | request | phase of promise, before or post, and accept set to true after review |
 | decide | decisions array of the returned signed decision objects |
 | result | id, outcome (fulfilled, violated, blocked or not verified), note, and reason for corrections |
@@ -234,3 +286,38 @@ The test uses an isolated workspace, deterministic document and model fixtures,
 the actual HTTP server, browser signing, the offline signer and command-line
 key approval and revocation. It creates temporary demo keys unless you pass
 the matching fictional kit path as its only argument.
+
+## Private Google Drive backup
+
+Create a new owner-only folder in My Drive. Set `FOLDER_ID` to its ID.
+Run this alongside the agent in a persistent user service on the same machine.
+
+```sh
+uv run python -m examples.dashboard.archive --workspace "$BOARD" --folder "$FOLDER_ID" --watch
+```
+
+The watcher checks once a minute and retries failures. **Activity** shows
+the last read-back verification time and links to the folder. A pending
+change remains on the agent until the next successful backup. Keep the
+agent disk protected. If the host is lost between backups, changes since
+the last verified checkpoint can be lost. Omit `--watch` for an immediate
+write and verification. The watcher requires the signed-in Drive connector.
+
+Open the most recent dated AsExec file. It lists each experiment, evidence,
+signers and history. Earlier imports can lack signer receipts or operator names.
+The recovery section contains the complete saved board, compressed and
+base64 encoded. It includes public keys and operation IDs. Never enter
+secrets in comments or evidence. The program verifies owner-only permissions,
+uses a deterministic name, checks every part after writing and refuses to
+overwrite changed content. The owner can still alter or delete archives.
+For an auditor, provide a separate approved export under company access
+controls. Sharing the live archive folder will stop new backups.
+
+To test recovery, supply the board SHA-256 from a trusted saved receipt
+(`$BOARD/drive.json`) and each Google Doc ID for that snapshot, in part order.
+The command refuses to overwrite an existing directory.
+
+```sh
+uv run python -m examples.dashboard.archive --workspace "$HOME/.asexec/restored" \
+  --folder "$FOLDER_ID" --sha256 "$CHECKSUM" --restore "$PART_ONE_ID"
+```

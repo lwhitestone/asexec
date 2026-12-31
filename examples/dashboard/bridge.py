@@ -107,7 +107,7 @@ def perform(board, job, owner):
     try:
         require(job["actor"] == owner, "This workspace is owner-private.")
         action = json.loads(job["action"])
-        rid = board.execute(action, job["actor"], job=job["id"])
+        rid = board.execute(action, job["actor"], job=job["id"], channel="private site")
         return dict(done=True, run=rid)
     except RuleError as exc:
         return dict(done=True, error=str(exc))
@@ -126,7 +126,11 @@ def serve(board, relay, owner):
         while True:
             try:
                 ack = {k: f.result() for k, f in pending.items() if f.done()}
-                changed = board.file.stat().st_mtime_ns
+                receipt = board.file.with_name("drive.json")
+                changed = (
+                    board.file.stat().st_mtime_ns,
+                    receipt.stat().st_mtime_ns if receipt.exists() else None,
+                )
                 update = {}
                 if previous != changed:
                     view = board.view()

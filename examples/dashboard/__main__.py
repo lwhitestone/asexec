@@ -149,8 +149,12 @@ class Handler(BaseHTTPRequestHandler):
             " connect-src 'self'; frame-ancestors 'none'; base-uri 'none';"
             " form-action 'none'",
         )
-        self.end_headers()
-        self.wfile.write(data)
+        try:
+            self.end_headers()
+            self.wfile.write(data)
+        except (BrokenPipeError, ConnectionResetError):
+            # A navigation can close the socket after the transaction committed.
+            self.close_connection = True
 
     def handle_request(self, write=False):
         host = f"127.0.0.1:{self.server.server_port}"
@@ -188,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
             app = self.server.portfolio
             if getattr(self.server, "managed", False):
                 if edit:
-                    rid = app.execute(edit, getuser())
+                    rid = app.execute(edit, getuser(), channel="local browser")
                     return self.reply(200, json.dumps(dict(run=rid)).encode())
                 view = app.view(getuser())
                 if self.path == "/status":

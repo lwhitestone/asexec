@@ -4,6 +4,15 @@
 
 The [dashboard workflow](../dashboard/README.md#workflow) and its
 [agent API](../dashboard/README.md#agent-commands) share a private board.
+The stages are Review plan, Before run and After run. Adding a plan includes
+extraction. Accepting a report records each observation and requests signatures
+atomically. Verify automatically after the last required decision. Record
+approval, requests, decisions, rejected attempts and automatic checks with
+server UTC time, operator, account and channel. Treat the browser name as
+self-reported. Only the appropriate key can sign. A retried operation ID in
+the same account and channel must match the original payload and must never
+repeat a committed change. See [storage and audit](../dashboard/README.md#storage-and-audit).
+
 A register is a separate experiment even when it uses a previously read Doc.
 Extraction reads the source without modifying it. At the first accepted
 promise request for each version, append the register snapshot using the

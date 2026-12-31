@@ -1386,3 +1386,63 @@ nav button.current {
     text-align: left;
   }
 }
+#who {
+  max-width: 230px;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--blue);
+  background: var(--pale);
+}
+header [hidden],
+#who[hidden],
+#close[hidden] {
+  display: none;
+}
+.workflow button {
+  font-size: 13px;
+  min-width: 134px;
+}
+.workflow #nextTask {
+  background: var(--blue);
+  color: white;
+  min-width: 175px;
+  padding-inline: 12px;
+}
+.workflow #allTools {
+  flex: 0 0 72px;
+  min-width: 72px;
+}
+.workflow button:hover {
+  border-color: var(--blue);
+}
+.workflow #nextTask:hover {
+  background: #3239a8;
+}
+@media (max-width: 1060px) {
+  header {
+    flex-wrap: wrap;
+    height: auto;
+    min-height: 52px;
+    padding-block: 5px;
+    gap: 6px;
+  }
+  #who {
+    max-width: 190px;
+  }
+}
+@media (max-width: 680px) {
+  header .space {
+    display: none;
+  }
+  .workflow {
+    flex-wrap: wrap;
+  }
+  .workflow button {
+    min-width: 92px;
+    font-size: 12px;
+  }
+  #who {
+    max-width: 54vw;
+  }
+}

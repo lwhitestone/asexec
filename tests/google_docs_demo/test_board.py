@@ -388,3 +388,134 @@ def test_fictional_profiles_are_workspace_local(case):
     t.do("deletePerson", **fields)
     assert all(p["name"] != "Pat II" for p in t.app.view()["demoPeople"])
     assert len(t.app.view()["demoPeople"]) == len(board.DEMO) - 1
+
+
+def test_browser_and_cli_authority_and_batch(case):
+    t = case
+    t.upload()
+    t.grant()
+
+    def browser(kind, **fields):
+        action = dict(kind=kind, run=t.rid, revision=t.r["revision"], operator="Pat Organizer")
+        t.app.execute(action | fields, "device", channel="local browser")
+
+    browser("request", phase="promise", accept=True)
+    assert [e["kind"] for e in t.r["events"][-2:]] == ["approval", "request"]
+    approvals = [t.decision(f"P{i}") for i in range(1, 4)]
+    damaged = deepcopy(approvals)
+    damaged[0]["signature"] = "00" * 64
+    with pytest.raises(ValueError):
+        browser("decide", decisions=damaged, operator=t.person)
+    assert t.app.view()["activity"][-1]["failed"]
+    browser("decide", decisions=approvals)
+    e = next(e for e in t.r["events"] if e["kind"] == "decision")
+    assert e["verifiedSigner"] == t.person and e["signerKey"] == t.kid
+    assert e["actor"] == "Pat Organizer" and e["account"] == "device"
+    assert e["identitySource"] == "self-reported"
+    entry = dict(id="P2", note="Alarm reached 92 dB", outcome="fulfilled")
+    previous = t.r
+    with pytest.raises(ValueError):
+        browser("report", phase="before", accept=True, entries=[entry, entry])
+    assert t.r == previous
+    browser("report", phase="before", accept=True, entries=[entry])
+    assert [e["kind"] for e in t.r["events"][-3:]] == ["result", "approval", "request"]
+    t.do("decide", decisions=[t.decision("P2", "evidence")])
+    assert t.r["pre"] and t.r["readyCheck"] and t.r["events"][-1]["automatic"]
+    browser("beginPost", reference="Run 90", finished=board.timestamp())
+    browser(
+        "report",
+        phase="post",
+        accept=True,
+        entries=[dict(entry, id="P3", note="Run 90 anomaly count 0")],
+    )
+    t.do("decide", decisions=[t.decision("P3", "evidence")])
+    assert t.r["post"] and t.r["events"][-1]["automatic"]
+    assert all(
+        e["at"] and e["actor"] and e["action"] and e["account"] for e in t.app.view()["activity"]
+    )
+
+
+def test_idempotent_action_retries(case):
+    t = case
+    a = dict(
+        kind="addPlan",
+        url=LINK,
+        title="New plan",
+        demo=False,
+        operator="Pat",
+        operationId="retry-123",
+    )
+
+    def execute(action, job):
+        return t.app.execute(action, "account", channel="private site", job=job)
+
+    run = execute(a, "first")
+    first = t.app.view()
+    assert len(first["runs"]) == 2 and len(t.r["rows"]) == 3
+    assert execute(a, "second") == run
+    assert first == t.app.view()
+    assert all(e["operationId"] == "retry-123" for e in t.r["events"])
+    with pytest.raises(ValueError, match="different data"):
+        execute(dict(a, title="Changed"), "third")
+    for job in ("fourth", "fifth"):
+        with pytest.raises(ValueError):
+            execute(dict(kind="activity", operationId="missing-operator", description="Open"), job)
+    assert (
+        len([e for e in t.app.view()["activity"] if e.get("operationId") == "missing-operator"])
+        == 1
+    )
+
+
+def test_drive_archive_recovery_and_retry(case, monkeypatch):
+    from types import SimpleNamespace
+
+    from examples.dashboard import archive
+
+    t = case
+    t.approve()
+    files = {}
+    failed = []
+
+    class FakeDrive:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            pass
+
+        def private(self, folder):
+            return dict(mime_type=archive.google.FOLDER)
+
+        def ensure(self, folder, title, mime):
+            files.setdefault(title, "")
+            return dict(id=title, parent_ids=[folder])
+
+        def batch(self, doc, rev, requests):
+            files[doc] = requests[0]["insertText"]["text"]
+            if not failed:
+                failed.append(doc)
+                raise OSError("Response lost")
+
+    monkeypatch.setattr(archive.google, "Google", FakeDrive)
+    monkeypatch.setattr(archive, "LIMIT", 1600)
+    monkeypatch.setattr(
+        archive.plans, "page", lambda client, doc: SimpleNamespace(tab="t", rev=1, text=files[doc])
+    )
+    with pytest.raises(OSError):
+        archive.checkpoint(t.app, "folder")
+    assert t.app.view()["archive"]["pending"]
+    receipt = archive.checkpoint(t.app, "folder")
+    assert not t.app.view()["archive"]["pending"]
+    assert len(receipt["documents"]) == len(files) > 1
+    assert archive.restore(list(files.values()), receipt["sha256"]) == t.app.file.read_bytes()
+    assert archive.checkpoint(t.app, "folder", force=True) == receipt | {
+        "at": t.app.view()["archive"]["at"]
+    }
+    with pytest.raises(ValueError):
+        archive.restore(list(files.values()), "0" * 64)
+    with pytest.raises(ValueError):
+        archive.checkpoint(t.app, "differentFolder")
+    files[failed[0]] = "unapproved edit"
+    with pytest.raises(ValueError, match="contents differ"):
+        archive.checkpoint(t.app, "folder", force=True)
+    assert files[failed[0]] == "unapproved edit" and t.app.view()["archive"]["pending"]

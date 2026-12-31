@@ -12,7 +12,15 @@ async function loadBoard() {
   boardRevision = data.revision;
 }
 async function sendBoard(action) {
-  let response = await api(action, "/board");
+  action = { operator, operationId: crypto.randomUUID(), ...action };
+  if (!action.operator) throw Error("Choose your name before making changes.");
+  let response;
+  try {
+    response = await api(action, "/board");
+  } catch (e) {
+    if (!(e instanceof TypeError || e instanceof SyntaxError)) throw e;
+    response = await api(action, "/board");
+  }
   if (response.job) {
     for (let attempt = 0; attempt < 1500; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 1300));
@@ -41,6 +49,9 @@ function fail(error) {
 function agentProgress(action) {
   const message =
     {
+      identity: "Recording your name",
+      addPlan: "Reading the plan and extracting promises",
+      report: "Reviewing evidence and requesting signatures",
       document: "Adding the Google Doc",
       extract: "Reading the plan and reviewing promises",
       request:
@@ -89,13 +100,24 @@ function completeAction(action) {
   const label = r.sourceChanged
     ? "Source changed · review required"
     : {
+        addPlan: r.rows.length + " promises extracted · ready for review",
+        report: "Evidence recorded · signatures requested",
         document: "Plan added · ready to extract",
         extract: r.rows.length + " promises extracted · ready for review",
         request:
           action.phase === "promise" && r.publication
             ? "Requests created · saved to " + r.publication.mode
             : "Signature requests created",
-        decide: n + (n === 1 ? " signature verified" : " signatures verified"),
+        decide:
+          n +
+          (n === 1 ? " signature verified" : " signatures verified") +
+          (r.simulationComplete
+            ? " · simulation verified"
+            : r.post
+              ? " · post-run complete"
+              : r.readyCheck && !r.runRecord
+                ? " · pre-run complete"
+                : ""),
         result: "Evidence saved · ready for review",
         simulate: "Simulated evidence prepared",
         verifyPre: r.pre ? "Pre-run checks passed · launch blocked" : "Pre-run review incomplete",
@@ -122,7 +144,7 @@ async function dispatch(action) {
   let saved = false;
   try {
     const { run } = await sendBoard(
-      action.kind === "document"
+      ["document", "addPlan"].includes(action.kind)
         ? action
         : { ...action, run: active.id, revision: active.revision },
     );
@@ -131,10 +153,12 @@ async function dispatch(action) {
     openRun(run);
     saved = true;
     if (active.sourceChanged || action.kind.startsWith("verify")) return checks();
-    if (action.kind === "extract") return reviewBatch("promise");
+    if (["extract", "addPlan"].includes(action.kind)) return reviewBatch("promise");
+    if (action.kind === "beginPost" && !active.rows.some((p) => p.phase === "post"))
+      return checks();
     if (action.kind === "beginPost" || action.kind === "simulate")
       return reviewBatch(action.phase || "post");
-    if (action.kind === "request")
+    if (["request", "report"].includes(action.kind))
       return decisions(
         action.phase === "promise" ? "promise" : "evidence",
         active.rows.filter((p) => action.phase === "promise" || p.phase === action.phase),
@@ -162,14 +186,14 @@ function addDocument() {
         ["team", "Team · approved public keys"],
         ["demo", "Demo · fictional signers and simulated evidence"],
       ]) +
-      "<p>Step 1 sends the plan to Codex. When you accept the promises, the agent adds them to this Doc. If you only have view access, it creates a private copy instead.</p>" +
+      "<p>Adding a plan sends it to Codex to extract promises. When you accept the promises, the agent adds them to this Doc. If you only have view access, it creates a private copy instead.</p>" +
       errors(),
     button("cancel", "Cancel") + button("save", "Add plan", "primary"),
   );
   $("cancel").onclick = () => drawer.close();
   $("save").onclick = () =>
     dispatch({
-      kind: "document",
+      kind: "addPlan",
       url: $("docURL").value,
       title: $("docName").value,
       demo: $("environment").value === "demo",
@@ -232,36 +256,116 @@ const workflow = [
   ["Verify", "Verify the post-run evidence and report completion."],
 ];
 const errors = () => '<div id="error" role="status" class="alert"></div>';
+function nextTask(r) {
+  const open = (label, step) => ({ label, step });
+  if (r.sourceChanged) return open("Review changed plan", 0);
+  if (!r.plan) return open("Extract promises", 1);
+  if (r.rows.some((p) => p.deletion)) return open("Review deletion", "delete");
+  if (r.runRecord && !r.pre) return open("View blocked checks", "checks");
+  const phase = r.runRecord ? "post" : !r.promisesSigned ? "promise" : "before";
+  const rows = r.rows.filter((p) => phase === "promise" || p.phase === phase);
+  const sign = phase === "promise" ? 3 : phase === "before" ? 5 : 8;
+  const pending = rows.flatMap((p) =>
+    p.signers.filter((s) => s.packets?.[phase === "promise" ? "promise" : "evidence"]),
+  );
+  const mine = pending.filter((s) => s.name === operator);
+  if (pending.length) {
+    const n = (r.demo ? pending : mine).length;
+    return open(
+      n
+        ? "Sign " + n + " " + (phase === "promise" ? "promise" : "result") + (n === 1 ? "" : "s")
+        : "View " + pending.length + " pending",
+      sign,
+    );
+  }
+  if (!r.promisesSigned)
+    return open("Review " + r.rows.length + (r.rows.length === 1 ? " promise" : " promises"), 2);
+  if (!r.runRecord && r.pre)
+    return r.readyCheck
+      ? open(r.demo ? "Simulate run" : "Record run finished", 7)
+      : open("Check readiness", 6);
+  if (r.post || r.simulationComplete) return open("View verified results", "checks");
+  const gaps = rows.filter((p) => !p.note).length;
+  return open(
+    gaps ? "Add " + gaps + " missing result" + (gaps === 1 ? "" : "s") : "Review evidence",
+    phase === "before" ? 4 : 7,
+  );
+}
 function workflowBar(r) {
-  const next = !r.plan
-    ? 1
-    : !r.promisesSigned
-      ? r.rows.some((p) => p.request?.type === "promise")
-        ? 3
-        : 2
-      : !r.pre
-        ? r.rows.some((p) => p.phase === "before" && p.request)
-          ? 5
-          : 4
-        : !r.readyCheck
-          ? 6
-          : !r.runRecord
-            ? 7
-            : r.rows.some((p) => p.phase === "post" && p.request)
-              ? 8
-              : r.rows.some((p) => p.phase === "post" && !done(p))
-                ? 7
-                : 9;
+  const next = nextTask(r);
+  const phase = r.runRecord ? 2 : r.rows.some((p) => p.promiseRequest) ? 1 : 0;
+  const stages = [
+    [
+      "Review plan",
+      "Review the source, promises and required signers before you approve and request signatures.",
+    ],
+    [
+      "Before run",
+      "Collect promise signatures and required evidence. Readiness is checked automatically.",
+    ],
+    [
+      "After run",
+      "Record when the run finished and collect signed results. Completion is checked automatically.",
+    ],
+  ];
   return (
     '<nav class="workflow" aria-label="Experiment workflow">' +
-    workflow
+    stages
       .map(
-        ([title, help], i) =>
-          `<button class="${next === i ? "next" : ""}" title="${help}" data-step="${i}" aria-keyshortcuts="${i}">${i ? "<b>" + i + "</b> " : ""}${title}</button>`,
+        ([label, tip], i) =>
+          '<button data-stage="' +
+          i +
+          '" class="' +
+          (phase === i ? "next" : "") +
+          '" title="' +
+          tip +
+          '"><b>' +
+          (i < phase ? "✓" : i + 1) +
+          "</b>" +
+          label +
+          "</button>",
       )
       .join("") +
-    "</nav>"
+    '<button class="primary" id="nextTask" title="Next action for this experiment">' +
+    escape(next.label) +
+    "</button>" +
+    '<button id="allTools" title="Plan, manual checks and other actions">More</button></nav>'
   );
+}
+function doNext() {
+  const next = nextTask(active);
+  if (next.step === "checks") return checks();
+  if (next.step === "delete") return inspect(active.rows.find((p) => p.deletion));
+  workflowStep(next.step);
+}
+function stageOpen(i) {
+  if (i === 0) return workflowStep(active.plan ? 2 : 1);
+  if (i === 1) {
+    if (!active.promisesSigned) return doNext();
+    return active.pre ? checks() : doNext();
+  }
+  if (!active.runRecord) return workflowStep(7);
+  return doNext();
+}
+function moreTools() {
+  panel(
+    "All actions",
+    workflow
+      .map(
+        ([label, desc], i) =>
+          '<section><button data-step="' +
+          i +
+          '">' +
+          escape(label) +
+          "</button><p>" +
+          escape(desc) +
+          "</p></section>",
+      )
+      .join(""),
+  );
+  drawer
+    .querySelectorAll("[data-step]")
+    .forEach((b) => (b.onclick = () => workflowStep(+b.dataset.step)));
 }
 function workflowStep(i) {
   const r = active,
@@ -278,7 +382,7 @@ function workflowStep(i) {
   if (i === 1 || !r.plan) {
     if (r.plan) return reviewBatch("promise");
     panel(
-      "1 · Extract promises",
+      "Extract promises",
       "<p>Read the plan, propose one duty per deadline and flag unclear assignments. Review before requesting signatures.</p>" +
         errors(),
       button("extract", "Extract promises", "primary"),
@@ -300,7 +404,7 @@ function workflowStep(i) {
         "<p>" +
           (!r.promisesSigned
             ? "Sign all promises and resolve pending deletions first."
-            : "Complete pre-run checks and use Step 6 to verify readiness first.") +
+            : "Complete the pre-run checks first.") +
           "</p>",
         button("goChecks", "Check details"),
       );
@@ -309,15 +413,15 @@ function workflowStep(i) {
     }
     if (i === 7 && !r.runRecord) {
       panel(
-        "7 · Post-run evidence",
-        "<p>First verify readiness. Recording the run freezes the promises and pre-run evidence.</p>" +
+        "After run",
+        "<p>Pre-run checks passed. Recording the run freezes the promises and pre-run evidence.</p>" +
           (r.demo
             ? "<p>Simulation only. No experiment will run. Real post-run completion stays false.</p>"
             : area("reference", "Completed external run · run ID and report reference") +
               '<label for="finished">Actual finish time · UTC</label><input type="datetime-local" step="0.001" id="finished">' +
               button("finishNow", "Use current time")) +
           errors(),
-        button("beginPost", r.demo ? "Start simulation" : "Record completed run", "primary"),
+        button("beginPost", r.demo ? "Start simulation" : "Record run finished", "primary"),
       );
       if ($("finishNow"))
         $("finishNow").onclick = () => {
@@ -334,7 +438,7 @@ function workflowStep(i) {
     return reviewBatch(phase);
   }
   panel(
-    i + " · " + workflow[i][0],
+    workflow[i][0],
     "<p>" +
       workflow[i][1] +
       "</p>" +
@@ -383,13 +487,32 @@ function reviewBatch(phase) {
  <p class="sub">${escape(p.signers.map((s) => personLabel(s.name, p)).join(", "))}</p>
  ${p.phase === "approval" ? "" : "<p>Required · " + escape(p.need) + "</p>"}
  ${promise ? "" : "<p>" + escape(p.note ? p.outcome + " · " + p.note : "Missing") + "</p>"}
+ ${
+   !promise && editable && !p.note
+     ? options("outcome" + p.id, "Outcome", [
+         ["", "Choose outcome"],
+         ["fulfilled", "Fulfilled"],
+         ["violated", "Violated"],
+         ["blocked", "Blocked"],
+         ["not verified", "Not verified"],
+       ]) + area("note" + p.id, "Evidence", "", 2)
+     : ""
+ }
  <button data-open="${p.id}">${promise || !editable ? "Review" : "Record evidence"}</button></section>`,
         )
         .join("") +
       errors(),
     (active.demo && gaps && editable ? button("fill", "Fill simulated evidence") : "") +
-      (rows.length && !gaps && editable && due
-        ? button("requestBatch", "Accept & request signatures", "primary")
+      (rows.length && editable && due
+        ? button(
+            "requestBatch",
+            promise
+              ? "Approve & request"
+              : gaps
+                ? "Save & request signatures"
+                : "Approve & request",
+            "primary",
+          )
         : pending
           ? button("openSigning", "Review pending signatures", "primary")
           : ""),
@@ -404,9 +527,35 @@ function reviewBatch(phase) {
         else resultForm(p);
       }),
   );
-  if ($("fill")) $("fill").onclick = () => dispatch({ kind: "simulate", phase });
+  if ($("fill"))
+    $("fill").onclick = () => {
+      if (rows.some((p) => !p.note && ($("note" + p.id).value || $("outcome" + p.id).value))) {
+        $("error").textContent =
+          "Save your evidence or clear the fields before filling simulated evidence.";
+        return;
+      }
+      dispatch({ kind: "simulate", phase });
+    };
   if ($("requestBatch"))
-    $("requestBatch").onclick = () => dispatch({ kind: "request", phase, accept: true });
+    $("requestBatch").onclick = () => {
+      if (gaps) {
+        const entries = rows
+          .filter((p) => !p.note)
+          .map((p) => ({
+            id: p.id,
+            outcome: $("outcome" + p.id).value,
+            note: $("note" + p.id).value,
+          }));
+        const missing = entries.find((e) => !e.note.trim() || !e.outcome);
+        if (missing) {
+          $("error").textContent = "Choose an outcome and add evidence for " + missing.id + ".";
+          $(missing.outcome ? "note" + missing.id : "outcome" + missing.id).focus();
+          return;
+        }
+        return dispatch({ kind: "report", phase, entries, accept: true });
+      }
+      return dispatch({ kind: "request", phase, accept: true });
+    };
 }
 function exportJson(name, data, extension = ".json") {
   const a = document.createElement("a");
@@ -432,6 +581,10 @@ async function demoSign(item, decision) {
     false,
     ["sign"],
   );
+  return signLocal(item, decision, key);
+}
+async function signLocal(item, decision, key) {
+  const payload = item.payload;
   const signedAt = new Date().toISOString();
   const sig = await crypto.subtle.sign(
     "Ed25519",
@@ -447,13 +600,20 @@ async function demoSign(item, decision) {
     signature: Array.from(new Uint8Array(sig), (x) => x.toString(16).padStart(2, "0")).join(""),
   };
 }
-function decisions(kind, rows) {
-  const items = rows.flatMap((p) =>
+function decisions(kind, rows, showAll = false) {
+  const pending = rows.flatMap((p) =>
     p.signers
       .filter((s) => s.packets[kind])
       .map((s) => ({ id: p.id, name: s.name, kind, payload: s.packets[kind] })),
   );
   const demo = active.demo;
+  const mine = pending.filter((x) => x.name === operator);
+  const personal = !demo && !showAll && mine.length > 0;
+  const items = personal ? mine : pending;
+  const selectedKey = () =>
+    teamKey &&
+    teamKey.name === operator &&
+    items.every((item) => JSON.parse(item.payload).keyid === teamKey.id);
   if (!items.length) {
     panel(
       "Signature requests",
@@ -470,11 +630,27 @@ function decisions(kind, rows) {
       " · v" +
       active.version +
       "</p>" +
+      (personal
+        ? "<p>Your requests · " +
+          escape(operator) +
+          "</p>" +
+          (mine.length < pending.length ? button("showEveryone", "All requests") : "") +
+          '<label for="localKey">Sign on this device · AsExec private key</label><input id="localKey" type="file"><p id="keyStatus">' +
+          (selectedKey()
+            ? "Key ready for this tab"
+            : "On a trusted device, choose your key once. Only signed decisions are sent. Switching people or reloading clears the key.") +
+          "</p>"
+        : !demo
+          ? "<p>Other signers’ requests. Send these files through your approved internal channel.</p>"
+          : "") +
       (demo
         ? '<label for="kit">Demo signing kit · this tab only</label><input id="kit" type="file" accept=".json"><p id="loaded">' +
           (demoKit ? "Demo keys loaded" : "Choose asexec-demo-keys.json") +
           "</p>"
         : '<p>Download a request, review and sign it locally with your AsExec key, then choose the signed decision file. Keep the private key offline.</p><code>python -m examples.dashboard.sign request.json --key my-key --out decision.json</code><label for="receipt">Signed decision files</label><input id="receipt" type="file" multiple accept=".json">') +
+      ((demo || personal) && kind !== "delete"
+        ? "<p>Sign all reviewed approves every item below. To sign only some, choose individual decisions and submit the selection.</p>"
+        : "") +
       items
         .map((item, i) => {
           const d = JSON.parse(item.payload);
@@ -485,20 +661,84 @@ function decisions(kind, rows) {
    ${kind === "evidence" ? "<p>" + escape(d.outcome + " · " + d.note) + "</p>" + (d.runRecord ? "<p>" + escape(d.runRecord.reference) + "</p>" : "") : ""}
    ${jsonBlock("Exact request", d)}
    ${
-     demo
+     demo || personal
        ? options("choice" + i, "Decision", [
-           ["", "Skip"],
+           ["", "No individual decision"],
            ["approve", "Approve"],
            ["decline", "Decline"],
          ])
-       : '<button data-download="' + i + '">Download request</button>'
-   }</section>`;
+       : ""
+   }${demo ? "" : '<button data-download="' + i + '">Download request</button>'}</section>`;
         })
         .join("") +
       errors(),
-    (demo && items.length > 1 ? button("selectAll", "Select all approvals") : "") +
-      button("submitDecisions", demo ? "Sign selected" : "Verify & submit", "primary"),
+    (demo || personal
+      ? button("signAll", kind === "delete" ? "Approve deletion" : "Sign all reviewed", "primary")
+      : "") +
+      button(
+        "submitDecisions",
+        demo ? "Sign selected" : personal ? "Submit selected" : "Verify & submit",
+        demo || personal ? "" : "primary",
+      ),
   );
+  if ($("showEveryone")) $("showEveryone").onclick = () => decisions(kind, rows, true);
+  if (personal) {
+    const input = $("localKey");
+    input.onchange = async () => {
+      const file = input.files[0];
+      teamKey = null;
+      if (!file) return;
+      try {
+        if (file.size > 4096) throw Error("Choose your AsExec private key file.");
+        const data = JSON.parse(await file.text());
+        const pub = await publicFile(data.public_key);
+        if (
+          data.alg !== "ed25519" ||
+          !items.every((item) => JSON.parse(item.payload).keyid === pub.keyid) ||
+          !/^[a-f0-9]{64}$/.test(data.private_key)
+        )
+          throw Error("This key does not match your assigned public key.");
+        const key = await crypto.subtle.importKey(
+          "pkcs8",
+          binaryHex("302e020100300506032b657004220420" + data.private_key),
+          "Ed25519",
+          false,
+          ["sign"],
+        );
+        const publicKey = await crypto.subtle.importKey(
+          "raw",
+          binaryHex(pub.public_key),
+          "Ed25519",
+          false,
+          ["verify"],
+        );
+        const challenge = crypto.getRandomValues(new Uint8Array(32));
+        if (
+          !(await crypto.subtle.verify(
+            "Ed25519",
+            publicKey,
+            await crypto.subtle.sign("Ed25519", key, challenge),
+            challenge,
+          ))
+        )
+          throw Error("Key verification failed.");
+        if (!drawer.open || !input.isConnected || file !== input.files[0]) return;
+        teamKey = { key, name: operator, id: pub.keyid };
+        $("keyStatus").textContent = "Key ready for this tab";
+        $("error").textContent = "";
+        noteInteraction("Verified local signing key · " + pub.keyid);
+      } catch (err) {
+        if (input.isConnected && file === input.files[0]) {
+          $("keyStatus").textContent = "No key loaded";
+          $("error").textContent =
+            err instanceof SyntaxError ? "Choose an AsExec JSON key." : err.message;
+          noteInteraction("Rejected local signing key");
+        }
+      } finally {
+        if (file === input.files[0]) input.value = "";
+      }
+    };
+  }
   if (demo) {
     $("kit").onchange = async () => {
       demoKit = null;
@@ -519,11 +759,6 @@ function decisions(kind, rows) {
         $("loaded").textContent = "Choose the matching demo kit.";
       }
     };
-    if ($("selectAll"))
-      $("selectAll").onclick = () =>
-        items.forEach((_, i) => {
-          if (!$("choice" + i).value) $("choice" + i).value = "approve";
-        });
   } else
     drawer
       .querySelectorAll("[data-download]")
@@ -531,16 +766,28 @@ function decisions(kind, rows) {
         (b) =>
           (b.onclick = () => exportJson("request", { payload: items[b.dataset.download].payload })),
       );
-  $("submitDecisions").onclick = async () => {
+  if ($("signAll")) $("signAll").onclick = () => submit(true);
+  $("submitDecisions").onclick = () => submit(false);
+  async function submit(all) {
     try {
       let decisions = [];
-      if (demo) {
-        if (!demoKit) throw Error("Choose the demo kit first.");
+      if (demo || (personal && !$("receipt").files.length)) {
+        if (demo && !demoKit) throw Error("Choose the demo kit first.");
+        if (!demo && !selectedKey())
+          throw Error("Choose the matching key on this device or import signed decisions.");
+        if (all && items.some((_, i) => $("choice" + i).value))
+          throw Error(
+            "Use Submit selected for individual decisions, or clear the individual decisions before signing all.",
+          );
         for (const [i, item] of items.entries()) {
-          const choice = $("choice" + i).value;
-          if (choice) decisions.push(await demoSign(item, choice));
+          const choice = all ? "approve" : $("choice" + i).value;
+          if (choice)
+            decisions.push(
+              demo ? await demoSign(item, choice) : await signLocal(item, choice, teamKey.key),
+            );
         }
       } else {
+        if (all) throw Error("Submit the signed files separately or clear the file selection.");
         for (const file of $("receipt").files) {
           const { name, id, decision, kind, signature, signedAt } = JSON.parse(await file.text());
           if (
@@ -558,7 +805,7 @@ function decisions(kind, rows) {
     } catch (e) {
       fail(e);
     }
-  };
+  }
 }
 if (managed)
   setInterval(async () => {
@@ -581,7 +828,7 @@ if (managed)
           scope = $("scope")?.value;
         if (document.activeElement?.matches("input,select")) return;
         await refresh();
-        if (active) main.querySelector('[data-filter="' + previous + '"]')?.click();
+        if (active) main.querySelector('[data-filter="' + previous + '"]')?.onclick();
         if (scope && $("scope")) $("scope").value = scope;
         if ((search || scope) && $("search")) {
           $("search").value = search;
@@ -782,4 +1029,183 @@ function formSuggestions() {
     $("clauses").addEventListener("input", show);
     show();
   }
+}
+
+let operator = managed ? sessionStorage.getItem("asexec-operator") || "" : "";
+let teamKey;
+function showOperator() {
+  const who = $("who");
+  who.hidden = $("activity").hidden = !managed;
+  if (!managed) return;
+  who.textContent = operator ? "Acting as " + operator : "Choose your name";
+  who.title = "Self-reported name for the audit record. Click to switch people.";
+  who.onclick = chooseOperator;
+  $("activity").onclick = activityLog;
+}
+function chooseOperator() {
+  if (busy) return;
+  panel(
+    "Who’s using this dashboard?",
+    input("operator", "Your full name", operator) +
+      "<p>Choose your name or enter it here. It stays visible in this tab. Actions are recorded under this self-reported name. Signing still requires the assigned private key.</p>" +
+      errors(),
+    button("identify", operator ? "Switch person" : "Continue", "primary"),
+  );
+  choices(
+    "operator",
+    [...directoryUsers, ...demoPeople].map((p) => p.name),
+  );
+  const entry = $("operator");
+  entry.autocomplete = "off";
+  entry.focus();
+  entry.select();
+  entry.onkeydown = (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      $("identify").click();
+    }
+  };
+  $("identify").onclick = async () => {
+    if (busy) return;
+    const name = entry.value.trim();
+    if (!name || name.length > 100) {
+      $("error").textContent = "Enter your name (up to 100 characters).";
+      return;
+    }
+    busy = true;
+    const stop = agentProgress({ kind: "identity" });
+    try {
+      await sendBoard({
+        kind: "activity",
+        operator: name,
+        description: operator ? "Switched from " + operator : "Selected name",
+      });
+      teamKey = demoKit = null;
+      operator = name;
+      sessionStorage.setItem("asexec-operator", name);
+      showOperator();
+      drawer.close();
+      if (active) detail();
+    } catch (e) {
+      fail(e);
+    } finally {
+      stop();
+      busy = false;
+    }
+  };
+}
+function activityLabel(e) {
+  const name = e.actor || "Unknown";
+  return (
+    (e.automatic ? "Agent · initiated by " : "") +
+    name +
+    (e.identitySource ? " (" + e.identitySource + ")" : "") +
+    (e.verifiedSigner ? " · signature verified for " + e.verifiedSigner : "")
+  );
+}
+async function activityLog() {
+  panel("Activity", "<p>Loading recent actions…</p>" + errors());
+  try {
+    const v = await api(null, "/board");
+    if (!drawer.open || $("panelTitle").textContent !== "Activity") return;
+    const names = new Map(v.runs.map((r) => [r.id, r.title]));
+    const entries = [...v.activity].reverse();
+    const drive = v.archive;
+    const archive = drive
+      ? "<section><h3>Google Drive · " +
+        (drive.error
+          ? "Sync failed · retry pending"
+          : drive.pending
+            ? "New activity pending"
+            : "Backup verified") +
+        "</h3>" +
+        (drive.at
+          ? "<p>Last verified " +
+            escape(stamp(drive.at)) +
+            " · register revision " +
+            drive.revision +
+            "</p>"
+          : "") +
+        '<a target="_blank" rel="noreferrer" href="https://drive.google.com/drive/folders/' +
+        encodeURIComponent(drive.folder) +
+        '">Open private audit folder ↗</a></section>'
+      : "<p>Local history only. Google Drive backup is not configured.</p>";
+    panel(
+      "Activity",
+      archive +
+        input("auditSearch", "Search people, actions or experiments") +
+        "<p>Times are UTC. Names are self-reported unless backed by a verified signature. Open a record for its account and source.</p><div id='auditEntries'></div>",
+      button("auditDownload", "Export activity"),
+    );
+    const draw = () => {
+      const q = $("auditSearch").value.toLowerCase();
+      $("auditEntries").innerHTML =
+        entries
+          .filter((e) => (JSON.stringify(e) + (names.get(e.run) || "")).toLowerCase().includes(q))
+          .map(
+            (e) =>
+              "<section><time>" +
+              escape(stamp(e.at)) +
+              "</time><h3>" +
+              escape(e.message) +
+              "</h3><p>" +
+              escape(activityLabel(e)) +
+              "</p><small>" +
+              escape(names.get(e.run) || e.channel) +
+              "</small>" +
+              jsonBlock("Record", e) +
+              "</section>",
+          )
+          .join("") || "No actions found.";
+    };
+    choices(
+      "auditSearch",
+      entries.flatMap((e) => [e.actor, e.action, names.get(e.run)]),
+    );
+    $("auditSearch").oninput = draw;
+    draw();
+    $("auditDownload").onclick = () =>
+      exportJson("asexec-activity", {
+        exportedAt: new Date().toISOString(),
+        activity: v.activity,
+        directoryHistory: v.directoryHistory,
+        runs: v.runs.map((r) => ({ id: r.id, title: r.title, events: r.events })),
+      });
+  } catch (e) {
+    fail(e);
+  }
+}
+function noteInteraction(description) {
+  if (!managed || !operator || busy) return;
+  api(
+    {
+      kind: "activity",
+      operationId: crypto.randomUUID(),
+      operator,
+      run: active?.id,
+      description: description.slice(0, 200),
+    },
+    "/board",
+  ).catch(() => toast("Could not log this interaction. Check your connection."));
+}
+if (managed) {
+  document.addEventListener(
+    "click",
+    (e) => {
+      const t = e.target.closest("button,summary,a,tr[data-id]");
+      if (!t || t.disabled || t.id === "identify" || !operator) return;
+      const label = t.matches("tr")
+        ? "Open row " + t.dataset.id
+        : (t.getAttribute("aria-label") || t.textContent).trim();
+      const context = drawer.open
+        ? $("panelTitle").textContent
+        : showingPeople()
+          ? "People"
+          : active
+            ? "Register"
+            : "Experiments";
+      noteInteraction(context + " · " + label + (t.dataset.open ? " " + t.dataset.open : ""));
+    },
+    true,
+  );
 }

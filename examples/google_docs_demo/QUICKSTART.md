@@ -4,20 +4,22 @@
 
 [Connect Google Drive](README.md#connect-once), then run
 `uv run python -m examples.dashboard --workspace "$HOME/.asexec/experiments"`.
-Open the private link and choose **Add plan**. Choose Demo for the
-fictional keys or Team for individually approved keys. Check the plan's
-sharing settings. Accepting promises appends them and signer names to the Doc.
-View-only plans use a private working copy. Use **Plan** to open it.
+Open the private link and choose your name. Switch using **Acting as**.
+The name is self-reported. The agent independently checks signed decisions.
+Use Demo for fictional keys or Team for individually approved keys.
 
-1. **Extract**, review the proposal, then **Request** and **Sign promises**.
-2. Record **Pre-run evidence**, review and request signatures, then **Sign pre-run**
-   and **Check readiness**. No experiment starts.
-3. Record an external run or start a simulation under **Post-run evidence**.
-   Review and request signatures, **Sign post-run**, then **Verify**.
+1. **Review plan** — **Add plan** reads a Google Doc and extracts promises.
+   Review the source, assignments and sharing settings. **Approve & request**
+   adds the register and signer names to the Doc or a private copy if view-only.
+2. **Before run** — assigned people sign the promises. Enter the required
+   evidence and request signatures. The dashboard checks readiness automatically.
+   It never starts an experiment.
+3. **After run** — **Record run finished** with a reference and finish time,
+   or start a simulation in Demo. Collect signed post-run evidence. Check
+   the result and open **Activity** to see who did what.
 
-See [all ten dashboard buttons and team signing](../dashboard/README.md#workflow).
-The dashboard agent and browser share the same private register. It leaves
-the Doc untouched.
+See [team signing and audit storage](../dashboard/README.md#workflow).
+The agent and browser share one register.
 
 ## Use the document CLI
 
