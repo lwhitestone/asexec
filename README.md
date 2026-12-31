@@ -3,7 +3,7 @@
 **Pre-registered attestations for AI executions: tamper-evident, non-repudiable, and
 independently verifiable.**
 
-[Private team and MCP quickstart](examples/dashboard/TEAM.md) · [Experiment dashboard](examples/dashboard/README.md) · [Google Docs quickstart](examples/google_docs_demo/QUICKSTART.md) · [Signing rules](examples/google_docs_demo/SPECIFICATION.md)
+[Try with Codex or Claude Code](examples/google_docs_demo/QUICKSTART.md) · [60-second walkthrough](examples/dashboard/demo/README.md) · [Private team and MCP quickstart](examples/dashboard/TEAM.md) · [Experiment dashboard](examples/dashboard/README.md) · [Google Docs quickstart](examples/google_docs_demo/QUICKSTART.md) · [Signing rules](examples/google_docs_demo/SPECIFICATION.md)
 
 ## Overview
 

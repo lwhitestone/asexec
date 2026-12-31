@@ -1,5 +1,106 @@
 # Risk Plan Signing
 
+## Try the dashboard and MCP on one computer
+
+Use this exercise with a local **OpenAI Codex** or **Claude Code** terminal client,
+or just a browser. It uses SQLite and fictional signers. No Google account, cloud
+database or public URL is needed. The [60-second walkthrough](../dashboard/demo/AsExec.mp4)
+and [recorded conversation](../dashboard/demo/README.md) show a variation with two signers
+and a change from 30 to 10 seconds. This shorter exercise starts at 10 seconds.
+
+### Set up once
+
+On Linux or WSL, use Bash, Git, [uv](https://docs.astral.sh/uv/getting-started/installation/)
+and Python 3.12 or later. For MCP, install and sign in to your chosen CLI on the same
+machine. Run these commands in a terminal. Skip the clone if you already have this branch.
+
+```bash
+git clone -b feat/google-docs-seven-step-demo https://github.com/jifflund/asexec.git
+cd asexec
+bash scripts/practice.sh start
+```
+
+Wait for the server to start on **127.0.0.1:8787**. Leave it running. If the port is
+busy, resolve that first. Never send a code to an unknown server. In a second terminal
+in the same checkout, run `bash scripts/practice.sh code`. Paste the code into
+[the local dashboard](http://127.0.0.1:8787/) and sign in. Keep codes out of chat.
+The browser and agent have separate grants for **Fake Experiment Lead**.
+
+### Connect your agent
+
+| Local client | Run from the checkout in the second terminal | Check |
+| --- | --- | --- |
+| [OpenAI Codex](https://developers.openai.com/codex/mcp) | `bash scripts/practice.sh codex` | Open `/mcp` and find **asexec**. |
+| [Claude Code](https://code.claude.com/docs/en/mcp) | `bash scripts/practice.sh claude` | Open `/mcp` and check that **asexec** is connected. |
+
+Use one command per session. The launcher supplies the agent code as a bearer
+token to the local HTTP MCP endpoint. Claude starts with only this MCP configuration.
+Both clients still require their own model sign-in. Reopen the chosen client with the
+launcher if you started it before setup. These commands do not configure web chat.
+
+**To have an agent do setup**, give it this instruction from the checkout.
+
+> Read the first section of examples/google_docs_demo/QUICKSTART.md. Check my local
+> prerequisites and start the practice server if needed. Leave it running. Tell me how
+> to sign in privately and which launcher to use for my client. Never display or read
+> my code files into chat. If asexec is already connected, call list_experiments and
+> list_people. Confirm Fake Experiment Lead is present. Stop before making changes.
+
+A running agent without MCP access may need you to open the new session yourself.
+Check tool names and approve only the expected operations. If authentication fails,
+check the server, working directory, grant expiry and client configuration. Do not
+paste tokens into prompts or enable blanket tool approvals.
+
+### Test with MCP
+
+Paste each message separately. Use only a fresh practice experiment. Keep the browser
+open with its panels closed to see each saved change in about three seconds.
+
+1. “Read the practice instructions in examples/google_docs_demo/HOW_IT_WORKS.md.
+   Use asexec MCP to list experiments and people. Create Stop test MCP from the
+   two source lines below. Assign both to Fake Experiment Lead. Show me the draft and stop.”
+
+   ```text
+   C1 Test the emergency stop before the run. Keep the test log.
+   C2 Stop within 10 seconds of STOP. Save the shutdown log after the run.
+   ```
+
+2. “I approve these two promises and assignments. Request both signatures. Sign each
+   as Fake Experiment Lead in practice only. Submit the simulated test log for C1
+   as fulfilled. STOP worked. I approve that evidence. Sign it and verify readiness. Stop.”
+3. Check **Ready to run** is **Yes**. “Record a fictional run ending now, reference
+   Practice only. Submit simulated C2 evidence as fulfilled. The shutdown log shows
+   8 seconds. I approve this evidence. Sign it as Fake Experiment Lead. Verify completion
+   and show both statuses and the four signed decisions from history.”
+
+### Test with the browser
+
+1. Choose **Add plan**, name it **Stop test UI**, paste both source lines above
+   and click **Save plan**. The first promise form opens.
+2. Fill in each row below. Use **Fake Experiment Lead** for both. Click **Add promise**
+   each time. Close the first detail view and click **+ Promise** to add the second.
+
+   | Promise | Due | Evidence required | Source |
+   | --- | --- | --- | --- |
+   | Test the emergency stop before the run. | Before run | Test log | C1 |
+   | Stop within 10 seconds of STOP. | After run | Shutdown log | C2 |
+
+3. Follow **Next** to review the changes. Click **Approve & request signatures**,
+   then **Approve & sign** once for each promise. Close the summary if it opens.
+4. Choose **Record evidence**, select **Fulfilled** and enter “Practice only. Test
+   log shows STOP worked.” Click **Save & request signatures**, then **Approve & sign**.
+5. When **Ready to run** says **Yes**, choose **Record completed run**. Enter
+   “Practice only”, select **Use current time** and click **Record completed run**.
+6. Select **Fulfilled**, enter “Practice only. Shutdown log shows 8 seconds.”
+   Save, request and sign as before. Check both green statuses and open
+   **Experiment history** to see all four decisions.
+
+Press Ctrl+C in the server terminal to stop. Running the start command again reopens
+the same private directory at `~/.asexec/stop-practice`. Choose a new title to repeat
+the exercise. For expired codes, stop the server and rename that directory to a fresh
+backup name before starting again, or [rotate grants](../dashboard/TEAM.md).
+Keep practice separate from real team data.
+
 ## Use a shared team register
 
 Start with the [team setup](../dashboard/TEAM.md#five-minute-practice-setup).

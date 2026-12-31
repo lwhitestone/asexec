@@ -13,6 +13,8 @@ Only give access to people and agents you would trust with all those powers.
 A compromised agent could change the roster or approve a replacement key.
 Use separate workspaces and separate host accounts for unrelated teams.
 
+For a guided local test with a single launcher, follow the [Codex or Claude Code quickstart](../google_docs_demo/QUICKSTART.md). The manual setup below creates a separate workspace.
+
 ## Five-minute practice setup
 
 From the checkout root on Linux with Python 3.12+ and uv, run these commands in Bash.
