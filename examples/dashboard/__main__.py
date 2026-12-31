@@ -192,7 +192,7 @@ class Handler(BaseHTTPRequestHandler):
             app = self.server.portfolio
             if getattr(self.server, "managed", False):
                 if edit:
-                    rid = app.execute(edit, getuser(), channel="local browser")
+                    rid = app.execute(edit, getuser(), channel="local browser", owner_session=True)
                     return self.reply(200, json.dumps(dict(run=rid)).encode())
                 view = app.view(getuser())
                 if self.path == "/status":

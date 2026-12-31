@@ -714,7 +714,7 @@ function panel(title, content, actions = "") {
   $("toast").hidden = true;
   hover.hidden = true;
   drawer.innerHTML = `<div class="panelhead"><h2 id="panelTitle">${escape(title)}</h2><span class="space"></span>${closeBtn}</div>
-        <div class="panelbody">${managed && operator ? sub("Acting as " + operator + " · self-reported") : ""}${content}</div>${actions ? '<div class="panelend">' + actions + "</div>" : ""}`;
+        <div class="panelbody">${managed && operator ? sub(actingAs() + " · self-reported") : ""}${content}</div>${actions ? '<div class="panelend">' + actions + "</div>" : ""}`;
   $("close").onclick = () => drawer.close();
   if (managed && !operator) {
     $("close").hidden = true;

@@ -7,6 +7,7 @@
 Open the private link and choose your name. Switch using **Acting as**.
 The name is self-reported. The agent independently checks signed decisions.
 Use Demo for fictional keys or Team for individually approved keys.
+For key approval, the private workspace owner can [act as Administrator](../dashboard/README.md#acting-as-administrator).
 
 1. **Review plan** — **Add plan** reads a Google Doc and extracts promises.
    Review the source, assignments and sharing settings. **Approve & request**

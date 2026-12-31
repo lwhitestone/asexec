@@ -173,11 +173,13 @@ export default {
           "beginPost",
           "verifyPost",
           "upload",
+          "approveKey",
           "editPerson",
           "replaceKey",
           "removeKey",
           "deletePerson",
         ].includes(action.kind) ||
+        ((action.kind === "approveKey" || action.enroll) && action.administrator !== true) ||
         JSON.stringify(action).toLowerCase().includes("private_key")
       )
         throw Error();

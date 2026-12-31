@@ -574,6 +574,37 @@ def check(base, url):
             c("#keyHistory")
             assert "Morgan Updated" in p.inner_text("#drawer")
             close()
+            assert not p.locator("#enroll").count()
+            c("#who")
+            c("#adminMode")
+            c("#identify")
+            hidden()
+            assert "Administrator" in p.inner_text("#who")
+            c("#enroll")
+            admin_kid = person("third")
+            fill("#search", "Morgan Tester")
+            c("tr[data-id]")
+            c("#approveKey")
+            c("#cancelKey")
+            c("#approveKey")
+            fill("#confirmedId", "Wrong ID")
+            c("#confirmKey")
+            w("text=Confirm the current key ID", strict=False)
+            fill("#confirmedId", admin_kid)
+            c("#confirmKey")
+            hidden()
+            log = agent("view")
+            assert log["people"][0]["status"] == "Approved"
+            assert log["directoryHistory"][-1]["administrator"]
+            assert any(
+                e.get("administrator") and e["action"] == "approveKey" for e in log["activity"]
+            )
+            c("#who")
+            fill("#operator", "Sam Operator")
+            assert not p.is_checked("#adminMode")
+            c("#identify")
+            hidden()
+            assert not p.locator("#enroll").count()
             print("team controls OK", len(clicked), sorted(clicked), flush=True)
             assert not errors
         except:

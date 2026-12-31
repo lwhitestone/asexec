@@ -8,7 +8,9 @@ The stages are Review plan, Before run and After run. Adding a plan includes
 extraction. Accepting a report records each observation and requests signatures
 atomically. Verify automatically after the last required decision. Show the signer’s own requests first with no decision selected. Keep the full list below for review. Only Demo allows explicitly confirmed bulk approval for one fictional signer. Record
 approval, requests, decisions, rejected attempts and automatic checks with
-server UTC time, operator, account and channel. Treat the browser name as
+server UTC time, operator, account and channel. Administrator mode requires the owner session and explicit selection.
+Record the role with the account and never bypass signature verification.
+Treat the browser name as
 self-reported. Only the appropriate key can sign. A retried operation ID in
 the same account and channel must match the original payload and must never
 repeat a committed change. See [storage and audit](../dashboard/README.md#storage-and-audit).

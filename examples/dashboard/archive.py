@@ -71,6 +71,8 @@ def overview(state):
         lines.extend(["", line(title) + "   /   newest first"])
         for e in reversed(events):
             who = line(e.get("actor")) or "Unknown"
+            if e.get("administrator"):
+                who += " · Administrator"
             if e.get("identitySource"):
                 who += " (" + line(e["identitySource"]) + ")"
             if e.get("verifiedSigner"):

@@ -1469,3 +1469,19 @@ table.sortable.register th:first-child button {
 #confirmDemo {
   width: auto;
 }
+
+.adminMode {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 700;
+}
+#adminMode {
+  width: 17px;
+  height: 17px;
+}
+#who.administrator {
+  background: #273655;
+  color: white;
+  max-width: 350px;
+}

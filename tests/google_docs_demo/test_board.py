@@ -553,3 +553,52 @@ def test_imported_revisions_preserve_previous_decisions(case, kind):
     assert t.r["version"] == prior["version"] + 1
     assert t.r["events"][-2]["previousRegister"]["rows"] == prior["rows"]
     assert not any(s.get("promiseReceipt") for p in t.r["rows"] for s in p["signers"])
+
+
+def test_admin_requires_owner_and_explicit_role(case):
+    t = case
+    t.upload()
+    action = dict(
+        kind="approveKey",
+        keyid=t.kid,
+        name=t.person,
+        title="Engineer",
+        revision=1,
+        confirmedId=t.kid,
+        operator="Administrator",
+    )
+    for trusted, flag in [(False, False), (True, False), (False, True)]:
+        with pytest.raises(ValueError):
+            t.app.execute(
+                dict(action, administrator=flag),
+                "private",
+                owner_session=trusted,
+                channel="private site",
+            )
+    assert t.app.view()["people"][0]["status"] == "Pending"
+
+    def admin(action):
+        t.app.execute(
+            dict(action, administrator=True, operator="Coordinator"),
+            "private",
+            owner_session=True,
+            channel="private site",
+        )
+
+    with pytest.raises(ValueError):
+        admin(dict(action, title="Wrong title"))
+    admin(action)
+    assert t.app.view()["directoryHistory"][-1]["administrator"]
+    t.ask()
+    with pytest.raises(ValueError):
+        admin(
+            dict(
+                kind="decide",
+                run=t.rid,
+                revision=t.r["revision"],
+                decisions=[dict(t.decision("P1"), signature="00" * 64)],
+            )
+        )
+    t.do("delete", id="P1", role=t.person, reason="Duplicate")
+    admin(dict(kind="withdrawDelete", run=t.rid, revision=t.r["revision"], id="P1"))
+    assert not t.r["rows"][0]["deletion"] and t.r["events"][-1]["administrator"]

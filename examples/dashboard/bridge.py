@@ -107,7 +107,9 @@ def perform(board, job, owner):
     try:
         require(job["actor"] == owner, "This workspace is owner-private.")
         action = json.loads(job["action"])
-        rid = board.execute(action, job["actor"], job=job["id"], channel="private site")
+        rid = board.execute(
+            action, job["actor"], job=job["id"], channel="private site", owner_session=True
+        )
         return dict(done=True, run=rid)
     except RuleError as exc:
         return dict(done=True, error=str(exc))

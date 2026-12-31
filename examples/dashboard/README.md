@@ -27,6 +27,22 @@ or the private site's account. Neither a typed name nor access to the
 dashboard is enough to sign for someone. Administrator commands require
 access to the private workspace. Keep that directory and the link private.
 
+## Acting as Administrator
+
+Click **Acting as**, keep your own name, check **Act as Administrator** and
+apply. The role is visible in the header, dialogs and audit history. Switching
+names clears the checkbox. Reloading returns to standard mode. The private site
+checks the workspace owner's account. The local server trusts anyone holding
+the private loopback token. Keep it private. Do not expose this server to
+a shared network. The checkbox alone is unsuitable for team authentication.
+
+Administrators have all standard workflow controls. They can also withdraw
+another person's deletion request, use **Add person** in **People & keys**
+and approve pending public keys. Verify the name, title and full key ID directly
+with the signer over an independent trusted channel, then use **Approve key**.
+An administrator cannot manufacture another person's signature, erase the
+audit history through the dashboard or bypass readiness checks.
+
 ## Workflow
 
 The organizer has three main actions when teammates supply the evidence.

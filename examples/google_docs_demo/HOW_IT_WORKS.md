@@ -8,7 +8,8 @@ workspace. Add plan triggers extraction. Anyone with access can approve
 and request signatures. Recording the end of an external run opens post-run
 reporting. The final required signatures trigger verification. Activity
 distinguishes the self-reported operator from each verified signer.
-The agent reads the linked plan, proposes duties and checks team
+An administrator can enroll people and verify keys. This role is recorded
+and never substitutes for an assigned signature. The agent reads the linked plan, proposes duties and checks team
 evidence. The operator checks the source passages and approves each request.
 Accepting a register appends its promises to the editable plan. A view-only
 plan uses a private copy. The dashboard keeps the live status and history. Signers first see their assigned requests and choose each decision. The full list below is read-only. They review exact requests

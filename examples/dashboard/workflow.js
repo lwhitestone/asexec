@@ -12,7 +12,7 @@ async function loadBoard() {
   boardRevision = data.revision;
 }
 async function sendBoard(action) {
-  action = { operator, operationId: crypto.randomUUID(), ...action };
+  action = { operator, administrator, operationId: crypto.randomUUID(), ...action };
   if (!action.operator) throw Error("Choose your name before making changes.");
   let response;
   try {
@@ -65,6 +65,7 @@ function agentProgress(action) {
       verifyPre: "Verifying pre-run checks",
       beginPost: active?.demo ? "Checking simulation prerequisites" : "Recording the completed run",
       verifyPost: "Checking post-run evidence",
+      approveKey: "Approving the verified public key",
       upload: "Checking the public key",
       editPerson: "Updating this person",
       removeKey: "Revoking the key",
@@ -1160,12 +1161,15 @@ function formSuggestions() {
 }
 
 let operator = managed ? sessionStorage.getItem("asexec-operator") || "" : "";
-let teamKey;
+let teamKey,
+  administrator = false;
+const actingAs = () => "Acting as " + operator + (administrator ? " · Administrator" : "");
 function showOperator() {
   const who = $("who");
   who.hidden = $("activity").hidden = !managed;
   if (!managed) return;
-  who.textContent = operator ? "Acting as " + operator : "Choose your name";
+  who.textContent = operator ? actingAs() : "Choose your name";
+  who.classList.toggle("administrator", administrator);
   who.title = "Self-reported name for the audit record. Click to switch people.";
   who.onclick = chooseOperator;
   $("activity").onclick = activityLog;
@@ -1176,14 +1180,21 @@ function chooseOperator() {
     "Who’s using this dashboard?",
     input("operator", "Your full name", operator) +
       "<p>Choose your name or enter it here. It stays visible in this tab. Actions are recorded under this self-reported name. Signing still requires the assigned private key.</p>" +
+      '<label class="adminMode"><input type="checkbox" id="adminMode" ' +
+      (administrator ? "checked" : "") +
+      "> Act as Administrator</label>" +
+      "<p>Private workspace owners can manage all registers, enroll people, approve keys and withdraw deletion requests. Your name and role are recorded. Only the assigned signer can sign.</p>" +
       errors(),
-    button("identify", operator ? "Switch person" : "Continue", "primary"),
+    button("identify", operator ? "Apply" : "Continue", "primary"),
   );
   choices(
     "operator",
     [...directoryUsers, ...demoPeople].map((p) => p.name),
   );
   const entry = $("operator");
+  entry.addEventListener("input", () => {
+    if (entry.value.trim() !== operator) $("adminMode").checked = false;
+  });
   entry.autocomplete = "off";
   entry.focus();
   entry.select();
@@ -1196,6 +1207,7 @@ function chooseOperator() {
   $("identify").onclick = async () => {
     if (busy) return;
     const name = entry.value.trim();
+    const elevated = $("adminMode").checked;
     if (!name || name.length > 100) {
       $("error").textContent = "Enter your name (up to 100 characters).";
       return;
@@ -1206,14 +1218,22 @@ function chooseOperator() {
       await sendBoard({
         kind: "activity",
         operator: name,
-        description: operator ? "Switched from " + operator : "Selected name",
+        administrator: elevated,
+        description:
+          (operator
+            ? "Switched from " + operator + (administrator ? " (Administrator)" : "")
+            : "Selected name") +
+          " · " +
+          (elevated ? "Administrator" : "Standard"),
       });
       teamKey = demoKit = null;
       operator = name;
+      administrator = elevated;
       sessionStorage.setItem("asexec-operator", name);
       showOperator();
       drawer.close();
       if (active) detail();
+      else if (showingPeople()) showPeople(directoryUsers);
     } catch (e) {
       fail(e);
     } finally {
@@ -1227,6 +1247,7 @@ function activityLabel(e) {
   return (
     (e.automatic ? "Agent · initiated by " : "") +
     name +
+    (e.administrator ? " · Administrator" : "") +
     (e.identitySource ? " (" + e.identitySource + ")" : "") +
     (e.verifiedSigner ? " · signature verified for " + e.verifiedSigner : "")
   );
@@ -1308,6 +1329,7 @@ function noteInteraction(description) {
   api(
     {
       kind: "activity",
+      administrator,
       operationId: crypto.randomUUID(),
       operator,
       run: active?.id,

@@ -39,6 +39,7 @@ function showPeople(users) {
     <div class="box">
       <div class="tools"><h2>Directory</h2><div class="actions">${search}
         ${managed ? button("keyHistory", "History") + button("newPair", "Generate key pair") : ""}
+        ${managed && administrator ? button("enroll", "Add person") : ""}
         ${preview ? "" : button("uploadKey", mine ? "Replace my key" : "Upload my public key", "primary")}
       </div></div>
       <div class="key-table"><table class="sortable">
@@ -74,6 +75,7 @@ function showPeople(users) {
     $("newPair").onclick = generatePair;
     $("keyHistory").onclick = directoryHistory;
   }
+  if ($("enroll")) $("enroll").onclick = () => uploadPublicKey(null, true);
   if (!preview) $("uploadKey").onclick = () => uploadPublicKey(mine);
   window.scrollTo(0, 0);
 }
@@ -86,6 +88,7 @@ async function personProfile(p) {
       ${p.demo ? pill("neutral", p.status === "Revoked" ? "Fictional profile · revoked" : "Fictional profile") : sub((p.status || "Uploaded") + " · " + stamp(p.at))}
      ${managed ? '<div class="keyactions">' + button("editPerson", "Edit person") + button("replaceKey", "Replace key") + (p.status !== "Revoked" ? button("removeKey", "Revoke key", "danger") : "") + button("deletePerson", "Delete person", "danger") + "</div>" : ""}
      </section>
+     ${managed && administrator && !p.demo && p.status === "Pending" ? button("approveKey", "Approve key", "primary") : ""}
      <section><h3>Ed25519 public key</h3><code>${p.public_key}</code>
        <h3>Key ID</h3><code>${file.keyid}</code>${p.status ? jsonBlock("Key approval history", p.reviews) : ""}<span id="copyStatus" role="status"></span>
      </section>
@@ -105,6 +108,45 @@ async function personProfile(p) {
       button("downloadPublic", "Download .pub", "primary") +
       (p.mine && !managed ? button("replaceKey", "Replace my key") : ""),
   );
+  if ($("approveKey"))
+    $("approveKey").onclick = () => {
+      panel(
+        "Approve public key",
+        "<h3>" +
+          escape(p.name) +
+          " · " +
+          escape(p.title) +
+          "</h3>" +
+          "<p>Confirm the name, title and full key ID directly with the signer using a separate trusted channel. Approval lets this key sign for them.</p><code>" +
+          escape(p.keyid) +
+          "</code>" +
+          input("confirmedId", "Key ID received from the signer") +
+          errors(),
+        button("cancelKey", "Cancel") + button("confirmKey", "Approve verified key", "primary"),
+      );
+      $("cancelKey").onclick = () => personProfile(p);
+      $("confirmKey").onclick = async () => {
+        if (busy) return;
+        busy = true;
+        try {
+          const users = await submitKey({
+            kind: "approveKey",
+            keyid: p.keyid,
+            name: p.name,
+            title: p.title,
+            revision: p.revision,
+            confirmedId: $("confirmedId").value.trim(),
+          });
+          drawer.close();
+          showPeople(users);
+          toast("Key approved");
+        } catch (e) {
+          fail(e);
+        } finally {
+          busy = false;
+        }
+      };
+    };
   $("copyPublic").onclick = async () => {
     try {
       await navigator.clipboard.writeText(p.public_key);
@@ -131,9 +173,9 @@ async function personProfile(p) {
   if ($("replaceKey")) $("replaceKey").onclick = () => uploadPublicKey(p);
 }
 
-function uploadPublicKey(mine) {
+function uploadPublicKey(mine, enroll = false) {
   panel(
-    mine ? "Replace public key" : "Upload my public key",
+    enroll ? "Add person" : mine ? "Replace public key" : "Upload my public key",
     `<p>Your name, title and public key are visible to everyone with dashboard access. A workspace administrator must verify the key ID before you can sign.</p>
      ${mine?.demo ? "<p>Use a fictional key only. After replacing it, the original demo kit cannot sign for this person.</p>" : ""}
      ${input("personName", "Full name", mine?.name)}
@@ -176,6 +218,7 @@ function uploadPublicKey(mine) {
         picker.disabled = saveButton.disabled = true;
         try {
           const data = {
+            enroll,
             name: $("personName").value,
             title: $("personTitle").value,
             revision: mine?.revision ?? 0,

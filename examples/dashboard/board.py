@@ -588,7 +588,7 @@ def record(run, p, a, actor, at):
         run["readyCheck"] = None
 
 
-def mutate(run, a, actor, at, people, published):
+def mutate(run, a, actor, at, people, published, *, admin=False):
     def source():
         raw = read_plan(run["doc"])
         # Reconcile a successful insert followed by a lost Google response.
@@ -724,7 +724,7 @@ def mutate(run, a, actor, at, people, published):
     require(run["editable"], "The register is frozen after recording the run.")
     if kind == "withdrawDelete":
         require(
-            p and p.get("deletion") and p["deletion"]["actor"] == actor,
+            p and p.get("deletion") and (admin or p["deletion"]["actor"] == actor),
             "Only the requester may withdraw.",
         )
         p.pop("deleteRequest")
@@ -954,7 +954,17 @@ class Board:
             archive=archive,
         )
 
-    def execute(self, a, actor, *, admin=False, job=None, profile_owner=None, channel="CLI"):
+    def execute(
+        self,
+        a,
+        actor,
+        *,
+        admin=False,
+        job=None,
+        profile_owner=None,
+        channel="CLI",
+        owner_session=False,
+    ):
         """Keep the account from the trusted transport separate from the operator's claim."""
         account = actor
         identity = "account"
@@ -963,6 +973,14 @@ class Board:
         key = fingerprint = None
         operation = a.get("operationId") or job
         try:
+            if a.get("administrator"):
+                require(
+                    owner_session
+                    and a["administrator"] is True
+                    and channel in ("private site", "local browser"),
+                    "Use a private owner session for Administrator mode.",
+                )
+                admin = True
             if operation is not None:
                 require(
                     isinstance(operation, str) and re.fullmatch("[A-Za-z0-9_-]{1,100}", operation),
@@ -991,7 +1009,11 @@ class Board:
                 offsets = {r["id"]: len(r["events"]) for r in state["runs"]}
                 previous = len(state.get("directoryHistory", []))
                 context = dict(
-                    account=account, identitySource=identity, channel=channel, operationId=operation
+                    administrator=admin,
+                    account=account,
+                    identitySource=identity,
+                    channel=channel,
+                    operationId=operation,
                 )
                 if kind == "activity":
                     rid = a.get("run")
@@ -999,6 +1021,29 @@ class Board:
                         lookup(state["runs"], rid)
                     description = field(a["description"], 200)
                 else:
+                    if channel != "CLI":
+                        require(
+                            kind not in ("upgrade", "revokeKey"), "Use the administrator terminal."
+                        )
+                        if kind == "approveKey":
+                            require(
+                                admin
+                                and a.get("confirmedId") == a.get("keyid")
+                                and any(
+                                    p["keyid"] == a.get("keyid")
+                                    and p["revision"] == a.get("revision")
+                                    and p["name"] == a.get("name")
+                                    and p["title"] == a.get("title")
+                                    for p in profiles(state)
+                                ),
+                                "Confirm the current key ID, name and title as administrator.",
+                            )
+                        if a.get("enroll"):
+                            require(
+                                admin and kind == "upload" and a.get("revision") == 0,
+                                "Administrator enrollment required.",
+                            )
+                            profile_owner = "enrolled:" + field(a["name"], 100)
                     rid = self._apply(state, a, actor, account, admin, profile_owner)
                     description = kind
                 activity = state.setdefault("activity", [])
@@ -1082,6 +1127,7 @@ class Board:
                         run=rid if any(r["id"] == rid for r in failed["runs"]) else None,
                         message="Rejected · " + name,
                         failed=True,
+                        administrator=admin,
                         operationId=operation if key else None,
                         error=type(exc).__name__,
                     )
@@ -1253,11 +1299,16 @@ class Board:
             prior = snapshots(run)
             if kind == "withdrawDelete":
                 req = lookup(run["rows"], a["id"]).get("deleteRequest") or {}
-                require(req.get("account", account) == account, "Only the requester may withdraw.")
+                require(
+                    admin or req.get("account", account) == account,
+                    "Only the requester may withdraw.",
+                )
             reason = (
                 "Collect fresh signatures."
                 if kind == "revise"
-                else mutate(run, a, actor, at, people, state.setdefault("published", {}))
+                else mutate(
+                    run, a, actor, at, people, state.setdefault("published", {}), admin=admin
+                )
             )
             if kind == "delete":
                 lookup(run["rows"], a["id"])["deleteRequest"]["account"] = account
