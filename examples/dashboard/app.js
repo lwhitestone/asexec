@@ -1288,8 +1288,8 @@ function recordDetails(p) {
       )}${jsonBlock("All record fields", originalRegisters.get(active)?.rows.find((row) => row.id === p.id) || p)}</section>
 `;
 }
-function bindRecord(p) {
-  $("rowHistory").onclick = () => timeline(p.id);
+function bindRecord(p, resume) {
+  if ($("rowHistory")) $("rowHistory").onclick = () => timeline(p.id);
   if ($("comment"))
     $("comment").onclick = () =>
       form(
@@ -1303,13 +1303,17 @@ function bindRecord(p) {
         "Save comment",
         () => ({ kind: "comment", note: $("note").value }),
       );
-  if ($("edit")) $("edit").onclick = () => promiseForm(p);
+  const edit = (open) => () => {
+    open(p);
+    if (resume) $("back").onclick = resume;
+  };
+  if ($("edit")) $("edit").onclick = edit(promiseForm);
   if ($("remove")) $("remove").onclick = () => deleteForm(p);
-  if ($("result")) $("result").onclick = () => resultForm(p);
+  if ($("result")) $("result").onclick = edit(resultForm);
 }
-function editControls(p) {
+function editControls(p, showDelete = true) {
   return (active.editable || active.imported) && !p.deletion
-    ? button("remove", "Delete…", "danger") + button("edit", "Edit")
+    ? (showDelete ? button("remove", "Delete…", "danger") : "") + button("edit", "Edit")
     : "";
 }
 function inspect(p) {

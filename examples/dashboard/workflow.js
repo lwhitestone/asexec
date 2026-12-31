@@ -1154,9 +1154,8 @@ function decisions(kind, rows, session, cover, fromRow = false) {
       (current ? "</details>" : "") +
       errors(),
     current
-      ? (review.fromRow
-          ? editControls(row) + (kind === "evidence" ? button("result", "Edit evidence") : "")
-          : "") +
+      ? editControls(row, review.fromRow) +
+          (kind === "evidence" ? button("result", "Edit evidence") : "") +
           (cover ? button("backPending", "Back") : button("skipOne", "Skip")) +
           (automatic ? "" : button("chooseKey", "Choose private key")) +
           (cover ? "" : button("declineOne", "Decline", "danger")) +
@@ -1181,8 +1180,8 @@ function decisions(kind, rows, session, cover, fromRow = false) {
     );
   if ($("backPending")) $("backPending").onclick = () => decisions(kind, rows);
   fitSource();
-  if (current && review.fromRow) bindRecord(row);
   const scoped = () => active.rows.filter((p) => review.ids.includes(p.id));
+  if (current) bindRecord(row, () => decisions(kind, scoped(), review, cover));
   function show(i) {
     review.cursor = i;
     decisions(kind, scoped(), review);

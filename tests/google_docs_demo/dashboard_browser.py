@@ -130,7 +130,7 @@ def check(base, url):
               await new Promise(requestAnimationFrame);
               return Math.ceil(performance.now()-start);
             }""")
-            assert ms is not None and ms < 1000, (s, ms)
+            assert ms is not None and ms < 500, (s, ms)
             timings.append((s, ms))
             clicked.add(s)
 
@@ -475,7 +475,17 @@ def check(base, url):
             next_action("Review & sign")
             key("w")
             w("#approveOne")
-            for _ in range(3):
+            assert p.is_visible(".panelend #edit")
+            assert p.inner_text("#edit u.hot").lower() == "e"
+            c("#skipOne")
+            title = p.inner_text("#panelTitle")
+            assert "2 of 3" in title
+            key("e")
+            w("#text")
+            assert p.inner_text("#panelTitle") == "Edit P2"
+            c("#back")
+            assert p.inner_text("#panelTitle") == title
+            for _ in range(2):
                 c("#skipOne")
             c("#reviewRemaining")
             key("s")
@@ -491,6 +501,21 @@ def check(base, url):
             for letter in jump:
                 key(letter)
             assert "1 of 3" in p.inner_text("#panelTitle")
+            c("#approveOne")
+            w('#panelTitle:has-text("2 of 3")')
+            assert p.evaluate("active.rows[0].signers[0].status") == "approved"
+            c("#edit")
+            fill("#text", "Check the alarm before opening the venue.")
+            fill("#reason", "Specify when the check is due")
+            c("#save")
+            w("#request")
+            assert not p.locator("#approveOne").count()
+            assert p.evaluate("!active.pre && !active.promisesSigned")
+            assert p.evaluate("active.rows[0].signers[0].status") != "approved"
+            assert p.evaluate("active.events.some(e=>e.kind==='decision' && e.id==='P1')")
+            c("#request")
+            c("#requestBatch")
+            w("#approveOne")
             c("#declineOne")
             w('#panelTitle:has-text("2 of 3")')
             close()
@@ -530,8 +555,7 @@ def check(base, url):
             fill("#note", "Alarm.log raised in two seconds")
             c("#save")
             w("#approveOne")
-            close()
-            row(2)
+            assert p.is_visible(".panelend #result")
             c("#result")
             fill("#note", "Alarm.log raised in 3 seconds")
             fill("#reason", "Correct measurement")

@@ -112,7 +112,10 @@ Green means verified or complete. Amber **No** means work remains.
 Gray marks waiting or **Later**. Amber flags a blocker such as a missing key.
 Red marks failed checks, declines and destructive controls. Select either
 status card to inspect the counts. Only the next action uses a solid blue button.
-In a promise, **Approve & sign** stays in the footer beside **Edit** and **Delete**.
+**Edit** (E) stays beside the signing controls while the promise is editable.
+**Cancel** returns to the same assignment. Saving a revised promise requires
+fresh signatures and evidence for the register. Use **Edit evidence** to
+correct just the evidence. The promise itself is locked after the run.
 Read the full promise before signing. Its short title helps you find it in the table.
 **Auto-sync on** checks for saved changes every three seconds while the
 page is visible, pausing during edits. Reloading fetches the current saved
