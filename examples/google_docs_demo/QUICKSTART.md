@@ -9,8 +9,9 @@ stop and show that a simulated agent stopped within 10 seconds.
 Use this exercise with a local **OpenAI Codex** or **Claude Code** terminal client,
 or just a browser. It uses SQLite and fictional signers. No Google account, cloud
 database or public URL is needed. The [60-second walkthrough](../dashboard/demo/AsExec.mp4)
-and [recorded conversation](../dashboard/demo/README.md) show a variation with two signers
-and a change from 30 to 10 seconds. This shorter AI Evaluator exercise starts at 10 seconds.
+and [recorded conversation](../dashboard/demo/README.md) follow one promise about
+the 10-second limit. The exercise below adds a second promise to test the stop
+mechanism before the run.
 
 ### Set up once
 

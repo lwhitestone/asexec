@@ -53,8 +53,9 @@ administrator access, so a practice signature cannot prove a real person's ident
 
 **What the statuses mean.** Ready to run needs the current promises and all required
 before-run evidence verified. Fully complete waits for a recorded run and the required
-after-run evidence. This exercise has four decisions. The video adds a second person
-to P1, so its history contains six. The local timer in the video is a simulation.
+after-run evidence. The video follows one promise. The tester signs the promise
+before the simulation and the shutdown log afterward. The quickstart adds an
+emergency stop test, so it has two promises and four signed decisions.
 The 10-second limit and sample logs are teaching examples.
 
 ## When different agents share one team register
