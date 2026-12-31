@@ -20,8 +20,10 @@ case "${1:-}" in
             team grant 'Fake Experiment Lead' --out "$pending/browser.code" >/dev/null
             team grant 'Fake Experiment Lead' --out "$pending/agent.code" >/dev/null
             touch "$pending/.practice"
-            mv -T -n "$pending" "$base"
-            [[ ! -d "$pending" ]] || { echo 'Another setup started. Stop this one.' >&2; exit 1; }
+            # rename() works on macOS and Linux, and never replaces a finished setup.
+            uv run --locked --extra team python -c 'import os, sys; os.rename(*sys.argv[1:])' \
+                "$pending" "$base" 2>/dev/null ||
+                { echo "Could not move $pending to $base. Another setup may have started." >&2; exit 1; }
             workspace="$base/register"
         fi
         [[ -f "$base/.practice" && ! -L "$base" ]] || { echo 'Use a fresh practice directory.' >&2; exit 1; }

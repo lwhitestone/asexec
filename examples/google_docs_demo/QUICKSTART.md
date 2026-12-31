@@ -15,7 +15,7 @@ mechanism before the run.
 
 ### Set up once
 
-On Linux or WSL, use Bash, Git, [uv](https://docs.astral.sh/uv/getting-started/installation/)
+On macOS, Linux or WSL, use Bash, Git, [uv](https://docs.astral.sh/uv/getting-started/installation/)
 and Python 3.12 or later. For MCP, install and sign in to your chosen CLI on the same
 machine. Run these commands in a terminal. Skip the clone if you already have this branch.
 

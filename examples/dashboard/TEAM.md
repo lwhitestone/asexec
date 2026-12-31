@@ -17,7 +17,7 @@ For a guided local test with a single launcher, follow the [Codex or Claude Code
 
 ## Five-minute practice setup
 
-From the checkout root on Linux with Python 3.12+ and uv, run these commands in Bash.
+From the checkout root on macOS or Linux with Python 3.12+ and uv, run these commands in Bash.
 Keep the workspace outside the repository and off shared drives. Start with a fresh path.
 
 ```sh
