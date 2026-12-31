@@ -20,7 +20,9 @@ No npm install is required. The dashboard reads only the paths you supply.
 ## People and public keys
 
 Open **People & keys** or press **P**. Press **U** to upload your AsExec
-Ed25519 `.pub` file, full name and title. Select a person to inspect their
+Ed25519 `.pub` file, full name and title. The directory starts in name order.
+Select any column heading to sort, then
+select it again to reverse the order. Select a person to inspect their
 key ID, download the public file or review replacements. The browser checks
 the public file before sending it. The server repeats the format and key ID
 checks. Never upload a private signing key.
@@ -42,6 +44,12 @@ to close and / to search. Use **N** to add a promise, **F** to record an
 outcome and evidence, **C** to attach a comment and **R** to request signatures.
 Use **Ctrl/Command + Enter** to confirm a form. Hover over evidence or focus
 its excerpt to read the full text. Open the promise for the complete record.
+
+Inside a panel, press the underlined letter to use an action. When two
+actions start with the same letter, one uses the next available letter.
+For repeated actions in Requests or History, use Up and Down to select a row.
+Letter shortcuts pause while a text field, file picker or select has focus.
+Tab moves to the next control and Escape closes the panel.
 
 The overview lists the most recently read register first. Click a column
 heading or focus it and press Enter or Space to sort. Repeat to reverse the

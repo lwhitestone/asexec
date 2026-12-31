@@ -29,7 +29,8 @@ const count = (rows, predicate) => rows.filter(predicate).length;
 const approved = signatureComplete;
 const allSigners = (r) => r.rows.flatMap((row) => row.signers);
 const signed = (r) => count(allSigners(r), (s) => s.status === "approved");
-const needed = (r) => r.rows.filter((row) => row.phase !== "approval").flatMap((row) => row.signers);
+const needed = (r) =>
+  r.rows.filter((row) => row.phase !== "approval").flatMap((row) => row.signers);
 const done = (row) =>
   approved(row) &&
   (row.phase === "approval" ||
@@ -48,7 +49,8 @@ const pill = (kind, label) => '<span class="pill ' + kind + '">' + escape(label)
 const flag = (value, waiting = false) =>
   value ? pill("good", "✓ Yes") : pill(waiting ? "neutral" : "wait", "No");
 const sub = (text) => '<div class="sub clip">' + escape(text) + "</div>";
-const closeBtn = '<button id="close" aria-label="Close">×</button>';
+const closeBtn =
+  '<button id="close" aria-label="Close" aria-keyshortcuts="Escape"><kbd>Esc</kbd> ×</button>';
 const search = '<input type="search" id="search" aria-label="Search" placeholder="Search">';
 const stages = {
   review: "Pre-run incomplete",
@@ -71,7 +73,11 @@ if (!preview && !hosted) {
   history.replaceState(null, "", location.pathname + location.search);
   if (token) sessionStorage.setItem("asexec", token);
 }
-$("mode").textContent = hosted ? "Private preview" : preview ? "Offline preview" : "Local workspace";
+$("mode").textContent = hosted
+  ? "Private preview"
+  : preview
+    ? "Offline preview"
+    : "Local workspace";
 $("refresh").textContent = "Refresh";
 function toast(msg) {
   $("toast").textContent = msg;
@@ -189,17 +195,39 @@ const runColumns = {
   read: "Register read · UTC",
 };
 const titleOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
-let sortBy = "read";
-let descending = true;
+const runSort = { key: "read", descending: true };
+
+function sortHeaders(columns, sort) {
+  return Object.entries(columns)
+    .map(([key, label]) => {
+      const direction = sort.descending ? "descending" : "ascending";
+      const description = key === "signed" ? "percentage of promises signed" : label;
+      return `<th scope="col"${key === sort.key ? ' aria-sort="' + direction + '"' : ""}>
+      <button data-sort="${key}" title="Sort by ${description}">${label}<span aria-hidden="true"></span></button></th>`;
+    })
+    .join("");
+}
+
+function bindSort(sort, update, descendingFirst = []) {
+  for (const button of main.querySelectorAll("[data-sort]")) {
+    button.onclick = () => {
+      const key = button.dataset.sort;
+      sort.descending = key === sort.key ? !sort.descending : descendingFirst.includes(key);
+      sort.key = key;
+      main.querySelector("[aria-sort]").removeAttribute("aria-sort");
+      button.parentElement.setAttribute("aria-sort", sort.descending ? "descending" : "ascending");
+      update();
+    };
+  }
+}
 
 function compareRuns(a, b) {
+  const { key: sortBy, descending } = runSort;
   const newestFirst = b.read - a.read;
   if (sortBy === "read" && (!Number.isFinite(a.read) || !Number.isFinite(b.read))) {
     return Number(Number.isFinite(b.read)) - Number(Number.isFinite(a.read));
   }
-  const order = sortBy === "title"
-    ? titleOrder.compare(a.title, b.title)
-    : a[sortBy] - b[sortBy];
+  const order = sortBy === "title" ? titleOrder.compare(a.title, b.title) : a[sortBy] - b[sortBy];
   return (descending ? -order : order) || newestFirst || titleOrder.compare(a.title, b.title);
 }
 
@@ -233,12 +261,7 @@ function portfolio() {
           .join("")}</select></div></div>
         <div style="overflow:auto"><table class="portfolio"><colgroup>
         <col><col style="width:165px"><col style="width:115px"><col style="width:115px"><col style="width:140px"><col style="width:160px"><col style="width:36px">
-        </colgroup><thead><tr>${Object.entries(runColumns)
-          .map(([key, label]) =>
-            `<th scope="col"${key === sortBy ? ' aria-sort="' + (descending ? "descending" : "ascending") + '"' : ""}>
-              <button data-sort="${key}" title="Sort by ${key === "signed" ? "percentage of promises signed" : label}">${label}<span aria-hidden="true"></span></button></th>`,
-          )
-          .join("")}<th></th></tr></thead><tbody id="body"></tbody></table></div></div>
+        </colgroup><thead><tr>${sortHeaders(runColumns, runSort)}<th></th></tr></thead><tbody id="body"></tbody></table></div></div>
         <div class="caption">Pre-run checks cover all promise signatures and required pre-run results. After a run finishes, post-run checks stay incomplete until all required results, evidence and signatures are verified.</div>`;
   const update = bindTable(
     (q) =>
@@ -267,16 +290,7 @@ function portfolio() {
     openRun,
   );
   $("scope").onchange = update;
-  for (const button of main.querySelectorAll("[data-sort]")) {
-    button.onclick = () => {
-      const key = button.dataset.sort;
-      descending = key === sortBy ? !descending : key !== "title" && key !== "stage";
-      sortBy = key;
-      main.querySelector("[aria-sort]").removeAttribute("aria-sort");
-      button.parentElement.setAttribute("aria-sort", descending ? "descending" : "ascending");
-      update();
-    };
-  }
+  bindSort(runSort, update, ["pre", "post", "signed", "read"]);
 }
 function outcome(row) {
   if (row.deletion) return state("wait", "Deletion pending");
@@ -285,7 +299,8 @@ function outcome(row) {
   if (row.phase === "approval")
     return approved(row) ? state("good", "Approved") : state("wait", "Signatures only");
   if (row.outcome === "simulated") return state("before", "Simulated");
-  if (row.record && !done(row) && row.outcome === "fulfilled") return state("wait", "Needs signature");
+  if (row.record && !done(row) && row.outcome === "fulfilled")
+    return state("wait", "Needs signature");
   if (done(row)) return state("good", "Fulfilled");
   if (!row.outcome) return state(row.phase === "post" ? "neutral" : "wait", "Pending");
   return state("bad", row.outcome === "fulfilled" ? "Check signatures" : row.outcome);
@@ -499,16 +514,85 @@ function detail() {
   if ($("add")) $("add").onclick = () => promiseForm();
   $("queue").onclick = queue;
 }
+// Each new panel owns its letters. Reserve initials before assigning fallbacks.
+function setPanelKeys() {
+  const used = new Set();
+  for (const selector of ["button:not(#close)", "summary"]) {
+    const groups = new Map();
+    for (const control of drawer.querySelectorAll(selector)) {
+      const text = control.textContent.trim();
+      if (!groups.has(text)) groups.set(text, []);
+      groups.get(text).push(control);
+    }
+    const pending = [...groups];
+    for (const firstOnly of [true, false]) {
+      for (const [label, controls] of pending) {
+        if (!groups.has(label)) continue;
+        const letters = label.toLowerCase();
+        const i = [...letters].findIndex((k) => /[a-z0-9]/.test(k) && !used.has(k));
+        if (i < 0 || (firstOnly && i !== 0)) continue;
+        const key = letters[i];
+        used.add(key);
+        groups.delete(label);
+        for (const control of controls) {
+          const letter = document.createElement("u");
+          letter.textContent = label[i];
+          control.replaceChildren(label.slice(0, i), letter, label.slice(i + 1));
+          control.dataset.mnemonic = key;
+          control.setAttribute("aria-label", label);
+          control.setAttribute("aria-keyshortcuts", key.toUpperCase());
+          control.toggleAttribute("data-repeat", controls.length > 1);
+        }
+        if (controls.length > 1) controls[0].classList.add("key-target");
+      }
+    }
+  }
+}
+drawer.addEventListener("focusin", (event) => {
+  const control = event.target.closest("[data-repeat]");
+  if (!control) return;
+  const key = control.dataset.mnemonic;
+  drawer.querySelector(`[data-mnemonic="${key}"].key-target`)?.classList.remove("key-target");
+  control.classList.add("key-target");
+});
+function handlePanelKey(e, key) {
+  if (key === "arrowdown" || key === "arrowup") {
+    const items = [...drawer.querySelectorAll("[data-pick], summary")];
+    if (items.length < 2) return;
+    const index = items.indexOf(document.activeElement);
+    const next =
+      key === "arrowdown" ? Math.min(index + 1, items.length - 1) : Math.max(index - 1, 0);
+    e.preventDefault();
+    items[next].focus();
+    return;
+  }
+  let target;
+  if (/^[a-z0-9]$/.test(key)) {
+    target = drawer.querySelector(
+      `[data-mnemonic="${key}"]:not([data-repeat]),[data-mnemonic="${key}"].key-target`,
+    );
+  }
+  // Keep earlier shortcuts where they do not shadow a visible letter.
+  const alias = { delete: "remove", f: "result", h: "rowHistory", x: "download" }[key];
+  if (!target && alias) target = drawer.querySelector("#" + alias);
+  if (!target || target.disabled) return;
+  e.preventDefault();
+  if (target.matches("summary")) target.focus();
+  target.click();
+}
+
 function panel(title, content, actions = "") {
   hover.hidden = true;
   drawer.innerHTML = `<div class="panelhead"><h2 id="panelTitle">${escape(title)}</h2><span class="space"></span>${closeBtn}</div>
         <div class="panelbody">${content}</div>${actions ? '<div class="panelend">' + actions + "</div>" : ""}`;
   $("close").onclick = () => drawer.close();
+  setPanelKeys();
   if (!drawer.open) drawer.showModal();
   $("close").focus();
 }
 drawer.onclick = (e) => {
-  if (e.target === drawer && e.detail > 0 && e.clientX < drawer.getBoundingClientRect().left) drawer.close();
+  if (e.target === drawer && e.detail > 0 && e.clientX < drawer.getBoundingClientRect().left)
+    drawer.close();
 };
 function lastChange(c) {
   return c.id + (c.new === null ? " deleted" : " edited") + " · " + c.reason;
@@ -571,7 +655,8 @@ const stamp = (t) =>
         .replace("T", " ")
         .replace("Z", " UTC")
     : "Not recorded";
-const button = (id, label, cls = "") => `<button id="${id}" class="${cls}">${escape(label)}</button>`;
+const button = (id, label, cls = "") =>
+  `<button id="${id}" class="${cls}">${escape(label)}</button>`;
 const label = (id, title) => `<label for="${id}">${escape(title)}</label>`;
 const area = (id, title, value = "", rows = 3) =>
   label(id, title) + `<textarea rows="${rows}" id="${id}">${escape(value)}</textarea>`;
@@ -586,6 +671,8 @@ const when = (title, person, at) =>
   `<p class="sub">${escape(title)} · ${escape(person || "Unknown")} · ${escape(person === "Unknown (batch)" ? date(at) + " UTC" : stamp(at))}</p>`;
 function record(p) {
   const req = p.fulfillmentRequest;
+  if (!req && !p.record && !p.note && !p.outcome && !p.signers.some((s) => s.result || s.resultAt))
+    return "<section><h3>Fulfillment</h3><p>No result recorded yet.</p></section>";
   return `<section><h3>Fulfillment · ${escape(p.record?.id || "Imported record")}</h3>
     ${outcome(p)}${when("Recorded", p.record?.actor, p.record?.at)}
     ${when("Requested", req?.actor, req?.at)}
@@ -621,7 +708,11 @@ function timeline(id) {
         .join("") || "No matching events.";
   };
   draw();
-  $("eventSearch").oninput = draw;
+  $("eventSearch").oninput = () => {
+    draw();
+    setPanelKeys();
+  };
+  setPanelKeys();
   $("seeChanges").onclick = changes;
   if (id) $("allEvents").onclick = () => timeline();
   $("download").onclick = () => {
@@ -646,7 +737,7 @@ function queue() {
           (
             p,
           ) => `<section><h3>${escape(p.id)} · ${escape(p.deletion ? "Deletion" : p.request?.type || requestType(p))}</h3><p>${escape(p.text)}</p>
-    <p class="sub">${escape(p.deletion ? personLabel(p.deletion.role, p) : p.request?.names.map((n) => personLabel(n,p)).join(", ") || "Ready to request")}</p>
+    <p class="sub">${escape(p.deletion ? personLabel(p.deletion.role, p) : p.request?.names.map((n) => personLabel(n, p)).join(", ") || "Ready to request")}</p>
     <button data-pick="${escape(p.id)}">${p.request || p.deletion ? "Review" : "Open promise"}</button></section>`,
         )
         .join("") || "<section>No requests due.</section>"),
@@ -662,8 +753,8 @@ function inspect(p) {
   const d = p.deletion,
     req = p.request;
   const pending = d
-    ? `<section><h3>Deletion pending · ${escape(personLabel(d.role,p))}</h3><p>${escape(d.reason)}</p>${when("Requested", d.actor, d.at)}
-    ${active.demo ? '<p class="sub">Review as ' + escape(personLabel(d.role,p)) + ' in this simulation.</p><div class="actions">' + button("approveDelete", "Approve deletion", "danger") + button("declineDelete", "Decline") + "</div>" : "<p>Waiting for the assigned signer’s local approval.</p>"}
+    ? `<section><h3>Deletion pending · ${escape(personLabel(d.role, p))}</h3><p>${escape(d.reason)}</p>${when("Requested", d.actor, d.at)}
+    ${active.demo ? '<p class="sub">Review as ' + escape(personLabel(d.role, p)) + ' in this simulation.</p><div class="actions">' + button("approveDelete", "Approve deletion", "danger") + button("declineDelete", "Decline") + "</div>" : "<p>Waiting for the assigned signer’s local approval.</p>"}
     ${button("withdrawDelete", "Withdraw request")}</section>`
     : "";
   panel(
@@ -676,13 +767,13 @@ function inspect(p) {
     ${pending}
     ${p.phase !== "approval" ? "<section><h3>Evidence required</h3><p>" + escape(p.need || "Signed result") + "</p></section>" + record(p) : ""}
     <section><h3>Signatures</h3>${signatures(p)}
-    ${req ? `<div class="alert">${escape(req.type)} signatures requested from ${escape(req.names.map((n) => personLabel(n,p)).join(", "))}${when("Requested", req.actor, req.at)}</div>` : ""}
+    ${req ? `<div class="alert">${escape(req.type)} signatures requested from ${escape(req.names.map((n) => personLabel(n, p)).join(", "))}${when("Requested", req.actor, req.at)}</div>` : ""}
     ${
       req && active.demo && !d
         ? options(
             "role",
             "Review as demo signer",
-            req.names.map((n) => [n, personLabel(n,p)]),
+            req.names.map((n) => [n, personLabel(n, p)]),
           ) +
           '<div class="actions">' +
           button("sign", "Sign (demo)", "primary") +
@@ -701,7 +792,9 @@ function inspect(p) {
       (report && !d && p.phase !== "approval"
         ? button("result", p.note ? "Edit fulfillment" : "Add fulfillment")
         : "") +
-      (report && !d && !req && requestType(p) ? button("request", "Request signatures", "primary") : ""),
+      (report && !d && !req && requestType(p)
+        ? button("request", "Request signatures", "primary")
+        : ""),
   );
 
   $("rowHistory").onclick = () => timeline(p.id);
@@ -725,9 +818,19 @@ function inspect(p) {
   for (const kind of ["approveDelete", "declineDelete", "withdrawDelete", "sign", "refuse"]) {
     if ($(kind))
       $(kind).onclick = () => {
-        const reason = kind === "refuse" ? prompt("Reason for declining") : "";
-        if (reason === null) return;
-        save({ kind, id: p.id, role: $("role")?.value, requestId: d?.id || req?.id, reason });
+        const role = $("role")?.value;
+        const requestId = d?.id || req?.id;
+        if (kind === "refuse") {
+          form(
+            p,
+            "Decline " + p.id,
+            sub(personLabel(role, p)) + area("reason", "Reason for declining"),
+            "Decline",
+            () => ({ kind, role, requestId, reason: $("reason").value }),
+          );
+          return;
+        }
+        save({ kind, id: p.id, role, requestId, reason: "" });
       };
   }
 }
@@ -824,7 +927,7 @@ function deleteForm(p) {
       options(
         "reviewer",
         "Approval required from",
-        p.signers.map((s) => [s.name, personLabel(s.name,p)]),
+        p.signers.map((s) => [s.name, personLabel(s.name, p)]),
       ) +
       area("reason", "Why should this promise be removed?") +
       '<p class="sub">The promise stays visible and completion is blocked until review. Approved deletions stay in history.</p>',
@@ -916,8 +1019,8 @@ const commands = {
   R: "Request signatures",
   Q: "Requests",
   Delete: "Request deletion",
-  "A / D": "Approve or decline while reviewing a demo request",
-  W: "Withdraw deletion request",
+  "Underlined letter": "Use a button in the open window, outside input fields",
+  "↑ / ↓ in a window": "Move between repeated actions or records",
   H: "History",
   T: "Edited and deleted",
   K: "Check details",
@@ -945,16 +1048,16 @@ help.onclick = () =>
       .join(""),
   );
 document.addEventListener("keydown", (e) => {
-  if (busy || e.altKey || e.isComposing) return;
+  if (busy || e.defaultPrevented || e.altKey || e.isComposing) return;
   const key = e.key.toLowerCase();
   if (e.ctrlKey || e.metaKey) {
-    if (key === "enter" && drawer.open && $("save")) {
+    if (!e.repeat && key === "enter" && drawer.open && $("save")) {
       e.preventDefault();
       $("save").click();
     }
     return;
   }
-  if (e.target.matches("textarea,input,select,[contenteditable=true]")) {
+  if (e.target.matches("textarea,input,select") || e.target.isContentEditable) {
     if (key === "escape" && !drawer.open) {
       e.target.blur();
       hover.hidden = true;
@@ -967,27 +1070,16 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   if (drawer.open) {
-    if (e.key === "Enter" && drawer.querySelector("#save") && document.activeElement.id === "close") {
+    if (
+      e.key === "Enter" &&
+      drawer.querySelector("#save") &&
+      document.activeElement.id === "close"
+    ) {
       e.preventDefault();
       return;
     }
     if (e.repeat) return;
-    const control = {
-      e: "edit",
-      delete: "remove",
-      f: "result",
-      r: "request",
-      w: "withdrawDelete",
-      a: $("approveDelete") ? "approveDelete" : "sign",
-      d: $("declineDelete") ? "declineDelete" : "refuse",
-      h: "rowHistory",
-      c: "comment",
-      x: "download",
-    }[key];
-    if (control && $(control)) {
-      e.preventDefault();
-      $(control).click();
-    }
+    handlePanelKey(e, key);
     return;
   }
   const rows = main.querySelectorAll("tr[data-id]"),

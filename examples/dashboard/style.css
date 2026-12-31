@@ -523,13 +523,13 @@ tbody tr[data-id]:focus {
 .portfolio td {
   height: 78px;
 }
-.portfolio th {
+:is(.portfolio, .sortable) th {
   height: 39px;
 }
-.portfolio th[scope] {
+:is(.portfolio, .sortable) th[scope] {
   padding: 0;
 }
-.portfolio th button {
+:is(.portfolio, .sortable) th button {
   width: 100%;
   height: 100%;
   padding: 0 9px;
@@ -541,36 +541,36 @@ tbody tr[data-id]:focus {
   color: inherit;
   background: transparent;
 }
-.portfolio th:first-child button {
+:is(.portfolio, .sortable) th:first-child button {
   padding-left: 16px;
 }
-.portfolio th button:hover,
-.portfolio th button:focus-visible {
+:is(.portfolio, .sortable) th button:hover,
+:is(.portfolio, .sortable) th button:focus-visible {
   background: var(--pale);
 }
-.portfolio th[aria-sort] {
+:is(.portfolio, .sortable) th[aria-sort] {
   color: var(--blue);
 }
-.portfolio th button span::before,
-.portfolio th button span::after {
+:is(.portfolio, .sortable) th button span::before,
+:is(.portfolio, .sortable) th button span::after {
   content: "";
   display: block;
   border-inline: 4px solid transparent;
   opacity: 0.55;
 }
-.portfolio th button span::before {
+:is(.portfolio, .sortable) th button span::before {
   border-bottom: 5px solid currentColor;
   margin-bottom: 2px;
 }
-.portfolio th button span::after {
+:is(.portfolio, .sortable) th button span::after {
   border-top: 5px solid currentColor;
 }
-.portfolio th[aria-sort] button span::before,
-.portfolio th[aria-sort] button span::after {
+:is(.portfolio, .sortable) th[aria-sort] button span::before,
+:is(.portfolio, .sortable) th[aria-sort] button span::after {
   opacity: 1;
 }
-.portfolio th[aria-sort="ascending"] button span::after,
-.portfolio th[aria-sort="descending"] button span::before {
+:is(.portfolio, .sortable) th[aria-sort="ascending"] button span::after,
+:is(.portfolio, .sortable) th[aria-sort="descending"] button span::before {
   display: none;
 }
 .portfolio .name {
@@ -1046,25 +1046,99 @@ tr.picked td:first-child {
     width: 104px;
   }
 }
-nav button {color: var(--muted)}
-nav button.current {color:var(--blue)}
-#people {border-left:1px solid var(--line);border-radius:0;padding-left:14px}
-.directory .box {margin-top:22px}
-.directory #search {width:210px}
-.directory .key-table {overflow:auto}
-.directory td {height:clamp(40px, calc((100dvh - 322px) / 10), 59px);font-size:14px}
-.directory .portrait {flex-shrink:0}
-.directory code, .panelbody code {display:block;font:13px/1.5 ui-monospace,monospace;white-space:normal;overflow-wrap:anywhere;color:#374a69}
-.panelbody code {background:#f3f6fb;border-radius:6px;padding:10px;margin:8px 0 16px}
-#publicFile {padding:12px;background:#f6f8ff}
-#keyPreview {margin-top:20px}
-@media(max-width:720px) {
-  #people {padding-left:5px}
-  nav {gap:4px}
-  .directory .tools {gap:10px}
-  .directory #search {width:145px}
-  .directory .actions {flex-wrap:wrap}
+nav button {
+  color: var(--muted);
 }
-@media(max-width:460px) {
-  header .brand{font-size:0;gap:0}
+nav button.current {
+  color: var(--blue);
+}
+#people {
+  border-left: 1px solid var(--line);
+  border-radius: 0;
+  padding-left: 14px;
+}
+.directory .box {
+  margin-top: 22px;
+}
+.directory #search {
+  width: 210px;
+}
+.directory .key-table {
+  overflow: auto;
+}
+.directory td {
+  height: clamp(40px, calc((100dvh - 322px) / 10), 59px);
+  font-size: 14px;
+}
+.directory .portrait {
+  flex-shrink: 0;
+}
+.directory code,
+.panelbody code {
+  display: block;
+  font:
+    13px/1.5 ui-monospace,
+    monospace;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #374a69;
+}
+.panelbody code {
+  background: #f3f6fb;
+  border-radius: 6px;
+  padding: 10px;
+  margin: 8px 0 16px;
+}
+#publicFile {
+  padding: 12px;
+  background: #f6f8ff;
+}
+#keyPreview {
+  margin-top: 20px;
+}
+@media (max-width: 720px) {
+  #people {
+    padding-left: 5px;
+  }
+  nav {
+    gap: 4px;
+  }
+  .directory .tools {
+    gap: 10px;
+  }
+  .directory #search {
+    width: 145px;
+  }
+  .directory .actions {
+    flex-wrap: wrap;
+  }
+}
+@media (max-width: 460px) {
+  header .brand {
+    font-size: 0;
+    gap: 0;
+  }
+}
+
+#drawer u {
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1.5px;
+  text-decoration-skip-ink: none;
+}
+#close kbd {
+  line-height: 1.25;
+  font-size: 12px;
+}
+#drawer [data-mnemonic]:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: 2px;
+}
+#drawer [data-repeat]:not(.key-target) u {
+  text-decoration: none;
+}
+#drawer .key-target {
+  color: var(--blue);
+}
+#drawer button[data-mnemonic] {
+  gap: 0;
 }

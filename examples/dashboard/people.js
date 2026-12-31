@@ -1,4 +1,17 @@
 let directoryUsers = [];
+const peopleSort = { key: "name", descending: false };
+const peopleColumns = {
+  name: "Name",
+  title: "Title",
+  public_key: "Public key · Ed25519",
+  profile: "Profile",
+};
+function comparePeople(a, b) {
+  const { key, descending } = peopleSort;
+  const order =
+    key === "public_key" ? a[key].localeCompare(b[key]) : titleOrder.compare(a[key], b[key]);
+  return (descending ? -order : order) || titleOrder.compare(a.name, b.name);
+}
 
 function personLabel(name, row) {
   const signer = row?.signers.find((s) => s.name === name);
@@ -11,9 +24,10 @@ function personLabel(name, row) {
 function showPeople(users) {
   directoryUsers = users;
   const mine = users.find((person) => person.mine);
-  const people = [...users, ...samplePeople].sort(
-    (a, b) => Number(!!b.mine) - Number(!!a.mine) || titleOrder.compare(a.name, b.name),
-  );
+  const people = [...users, ...samplePeople].map((p) => ({
+    ...p,
+    profile: p.demo ? "Demo" : p.mine ? "You" : "Uploaded",
+  }));
   main.className = "list directory";
   main.innerHTML = `
     <h1>People &amp; keys (${people.length})</h1>
@@ -22,18 +36,19 @@ function showPeople(users) {
       <div class="tools"><h2>Directory</h2><div class="actions">${search}
         ${preview ? "" : button("uploadKey", mine ? "Replace my key" : "Upload my public key", "primary")}
       </div></div>
-      <div class="key-table"><table>
+      <div class="key-table"><table class="sortable">
         <colgroup><col style="width:21%"><col style="width:22%"><col><col style="width:110px"><col style="width:32px"></colgroup>
-        <thead><tr><th>Name</th><th>Title</th><th>Public key · Ed25519</th><th>Profile</th><th></th></tr></thead>
+        <thead><tr>${sortHeaders(peopleColumns, peopleSort)}<th></th></tr></thead>
         <tbody id="body"></tbody>
       </table></div>
     </div>
     <div class="caption">Select a person to view the key ID, download their .pub file or review previous keys. Demo profiles use fictional public keys.</div>`;
   $("search").placeholder = "Find a person, title or key";
-  bindTable(
+  const update = bindTable(
     (q) =>
       people
         .filter((p) => [p.name, p.title, p.public_key].join(" ").toLowerCase().includes(q))
+        .sort(comparePeople)
         .map((p) => {
           const initials = p.name
             .split(/\s+/)
@@ -44,11 +59,12 @@ function showPeople(users) {
           <td><div class="flex"><span class="portrait">${escape(initials)}</span><b class="clip">${escape(p.name)}</b></div></td>
           <td title="${escape(p.title)}">${escape(p.title)}</td>
           <td><code>${p.public_key}</code></td>
-          <td>${p.demo ? pill("neutral", "Demo") : pill("before", p.mine ? "You" : "Uploaded")}</td>
+          <td>${pill(p.demo ? "neutral" : "before", p.profile)}</td>
           <td class="arrow">›</td></tr>`;
         }),
     (hex) => personProfile(people.find((p) => p.public_key === hex)),
   );
+  bindSort(peopleSort, update);
   if (!preview) $("uploadKey").onclick = () => uploadPublicKey(mine);
   window.scrollTo(0, 0);
 }
@@ -61,7 +77,7 @@ async function personProfile(p) {
       ${p.demo ? pill("neutral", "Fictional profile") : sub("Uploaded " + stamp(p.at))}
      </section>
      <section><h3>Ed25519 public key</h3><code>${p.public_key}</code>
-       <h3>Key ID</h3><code>${file.keyid}</code>
+       <h3>Key ID</h3><code>${file.keyid}</code><span id="copyStatus" role="status"></span>
      </section>
      ${
        p.history?.length
@@ -82,13 +98,13 @@ async function personProfile(p) {
   $("copyPublic").onclick = async () => {
     try {
       await navigator.clipboard.writeText(p.public_key);
-      $("copyPublic").textContent = "Copied";
+      $("copyStatus").textContent = "Copied";
     } catch {
       const range = document.createRange();
       range.selectNodeContents(drawer.querySelector("code"));
       getSelection().removeAllRanges();
       getSelection().addRange(range);
-      $("copyPublic").textContent = "Press Ctrl / ⌘ + C";
+      $("copyStatus").textContent = "Press Ctrl / ⌘ + C";
     }
   };
   $("downloadPublic").onclick = () => {
