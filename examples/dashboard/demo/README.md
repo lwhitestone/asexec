@@ -2,7 +2,11 @@
 
 [Watch the 60-second video](AsExec.mp4) · [Try the practice exercise](../../google_docs_demo/QUICKSTART.md)
 
-Your team has a risk plan. How do you know everyone followed it?
+Who's responsible for each step of the risk plan? How do you know it was done?
+Each person signs a promise, then signs the evidence that shows they kept it.
+
+Use the dashboard or ask an agent through MCP for any step. Switch between
+them whenever you like. Both update the same record.
 
 This example follows one promise. The experiment lead signs the ten-second
 limit before the run, then checks and signs the shutdown log afterward.
