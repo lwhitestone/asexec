@@ -62,7 +62,9 @@ the signed limit and signed the evidence. Both statuses turned green.
 
 The video shows one Codex session and one browser session. Codex sent requests
 through MCP. The browser picked up each change automatically. The video
-shortens waits and adds captions below the screen and highlights around clicks.
+shortens waits. An illustrated experiment lead explains each step in a speech
+bubble. The portrait, commentary, pointer highlights and soft click sounds
+were added to the recording. The walkthrough works with the sound off.
 
 A local worker scored batches of answers. We timed the interval from sending
 STOP until the worker exited successfully. The shutdown log recorded 24 ms,
