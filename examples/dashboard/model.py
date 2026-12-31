@@ -315,7 +315,7 @@ def snapshot(path):
     require(len({r["id"] for r in data["rows"]}) == len(data["rows"]), "Duplicate promise")
     for row in data["rows"]:
         require(row["phase"] in ("approval", "before", "post"), "Invalid timing")
-        if row["phase"] == "post":
+        if row["phase"] == "post" and row.get("outcome"):
             row["outcome"] = "simulated"
     return dict(
         data,

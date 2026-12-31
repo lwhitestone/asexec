@@ -133,6 +133,23 @@ def test_snapshot_cannot_close(tmp_path):
     assert b"</script>" not in page([run]).split(b"const preview=")[1].split(b";\n")[0]
 
 
+def test_unsigned_snapshot_keeps_post_run_results_pending(tmp_path):
+    path = tmp_path / "draft.json"
+    row = dict(
+        id="P1",
+        phase="post",
+        text="Report outcome",
+        note="",
+        need="Report",
+        signers=[dict(name="Ada", status="pending", result="")],
+        outcome="",
+    )
+    path.write_text(json.dumps(dict(id="draft", rows=[row])))
+    (run,) = Portfolio([path]).load()
+    assert not run["pre"] and not run["post"]
+    assert run["rows"] == [row] and run["events"][0]["after"] == row
+
+
 def test_private_api(tmp_path):
     path = tmp_path / "example.json"
     path.write_text(json.dumps(dict(id="demo", rows=[])))

@@ -18,7 +18,8 @@ const date = (t) =>
         minute: "2-digit",
       })
     : "—";
-const phases = { before: "Pre-run", post: "Post-run", approval: "Sign only" };
+const phases = { before: "Pre-run", post: "Post-run", approval: "Pre-run · signatures only" };
+const due = (row) => (row.phase === "post" ? "post" : "before");
 const phaseHelp = {
   approval: "Promise signatures alone complete this row before the run.",
   before: "Record the result and any required evidence, then get the result signed before the run.",
@@ -50,10 +51,10 @@ const sub = (text) => '<div class="sub clip">' + escape(text) + "</div>";
 const closeBtn = '<button id="close" aria-label="Close">×</button>';
 const search = '<input type="search" id="search" aria-label="Search" placeholder="Search">';
 const stages = {
-  review: "Needs review",
+  review: "Pre-run incomplete",
   pre: "Pre-run complete",
-  open: "Awaiting closeout",
-  closed: "Closed",
+  open: "Post-run incomplete",
+  closed: "Post-run complete",
 };
 const stage = (r) =>
   r.stopped ? "review" : r.post ? "closed" : r.finished ? "open" : r.pre ? "pre" : "review";
@@ -159,7 +160,7 @@ function portfolio() {
     ["#d68b22", "#414bcc", "#7880a6", "#0b9568"][i],
   ]);
   main.innerHTML = `
-        <h1>Experiments (${runs.length})</h1><p class="sub">Promise and evidence checks across runs. All times UTC.</p>
+        <h1>Experiments (${runs.length})</h1><p class="sub">Each experiment counts once, under its current stage. All times UTC.</p>
         <div class="stats">${items.map(([name, n, color]) => `<div class="stat"><div class="flex"><span class="dot" style="background:${color}"></span>${name}</div><strong>${n}</strong></div>`).join("")}</div>
         <div class="box"><div class="tools"><h2>All runs</h2><div class="actions">${search}
         <select id="scope" aria-label="Filter runs"><option value="all">All stages</option>${Object.entries(
@@ -168,10 +169,10 @@ function portfolio() {
           .map(([k, v]) => `<option value="${k}">${v}</option>`)
           .join("")}</select></div></div>
         <div style="overflow:auto"><table class="portfolio"><colgroup>
-        <col><col style="width:140px"><col style="width:115px"><col style="width:115px"><col style="width:140px"><col style="width:160px"><col style="width:36px">
+        <col><col style="width:165px"><col style="width:115px"><col style="width:115px"><col style="width:140px"><col style="width:160px"><col style="width:36px">
         </colgroup><thead><tr><th>Experiment</th><th>Stage</th><th>Pre-run done</th><th>Post-run done</th>
         <th>Promises signed</th><th>Register read · UTC</th><th></th></tr></thead><tbody id="body"></tbody></table></div></div>
-        <div class="caption">Pre-run checks cover every promise signature and all required pre-run evidence. Only a completed run can pass post-run checks.</div>`;
+        <div class="caption">Pre-run checks cover all promise signatures and required pre-run results. After a run finishes, post-run checks stay incomplete until all required results, evidence and signatures are verified.</div>`;
   const update = bindTable(
     (q) =>
       runs
@@ -205,7 +206,7 @@ function outcome(row) {
   if (row.request) return state("before", "Requested");
   if (row.edited) return state("wait", "Needs review");
   if (row.phase === "approval")
-    return approved(row) ? state("good", "Approved") : state("wait", "Pending");
+    return approved(row) ? state("good", "Approved") : state("wait", "Signatures only");
   if (row.outcome === "simulated") return state("before", "Simulated");
   if (row.record && !done(row) && row.outcome === "fulfilled") return state("wait", "Needs signature");
   if (done(row)) return state("good", "Fulfilled");
@@ -254,6 +255,18 @@ function signerDecision(row, s, result) {
 function rowSignatures(row, result, day) {
   if (result && row.phase === "approval") return '<span class="muted">N/A</span>';
   if (!row.signers.length) return '<span class="muted">Unassigned</span>';
+  if (active.demo && row.signers.every((s) => signerDecision(row, s, result).label === "Pending")) {
+    const names = row.signers.map((s) => s.name).join(", ");
+    const requested = result ? row.fulfillmentRequest : row.promiseRequest;
+    const label = requested ? "Pending" : "Not requested";
+    return (
+      '<div class="signatures"><span class="signature-name">' +
+      escape(names) +
+      '</span><span class="muted">' +
+      label +
+      "</span></div>"
+    );
+  }
   return (
     '<div class="signatures">' +
     row.signers
@@ -287,7 +300,7 @@ function registerRow(row, day) {
   return `<tr tabindex="0" data-id="${escape(row.id)}">
         <td class="id">${escape(row.id)}</td>
         <td title="${escape(row.text)}">${row.edited ? '<span class="tag wait">Edited</span> ' : ""}${escape(row.summary || row.text)}</td>
-        <td title="${phaseHelp[row.phase]}"><span class="tag ${escape(row.phase)}">${phases[row.phase]}</span></td>
+        <td title="${phaseHelp[row.phase]}"><span class="tag ${due(row)}">${phases[due(row)]}</span></td>
         <td>${rowSignatures(row, false, day)}</td>
         <td>${outcome(row)}</td>
         <td>${
@@ -299,13 +312,24 @@ function registerRow(row, day) {
                 '">' +
                 escape(row.note.replace(/^SIMULATED EVIDENCE ONLY\s*—\s*/i, "")) +
                 "</button>"
-              : '<span class="muted">Pending</span>'
+              : '<span class="muted" title="' +
+                escape(row.need || "Signed result") +
+                '">Pending</span>'
         }</td>
         <td>${rowSignatures(row, true, day)}</td>
         <td class="arrow">›</td></tr>`;
 }
 function detail() {
   const r = active;
+  const reviewing =
+    r.demo &&
+    r.events.some((e) => e.kind === "extract") &&
+    !r.events.some((e) => e.kind === "request");
+  const notice = reviewing
+    ? "Step 1 · Review promises and signers · Simulation"
+    : r.draft
+      ? "Changes in review"
+      : r.notice;
   const day = signatureDay(r.rows);
   const dateLabel = day ? shortDay(day) + " UTC" : "UTC";
   const prior = r.rows.filter((p) => p.phase === "before");
@@ -338,7 +362,7 @@ function detail() {
     ? `<a target="_blank" rel="noreferrer" href="https://docs.google.com/document/d/${r.doc}/edit">Google Doc ↗</a>`
     : "";
   main.innerHTML = `<div class="heading"><div class="title"><h1 class="clip" title="${escape(r.title)}">${escape(r.title)}</h1>
-        ${sub("Register v" + r.version + " · " + (r.draft ? "Changes in review" : r.notice))}</div>
+        ${sub("Register v" + r.version + " · " + notice)}</div>
         <div class="gates">${gates.map(([title, yes, info], i) => `<button class="gate" data-check="${i}"><div style="text-align:left"><b>${title}</b><small>${info}</small></div>${flag(yes, i && !r.finished)}</button>`).join("")}</div></div>
         <div class="box"><div class="tools"><div class="filters">${Object.entries({
           all: "All promises",
@@ -353,7 +377,7 @@ function detail() {
           .join("")}</div>
         <div class="actions">${search}<button id="history">History</button>${link}<button id="queue">Requests (${r.rows.filter((p) => p.deletion || p.request).length})</button>${r.editable ? '<button id="add" class="primary">+ Promise</button>' : ""}</div></div>
         <div class="scroll"><table><colgroup><col class="id-col"><col><col style="width:86px"><col class="signed-col"><col style="width:129px"><col style="width:14%"><col class="signed-col"><col style="width:23px"></colgroup>
-        <thead><tr><th>ID</th><th>${r.demo ? "Promise summary" : "Promise"}</th><th>Result due</th><th>Promise signatures · ${dateLabel}</th><th>Fulfillment</th><th>Evidence</th><th>Fulfillment signatures · ${dateLabel}</th><th></th></tr></thead>
+        <thead><tr><th>ID</th><th>${r.demo ? "Promise summary" : "Promise"}</th><th>Due</th><th>Promise signatures · ${dateLabel}</th><th>Fulfillment</th><th>Evidence</th><th>Fulfillment signatures · ${dateLabel}</th><th></th></tr></thead>
         <tbody id="body"></tbody></table></div>
         <div class="historyline"><button id="changes">Edited &amp; deleted (${r.history.length})</button>
         <span class="clip">${escape(r.history.length ? lastChange(r.history.at(-1)) : "No changes to this register")}</span><span class="space"></span>
@@ -499,7 +523,7 @@ function timeline(id) {
     id ? id + " history" : "History",
     `<section><h3>${escape(r.title)} · UTC</h3>
     ${input("eventSearch", "Filter by promise, actor, evidence or action")}
-    ${r.demo ? '<p class="sub">Batch requests use the Doc timeline. Signing times come from individual records when available.</p>' : ""}</section>
+    ${r.demo && !r.events.some((e) => e.kind === "extract") ? '<p class="sub">Batch requests use the Doc timeline. Signing times come from individual records when available.</p>' : ""}</section>
     <section class="timeline" id="entries"></section>`,
     button("download", "Export audit JSON") +
       button("seeChanges", "Edited & deleted") +
@@ -567,7 +591,8 @@ function inspect(p) {
     : "";
   panel(
     "Promise " + p.id,
-    `<section><span class="tag ${p.phase}">${phases[p.phase]}</span>
+    `<section><span class="tag ${due(p)}">${phases[p.phase]}</span>
+    ${p.clauses?.length ? "<small>Source · " + escape(p.clauses.join(", ")) + "</small>" : ""}
     <h2>${escape(p.text)}</h2>${outcome(p)}
     <p class="sub">${phaseHelp[p.phase]}</p>
     ${p.promiseRequest ? when("Promise signatures requested", p.promiseRequest.actor, p.promiseRequest.at) : ""}</section>
@@ -647,8 +672,10 @@ function promiseForm(p) {
       (p
         ? area("reason", "Why is it changing?") +
           '<p class="sub">Changing the wording requires fresh signatures.</p>'
-        : options("phase", "Result due", Object.entries(phases), "before") +
-          '<p class="sub" id="phaseHelp">' + phaseHelp.before + "</p>" +
+        : options("phase", "Due", Object.entries(phases), "before") +
+          '<p class="sub" id="phaseHelp">' +
+          phaseHelp.before +
+          "</p>" +
           input("names", "Required signers, separated by commas") +
           '<div id="requirement">' +
           input("need", "Evidence required") +
