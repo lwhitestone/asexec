@@ -6,7 +6,9 @@ from .policy import require
 
 LEGACY_TIMED = ["Promise", "Who signs", "Commitment", "Fulfillment"]
 TIMED = ["Promise", "Who signs", "Fulfillment"]
-SIGNATURES = ["Promise", "Promise signatures", "Fulfillment", "Fulfillment signatures"]
+OLD_SIGNATURES = ["Promise", "Promise signatures", "Fulfillment", "Fulfillment signatures"]
+SIGNATURES = ["Promise", "Promise signatures", "Evidence", "Evidence signatures"]
+SIGNATURE_HEADERS = (SIGNATURES, OLD_SIGNATURES)
 GUIDE = (
     "✓ opens a signed promise. Add the outcome and evidence below the timing. "
     "The last column links to signed results."
@@ -64,9 +66,7 @@ def status(names, count, evidence):
 
 PENDING = " · Pending"
 SIGNED = " ✓"
-APPROVAL_ONLY = (
-    "No fulfillment signature required. Promise signatures alone complete this approval."
-)
+APPROVAL_ONLY = "N/A · Promise signatures complete this approval."
 
 
 def promise_suffix(name, url):
@@ -239,7 +239,7 @@ def add_link(result, field, offset, label, target):
 def author_links(grid):
     """Author cells include the promise and timing. Name links and result lines are generated."""
     result = []
-    split = headers(grid) == SIGNATURES
+    split = headers(grid) in SIGNATURE_HEADERS
     for row in populated(grid)[1:]:
         cells = row["tableCells"]
         pid = value(cells[0]).split()[0]
@@ -311,7 +311,8 @@ def decode(table, ranges, proofs=None, notes=None):
     grid = [[value(c) for c in row["tableCells"]] for row in physical]
     require(
         grid
-        and grid[0] in (SIGNATURES, TIMED, LEGACY_TIMED, HEADER, [*HEADER[:2], "Required evidence"])
+        and grid[0]
+        in (*SIGNATURE_HEADERS, TIMED, LEGACY_TIMED, HEADER, [*HEADER[:2], "Required evidence"])
         and all(len(row) == len(grid[0]) for row in grid),
         "Restore the promise columns and header row",
     )
@@ -328,7 +329,7 @@ def decode(table, ranges, proofs=None, notes=None):
             "Ambiguous source reference",
         )
         sources[pid] = clauses
-    split = grid[0] == SIGNATURES
+    split = grid[0] in SIGNATURE_HEADERS
     rows = []
     for i, row in enumerate(grid[1:], 1):
         action, names, *tail = row
@@ -397,7 +398,7 @@ def decode(table, ranges, proofs=None, notes=None):
             if signed or results:
                 proofs[pid] = [signed, results]
         if not timing:
-            require(evidence in BY_LABEL, f"Review fulfillment timing for {pid}")
+            require(evidence in BY_LABEL, f"Review evidence timing for {pid}")
             timing = BY_LABEL[evidence]
             commitment, separator, detail = commitment.partition(NEEDED)
             evidence = (
@@ -447,7 +448,7 @@ def headers(grid):
 
 def display_matches(grid, rows, proofs):
     """An unlinked checkmark or a changed caption must also be repaired on refresh."""
-    if headers(grid) != SIGNATURES:
+    if headers(grid) not in SIGNATURE_HEADERS:
         return True
     for row, item in zip(populated(grid)[1:], rows, strict=True):
         _, names, _, results = row["tableCells"]
@@ -542,7 +543,7 @@ def record_links(tab, grid, delta, proofs, rows):
             pos = end
 
     header = headers(grid)
-    split = header == SIGNATURES
+    split = header in SIGNATURE_HEADERS
     for row, item in reversed(list(zip(populated(grid)[1:], rows, strict=True))):
         _, names, count, *rest = row["tableCells"]
         results = rest[0] if rest and not split else count

@@ -3,6 +3,8 @@
 **Pre-registered attestations for AI executions: tamper-evident, non-repudiable, and
 independently verifiable.**
 
+[Experiment dashboard](examples/dashboard/README.md) · [Google Docs quickstart](examples/google_docs_demo/QUICKSTART.md) · [Signing rules](examples/google_docs_demo/SPECIFICATION.md)
+
 ## Overview
 
 ### How it works in 100 seconds

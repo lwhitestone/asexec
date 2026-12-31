@@ -1,188 +1,193 @@
-# Local experiment dashboard
+# Experiment dashboard
 
-With Node.js 22 and Python 3.12+ available on Linux, from the checkout root, point the dashboard at one or more private
-[Risk Plan Signing](../google_docs_demo/README.md) work directories. Each needs
-a saved practice or document commitments register.
+One operator can manage a team register from the browser or from the
+[agent CLI](#agent-commands). Signers can work offline. The same workspace
+stores the requests, signed decisions, evidence and history.
+Use this for a new register. Existing Google Docs signing sessions keep
+their [document workflow](../google_docs_demo/README.md).
 
-```sh
-uv run python -m examples.dashboard --work "$work"
-uv run python -m examples.dashboard --work "$work" --work "$second_work" --port 8790
-```
+## Start locally
 
-Open the private link printed by the command. A fresh access token is generated
-on each start. Keep the terminal open and stop with Ctrl+C. The browser stores
-the token in this tab and removes it from the address bar. The server listens
-only on 127.0.0.1. No remote fonts, analytics or external scripts are loaded.
-
-Node runs the same offline editing rules used by the private web preview.
-No npm install is required. The dashboard reads only the paths you supply.
-
-## People and public keys
-
-Open **People & keys** or press **P**. Press **U** to upload your AsExec
-Ed25519 `.pub` file, full name and title. The directory starts in name order.
-Select any column heading to sort, then
-select it again to reverse the order. Select a person to inspect their
-key ID, download the public file or review replacements. The browser checks
-the public file before sending it. The server repeats the format and key ID
-checks. Never upload a private signing key.
-
-Each hosted account can add and replace its own entry. People with dashboard
-access can read the directory. The local server uses the operator's account
-and keeps `dashboard-directory.json` beside the first snapshot or in the
-first work directory. Local and hosted changes are separate.
-
-The ten example profiles use fictional keys. Uploaded names and titles are
-self-reported. Where a run provides a role, the details show that role first.
-Directory display names and keys do not establish identity, authorize signing
-or change an experiment's trusted signer registry.
-
-## Keyboard and review
-
-Press **?** for the full list. Use Up and Down to select, Enter to open, Escape
-to close and / to search. Use **N** to add a promise, **F** to record an
-outcome and evidence, **C** to attach a comment and **R** to request signatures.
-Use **Ctrl/Command + Enter** to confirm a form. Hover over evidence or focus
-its excerpt to read the full text. Open the promise for the complete record.
-
-Inside a panel, press the underlined letter to use an action. When two
-actions start with the same letter, one uses the next available letter.
-For repeated actions in Requests or History, use Up and Down to select a row.
-Letter shortcuts pause while a text field, file picker or select has focus.
-Tab moves to the next control and Escape closes the panel.
-
-The overview lists the most recently read register first. Click a column
-heading or focus it and press Enter or Space to sort. Repeat to reverse the
-order. Stage follows the workflow, and Promises signed uses the percentage
-of promises with all required signatures.
-
-The overview counts each experiment in one stage. The pre-run and post-run
-columns remain independent. **Q** lists outstanding requests. In a demo,
-choose a signer and sign or decline. Each action records the operator and
-the role separately. A single operator can simulate several people. These
-decisions do not generate AsExec signatures or send messages.
-
-For a native register, requests and results entered here are drafts. Apply
-promise changes, then use the existing AsExec review, report and signature
-workflow. Transfer the reviewed observations to the corresponding fulfillment
-cells. Confirm them using the normal [signing steps](../google_docs_demo/QUICKSTART.md).
-The web server never reads private keys. Refresh after native changes.
-
-Use **H** for history and **X** to export JSON while history is open. Each new
-dashboard change includes the run, sequence, time, actor, affected promise,
-before and after values and completion checks. A correction supersedes the
-previous result and its signatures. Comments leave both checks unchanged.
-The signed records, imported register and dashboard journal are separate.
-Older imports can lack a requester or an exact signing time. An audit export
-contains private register information. Keep it in protected storage.
-
-## Reading a register
-
-The overview lists the latest proposal and each recorded execution, including
-earlier attempts. Register read time is when AsExec recorded the proposal.
-Select a run to see who signed each promise and each fulfillment. The column
-headings show the common UTC date. Signatures from other days show their date
-inline. Hover over a name or open the row for full timestamp precision.
-Missing times stay unavailable. The request time never replaces a signing time.
-Use **History** for the same dated milestones as in the Doc. **Edited & deleted**
-shows earlier wording and local revision reasons. Earlier versions may include
-changes to timing, evidence, sources or assignments even when wording is identical.
-
-- **Pre-run complete** requires a reviewed register, all promise signatures,
-  and successful signed results with required evidence for every pre-run duty.
-  Approval-only promises need no second signature.
-- **Post-run complete** additionally requires a completed execution and successful
-  verified outcomes for every duty, bound to that run. A signed violation,
-  pending report or simulated closeout cannot satisfy it.
-
-**Refresh** rereads the local files and verifies the saved records using AsExec.
-The dashboard does not contact Google. An unsynced remote edit is invisible.
-Use the normal sync and verification workflow before making decisions. These
-summaries cannot authorize launch. Document commitments have no execution policy.
-
-For demonstrations, `--snapshot /private/example.json` accepts an illustrative
-register in a private directory. It displays reported signatures, never verifies
-them, marks later outcomes simulated and keeps post-run completion false. Keep
-these files private. A minimal example follows.
-
-```json
-{
-  "id": "example", "title": "Pump inspection", "version": 1,
-  "read": "2026-01-10T12:00:00Z", "checked": "2026-01-10T12:15:00Z",
-  "rows": [{
-    "id": "P1", "text": "Inspect the pump before starting.", "phase": "before",
-    "signers": [{"name": "Ari", "status": "approved", "result": "fulfilled"}],
-    "need": "Inspection log", "note": "Demo log 34 records a successful test.",
-    "outcome": "fulfilled"
-  }]
-}
-```
-
-## Revising a promise
-
-Choose **Edit** or press Delete and give a reason. Delete creates a request
-for a named signer. The promise remains active and completion is blocked.
-The requester can withdraw the request. The signer can decline or approve.
-In a native workspace, review and sign the specific decision at the terminal
-using the assigned signer’s registered local key.
+Follow [Connect once](../google_docs_demo/README.md#connect-once) to set up
+Python, the Codex CLI and Google Drive. From the checkout root on Linux, run
 
 ```sh
-uv run python -m examples.dashboard.decide --work "$work" P2
+umask 077
+export BOARD="$HOME/.asexec/experiments"
+uv run python -m examples.dashboard --workspace "$BOARD"
 ```
 
-An approved deletion moves the old row to the bottom and preserves its
-evidence and signatures in history. The underlying plan still requires review.
-A local demo operator may possess multiple keys. Separate custody of keys and
-enforcement of independent human approval are company deployment requirements.
+Open the private loopback link printed by the server. Leave the terminal open.
+Reuse the same directory across runs. The link contains a fresh access token.
+The dashboard removes it from the address bar and retains it in the current tab.
+The operator uses the local OS account. There is no separate dashboard password.
+Anyone with access to that account or the private workspace is trusted as
+an administrator. Keep team private keys on separate signer devices.
 
-Both checks turn false for the draft. Prior signatures remain historical.
-Completed and interrupted runs are frozen. The local journal lives in
-`dashboard-changes.json` in the work directory or beside a snapshot as
-`*.changes.json`. It is for transparency and provides no signing authority.
-A draft cannot change the original run or prevent another operator from using it.
+## Workflow
 
-For a saved AsExec workspace, review the proposed register locally first.
-The second command writes the reviewed draft to the private Google Doc.
-It uses the normal Google connection and requires the token from the first command.
+| Button | What to do |
+| --- | --- |
+| 0 Add document | Enter a name, a private single-tab Google Docs edit link, and Team or Demo. Each submission starts a distinct experiment. |
+| 1 Extract | Have the connected Codex agent read the plan and propose promises, source references, signers, deadlines and evidence. Fresh reviews must agree three times in a row. Check the notes and compare the list to the document. |
+| 2 Request | Edit assignments and timing, then accept the entire register and request promise signatures. Check the Requests list. No email is sent. |
+| 3 Sign promises | Review and approve or decline each assigned promise. A signature-only approval needs no evidence. Every post-run promise must also be signed now. |
+| 4 Pre-run evidence | Record the outcome and observed facts for each pre-run check. Inspect the report and accept it to request evidence signatures. Team evidence is screened by Codex. |
+| 5 Sign pre-run | Review and sign the pre-run evidence. Signing a failed check records the failure. |
+| 6 Check readiness | Verify the source and signatures. Resolve any gaps. Launch remains blocked. |
+| 7 Post-run evidence | In Team, record the ID, end time and report reference for an independently authorized, completed run. In Demo, start a simulation. This freezes pre-run inputs. Record and review the evidence, then request signatures. |
+| 8 Sign post-run | Verify each outcome and the run reference, then sign or decline. |
+| 9 Verify | Check the document, public keys, decisions and report. Review remaining failures. Simulation verification stays separate from real post-run completion. |
+
+Press a number on the detail page to open that step. Hover a button for help.
+Use D on Experiments to add a document, P for People, arrow keys to move,
+Enter to open, and ? for all shortcuts. Dialogs underline their shortcuts.
+To correct a pending decision, finish or decline the request, then request
+again after review. A re-request after a decline reopens that row for all
+its signers. Signed negative outcomes need corrected evidence and new signatures.
+
+**Pre-run complete** requires all current promise approvals, passing pre-run
+checks and every required evidence signature. **Post-run complete** also
+requires a recorded real run and passing signed post-run evidence.
+The dashboard verifies signed claims. Operators and signers are responsible
+for checking that the event actually happened, that linked material is genuine
+and that any external execution policy has been followed. Nothing here
+authorizes or starts a real experiment.
+
+### Demo
+
+Choose Demo in Step 0. Use the ten fictional names in People or edit the
+assignments. At the first signing step choose the separate
+`asexec-demo-keys.json` file supplied with this preview. It stays in this
+browser tab until reload. Select decisions individually or select all approvals,
+then click **Sign selected**. The browser signs with Ed25519 and sends decisions
+and signatures. Use **Fill simulated evidence** for missing entries only.
+These shared demo keys can represent any fictional signer. They confer no
+team authority. Do not use them as personal keys.
+
+### Team
+
+1. Each signer runs `uv run asexec keygen --out my-key` on their own device.
+   Keep `my-key` private. Share only `my-key.pub` with the operator.
+2. The operator can upload their own public file, name and job title in
+   **People & keys**. To stage each teammate's file use
+   `uv run python -m examples.dashboard.agent --workspace "$BOARD" enroll "Morgan Lee" "Safety lead" Morgan.pub`.
+   A name or key upload alone grants no authority.
+3. The administrator checks the full key ID with that person over an independent
+   trusted channel and runs
+   `uv run python -m examples.dashboard.agent --workspace "$BOARD" approveKey "$KEY_ID"`.
+   Use `revokeKey` with the same arguments to revoke. A replacement suspends
+   the previous key immediately and needs fresh approval. Historical decisions
+   remain available. Before recording a run, collect fresh signatures for affected decisions.
+   After that point pre-run approvals cannot be replaced. An invalidated
+   prerequisite leaves the gates closed and its history available.
+4. The operator exports each request from the signing step and transfers it
+   through an approved internal channel. The signer checks the exact person,
+   action, promise, experiment, version, evidence and run reference. On their
+   machine, from the same checkout, they run
+
+   ```sh
+   uv run python -m examples.dashboard.sign request.json --key my-key --out decision.json
+   ```
+
+   Type `approve` or `decline` after review. Use a distinct output filename
+   per request. Return only the decision files. The operator selects them in
+   the corresponding signing step and clicks **Verify & submit**.
+5. A wrong key, altered decision or stale request fails verification. The
+   signature establishes use of the enrolled key. Identity depends on the
+   administrator verifying who controls it. The signed time is the signer's
+   clock. History also records server receipt time.
+
+### Changes and history
+
+Open a row to add a comment, inspect every field or request deletion. Give
+a reason and choose an assigned signer. The row remains visible and blocks
+completion until the requester withdraws or the reviewer signs a decision.
+An approved deletion leaves a visible entry below the table. Adding, editing
+or deleting a promise creates a new register version. All promise signatures
+and evidence must be collected again. A corrected evidence entry invalidates
+that row's evidence signatures. A comment changes no approvals.
+
+Use **History** to filter events or export the complete experiment JSON.
+**Edited & deleted** shows prior text and reasons. The record contains signer
+decisions, requests and timestamps. The workspace owner can change local files.
+Use access controls, backups and a separate append-only archive for independent
+audit retention. A changed source detected during verification requires a new
+register. The dashboard leaves the Google Doc unchanged.
+
+## Agent commands
+
+Run in the same private workspace. The open browser checks for updates every
+three seconds. Close a dialog to see a newer revision. Submitting a stale
+revision fails. Each command below reads a new snapshot or writes one action.
 
 ```sh
-uv run python -m examples.dashboard.apply --work "$work"
-uv run python -m examples.dashboard.apply --work "$work" --confirm "$review_token"
+uv run python -m examples.dashboard.agent --workspace "$BOARD" view
+uv run python -m examples.dashboard.agent --workspace "$BOARD" do < action.json
+uv run python -m examples.dashboard.agent --workspace "$BOARD" packet "$RUN" P1 "Morgan Lee" promise > request.json
 ```
 
-If the Doc has changed or the register contains result notes or author links,
-reconcile the changes directly in Docs to preserve them. Update the underlying
-plan if a duty has changed or been retired. Deleting a row cannot waive a duty.
-Follow the [sync and review steps](../google_docs_demo/QUICKSTART.md) for the
-new register and fresh signatures, then refresh the dashboard. A snapshot has
-no linked signing workspace and cannot be applied.
+For Step 0 supply `{"kind":"document","url":"<Google Docs URL>","title":"Alarm test","demo":false}`.
+For subsequent actions include the current `run` ID and **run** `revision` from
+`view`, for example `{"kind":"extract","run":"<id>","revision":1}`.
+Read the returned register before taking another step. Wait for the human's
+review at each acceptance or decision.
 
-## Private hosted preview
+| kind | Additional fields |
+| --- | --- |
+| extract, verifyPre, verifyPost | None |
+| request | phase of promise, before or post, and accept set to true after review |
+| decide | decisions array of the returned signed decision objects |
+| result | id, outcome (fulfilled, violated, blocked or not verified), note, and reason for corrections |
+| beginPost | reference and finished (ISO 8601 timestamp with time zone) for an external run, omitted for Demo |
+| simulate | phase of before or post in Demo only |
+| add, edit | text, names separated by commas, phase of approval, before or post, need, clauses separated by spaces, plus id and reason for edits |
+| delete | id, role (assigned name), reason |
+| withdrawDelete | id |
+| comment | id, note |
 
-The private Sites deployment runs the same actions against a copy of the
-register. Its worker stores an insert-only sequence of events in D1, with one
-sequence per run. Conflicting edits require a refresh. The site owner can
-run through demo decisions without access to the machine or signing keys.
-The database is separate from the local journal. The application provides
-no update or removal endpoint for audit entries. This does not prevent a
-database administrator from modifying storage.
+Packet kinds are `promise`, `evidence` and `delete`. Codex proposes duties and
+screens team evidence. Deterministic code handles key enrollment, reviews,
+signing requests, signature verification, history and gates. The agent cannot
+sign on a person's behalf without their private key.
 
-The portable worker source and table definition live in `sites/`. Its build
-consumes `actions.js`, `directory.js`, rendered `dashboard.html` from `page(hosted=True)` and
-an explicitly selected `registers.json` array of private display data. Keep
-these generated inputs and the resulting bundle out of GitHub. The hosted
-runtime must enforce owner-only access and inject the authenticated identity.
-Changing the initial register under an existing journal needs reconciliation.
+## Private deployment and limits
 
-## Company deployment
+The local server binds only to 127.0.0.1. The hosted preview is restricted
+to its owner by Sites sign-in. Its outbound relay uses a separately pinned
+machine key, platform service access and an owner ID. It mirrors a compressed
+copy of the dashboard and queues actions for the local Python agent.
+The agent host must stay online with access to the source document and
+Codex. If the host stops, the saved view can be stale. Restart the relay
+with fresh Sites service access after a restart or credential expiry. Never
+publish this owner-only configuration publicly.
 
-Keep this single-user preview off shared networks. For a company service, use
-a private subnet and internal HTTPS gateway with no public listener. Restrict
-ingress to managed devices through company networking or VPN. Require corporate
-SSO with MFA and check experiment membership and viewer, editor or signer rights
-on every request. Separate the dashboard from private signing keys. Record edits
-and decisions with user identity in an independently protected audit log. Review
-the data sent to Docs and any model providers before using company information.
+For company use, keep the operator workstation private and exchange request
+and decision files internally. For shared network access, deploy behind
+corporate SSO and a private network or VPN, enforce membership and roles on
+every request, and use a least-privileged document account. This build does
+not include a multi-user network gateway. Confirm company approval for
+sending the plan and team evidence to Codex and for any hosted storage.
+See [OWASP authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html)
+and [PyNaCl signature verification](https://pynacl.readthedocs.io/en/latest/signing/).
 
-See [NIST SP 800-207](https://csrc.nist.gov/pubs/sp/800/207/final) and the
-[OWASP authorization guide](https://cheatsheetseries.owasp.org/cheatsheets/Authorization_Cheat_Sheet.html).
+## Earlier document sessions
+
+`uv run python -m examples.dashboard --work "$work"` opens an existing
+Google Docs practice workspace with its original review journal. It requires
+Node.js 22. The older `--snapshot` option is for offline rehearsals.
+Neither writes into the managed board. Use the dashboard agent commands
+above for two-way sync. The original document CLI has its own review tokens,
+file formats and publication process.
+
+## Testing
+
+Run `uv run pytest tests/google_docs_demo/test_board.py` for request
+validation, stale revisions, signed deletions, changed sources and key rotation.
+For browser coverage, prepare the repository's `.venv` and use a Python
+environment with Playwright and Chromium installed. Run
+`python tests/google_docs_demo/dashboard_browser.py` from the repository root.
+The test uses an isolated workspace, deterministic document and model fixtures,
+the actual HTTP server, browser signing, the offline signer and command-line
+key approval and revocation. It creates temporary demo keys unless you pass
+the matching fictional kit path as its only argument.

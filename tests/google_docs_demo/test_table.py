@@ -123,12 +123,12 @@ def test_timed_register_ignores_forged_counts_and_preserves_result_requirements(
         ),
     ]
     grid = table.cells(rows)
-    assert grid[0] == ["Promise", "Promise signatures", "Fulfillment", "Fulfillment signatures"]
+    assert grid[0] == ["Promise", "Promise signatures", "Evidence", "Evidence signatures"]
     assert grid[1] == [
         "P1\nApprove plan",
         "Pat · Pending",
         "Fulfilled when everyone listed has signed.",
-        "No fulfillment signature required. Promise signatures alone complete this approval.",
+        "N/A · Promise signatures complete this approval.",
     ]
     assert grid[2] == [
         "P2\nTest stop\nEvidence needed · Log",

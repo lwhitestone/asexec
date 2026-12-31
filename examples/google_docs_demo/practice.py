@@ -123,7 +123,7 @@ def fulfillments(app, phase, accept=None):
     due = records.due(s, phase)
     notes = {pid: n for pid, n in page.result_notes.items() if pid in due}
     outcomes, evidence, missing = reviews.checked(
-        app.work, "fulfillment cells", lambda: records.inspect_results(s, phase, notes)
+        app.work, "evidence cells", lambda: records.inspect_results(s, phase, notes)
     )
     reasons = []
     if not due:
@@ -146,7 +146,7 @@ def fulfillments(app, phase, accept=None):
             )
         if not path.exists() and phase == "before":
             decision = app.check()
-            expected = ["Pre-run fulfillment pending"]
+            expected = ["Pre-run evidence pending"]
             if s.get("signers"):
                 expected.append(NO_EXECUTION)
             if decision["reasons"] != expected:
@@ -155,10 +155,10 @@ def fulfillments(app, phase, accept=None):
             for pid in app.evidence_gaps(s, phase, outcomes, evidence):
                 missing[pid] = REPORT_HELP
     if missing:
-        reasons.append("Complete the Fulfillment column for " + ", ".join(missing))
+        reasons.append("Complete the Evidence column for " + ", ".join(missing))
     token = digest([s, phase, notes]) if not reasons else None
     if accept and token:
-        require(accept == token, "Fulfillment changed. Check again before requesting.")
+        require(accept == token, "Evidence changed. Check again before requesting.")
         app.report(
             "author" if "signers" in s else "john",
             phase=phase,
@@ -236,7 +236,7 @@ def report(app, phase):
                     live.get("links") == (original or {}).get("links", []), "Review changed links"
                 )
                 continue
-            require(live == original, f"Review changed Fulfillment for {pid}")
+            require(live == original, f"Review changed Evidence for {pid}")
             additions[pid] = "Reported · " + status + ("\n" + text if text and not live else "")
         reviewed = reviews.checked(app.work, "display results", lambda: additions)
         current = current.add_results(app.google, reviewed)
@@ -331,7 +331,7 @@ def guide(app, args, sign, verify):
                 decision = app.check()
                 display(app, 6, decision, checkpoint=False)
                 require(
-                    decision["reasons"] == ["Pre-run fulfillment pending"],
+                    decision["reasons"] == ["Pre-run evidence pending"],
                     " ".join(decision["reasons"]),
                 )
                 report(app, "before")

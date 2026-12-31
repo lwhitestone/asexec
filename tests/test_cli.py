@@ -1456,7 +1456,7 @@ def test_verify_lists_rejected_preregistrations(tmp_path, key, prereg, capsys):
     assert block.splitlines() == [
         f"  {cli.NO} prereg {pre_ref} is NOT a commitment: invalid signature",
         f"    keyid        : {mani['dsse']['signatures'][0]['keyid']}",
-        f"    {cli.NO} postreg {post_ref} does NOT count toward fulfillment: "
+        f"    {cli.NO} postreg {post_ref} does NOT count toward completion: "
         "the pre-registration's signature is invalid",
     ]
     assert "=== notarization-only" not in out

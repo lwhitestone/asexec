@@ -348,6 +348,15 @@ def task(plan, previous=None, proposed=None, *, people=None, commitments=False):
                 job["source_names_only"] = True
     else:
         job["stop_coverage"] = STOP_COVERAGE
+        job["topic_rules"] = {
+            pid: dict(
+                clauses=clauses.split(),
+                actors=actors.split(),
+                evidence=EVIDENCE[pid],
+                applies=CONDITIONS.get(pid, "Before each launch"),
+            )
+            for pid, (_, clauses, actors) in TOPICS.items()
+        }
     return (HERE / ("extract.md" if flexible else "agent.md")).read_text(), job
 
 

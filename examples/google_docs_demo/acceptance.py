@@ -11,7 +11,7 @@ STEPS = [
     "John requested internal signatures locally. Responses are pending. No messages were sent.",
     "Internal records passed integrity checks. Missing external consent blocked the fixture.",
     "John switched to an isolated local clone. All approvals need review, including P2.",
-    "The clone has the required records. Fulfillment is pending. Safety remains unproven.",
+    "The clone has the required records. Evidence is pending. Safety remains unproven.",
     "The local fixture finished. Each signer reported their own outcomes for this execution.",
 ]
 STATUS = [
@@ -437,7 +437,7 @@ def display(app, n, decision=None, *, checkpoint=True):
         if decision and "changed_fulfillments" in decision:
             require(
                 decision["notes_digest"] == digest(page.result_notes),
-                "Fulfillment changed. Verify again.",
+                "Evidence changed. Verify again.",
             )
         if page.grid:
             # Names, results and supporting notes already link to their files in the table.

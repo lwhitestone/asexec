@@ -1142,3 +1142,61 @@ nav button.current {
 #drawer button[data-mnemonic] {
   gap: 0;
 }
+
+.workflow {
+  display: flex;
+  gap: 4px;
+  overflow: auto;
+  margin: 0 0 6px;
+  padding: 1px;
+}
+.workflow button {
+  white-space: nowrap;
+  flex: 1;
+  height: 30px;
+  font-size: 12px;
+  padding: 2px 5px;
+  border: 1px solid #dfe2ef;
+  background: white;
+  color: #394260;
+}
+.workflow button b {
+  color: #555cc1;
+  margin-right: 2px;
+}
+.workflow button:hover,
+.workflow button.next {
+  background: #eeefff;
+  border-color: #757ee4;
+  color: #303ba3;
+}
+.panelbody #error:not(:empty) {
+  position: sticky;
+  bottom: 0;
+  background: #fff2dc;
+  padding: 10px;
+}
+@media (min-width: 1101px) {
+  main:has(.workflow) .scroll {
+    max-height: calc(100dvh - 260px);
+  }
+}
+@media (min-width: 1101px) and (max-height: 820px) {
+  main:has(.workflow) .scroll {
+    max-height: calc(100dvh - 231px);
+  }
+  main:has(.workflow) .scroll td {
+    height: clamp(19px, calc((100dvh - 266px) / 25), 23px);
+    padding-block: 0;
+  }
+}
+
+@media (min-width: 1101px) and (max-width: 1350px) {
+  .workflow button {
+    font-size: 11px;
+    padding-inline: 2px;
+  }
+  .workflow {
+    gap: 2px;
+  }
+}

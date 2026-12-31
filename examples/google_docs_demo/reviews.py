@@ -94,8 +94,18 @@ def inspect(step, source, candidate):
         return policy.ask(EVIDENCE, source, EvidenceReview)
     if step == "proposal":
         instructions, inputs = source
+        contract = PROPOSAL
+        if "topic_rules" in inputs:
+            contract = """Review the fixed thirteen-topic exercise against topic_rules.
+Check the proposal against the supplied plan and the extraction instructions.
+Keep exactly P1 through P13. Keep all timing, roles, clauses and evidence
+as configured, even across phases. Do not split or expand configured topics.
+Correct any departures. Use upsert and remove only for necessary corrections.
+For unchanged fields return null and empty edits. A correctly flagged
+mapping issue needs no revision. Do not paraphrase adequate text.
+"""
         return policy.ask(
-            AUDIT + PROPOSAL + instructions,
+            AUDIT + contract + instructions,
             dict(inputs=inputs, candidate=candidate),
             Revision,
         )

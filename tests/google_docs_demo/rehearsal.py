@@ -91,7 +91,7 @@ def check_fulfillment_request(g, page, call, verify, guard):
     assert sent == dict(ready, requested=True)
     requested = docs.Page(g.read(page.doc))
     assert set(requested.proofs["P1"][1]) == {"Evidence · Pre-run"}
-    assert "Fulfillment signatures requested" in requested.part(docs.UPDATE)
+    assert "Evidence signatures requested" in requested.part(docs.UPDATE)
     assert not verify("requested-only", "pre", 2)["ready"]
     call(
         "sign-check",
@@ -257,8 +257,8 @@ def exercise(out):
         assert [table.value(cell) for cell in header] == [
             "Promise",
             "Promise signatures",
-            "Fulfillment",
-            "Fulfillment signatures",
+            "Evidence",
+            "Evidence signatures",
         ]
         for idx, name in enumerate(("Casey", "Morgan"), 1):
             _, who, evidence, signature = complete.native_grid["tableRows"][idx]["tableCells"]
@@ -374,7 +374,7 @@ def exercise(out):
         assert timeline.startswith("Register v3 ")
         assert "Verified 4 signatures. 2 promises fulfilled." in timeline.splitlines()[1]
         assert timeline.count("Ran the local test.") == 2 and "v2 ·" in timeline
-        assert "Missing results for P1." in timeline and "Fulfillment changed" in timeline
+        assert "Missing results for P1." in timeline and "Evidence changed" in timeline
         assert final.proofs.keys() == complete.proofs.keys() and final.proofs != complete.proofs
         events = [json.loads(line) for line in call("history", "history").splitlines()]
         checks = [e for e in events if e.get("operation") == "check" and e["event"] == "finish"]

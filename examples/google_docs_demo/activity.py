@@ -15,7 +15,7 @@ def checked(result, s):
     if result.get("document_matches") is False:
         return "Plan or promises changed. Signatures out of date."
     if changed := result.get("changed_fulfillments"):
-        return "Fulfillment changed. Review " + ", ".join(changed) + "."
+        return "Evidence changed. Review " + ", ".join(changed) + "."
     if "document_matches" in result and result["document_matches"] is None:
         return "Could not check the current Doc."
     if result.get("ready"):
@@ -44,11 +44,11 @@ def checked(result, s):
     if "Unreviewed register" in result["reasons"]:
         return "Register awaiting review."
     if result.get("commitments_verified"):
-        return "Promises signed. Execution blocked. Check fulfillment separately."
-    if result["reasons"] == ["Pre-run fulfillment pending"]:
+        return "Promises signed. Execution blocked. Check evidence separately."
+    if result["reasons"] == ["Pre-run evidence pending"]:
         return "Promises signed. Pre-run results pending."
     if any(" result signature from " in reason for reason in result["reasons"]):
-        return "Fulfillment signatures requested."
+        return "Evidence signatures requested."
     if "pending" in result.get("statuses", {}).values():
         return "Promise signatures pending."
     return "Verification failed. Ask the agent for details."

@@ -110,7 +110,7 @@ supporting material in evidence. Never invent an attachment, report or log.
 For work without a required supporting record use exactly "Signed result".
 If the duty is to archive or file something, retain that item in the action.
 Do not invent a separate receipt, upload or copy in the register.
-The four columns are Promise, Promise signatures, Fulfillment and Fulfillment
+The four columns are Promise, Promise signatures, Evidence and Evidence
 signatures. Give signer names only. The tool displays the verified signatures.
 Keep signature counts out of the table. State what must be true and any record
 explicitly required. Keep an actual result separate from a proposal. Avoid repeating
@@ -143,3 +143,10 @@ A change to a link requires review of the affected field. Never visit the link
 or assume what it contains. A deletion in the table alone does not retire a duty in the plan. If the
 intent is ambiguous, flag it for the author. Distinguish producing a
 separate document from doing the underlying work.
+
+Check each clause again after drafting. Even for one owner, make a separate
+promise for each deadline. For example, confirm staffing and backup coverage
+before launch in one row. Record any handover during the run in a second
+row due after the run, including what to record if no handover occurs when
+the plan specifies that. Keep the trigger and deadline explicit. Use the
+name of the plan or artifact instead of vague words like "same" or "this".

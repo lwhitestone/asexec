@@ -20,7 +20,7 @@ from .model import snapshot, summarize, workspace
 HERE = Path(__file__).parent
 
 
-def page(preview=None, *, hosted=False):
+def page(preview=None, *, hosted=False, managed=False):
     html = (HERE / "index.html").read_text()
     data = json.dumps(preview).replace("<", r"\u003c")
     return (
@@ -29,6 +29,8 @@ def page(preview=None, *, hosted=False):
         .replace("/* ACTIONS */", (HERE / "actions.js").read_text())
         .replace("/* DIRECTORY */", (HERE / "directory.js").read_text())
         .replace("/* PEOPLE */", (HERE / "people.js").read_text())
+        .replace("/* MANAGED */", json.dumps(managed or hosted))
+        .replace("/* WORKFLOW */", (HERE / "workflow.js").read_text())
         .replace("/* APP */", (HERE / "app.js").read_text())
         .replace("/* DATA */", data)
     ).encode()
@@ -155,8 +157,14 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Host") != host:
             return self.reply(403, b"{}")
         if not write and self.path in ("/", "/?view=people"):
-            return self.reply(200, page(), "text/html")
-        if self.path not in ("/runs", "/people"):
+            return self.reply(
+                200, page(managed=getattr(self.server, "managed", False)), "text/html"
+            )
+        if self.path not in (
+            ("/board", "/status")
+            if getattr(self.server, "managed", False)
+            else ("/runs", "/people")
+        ):
             return self.reply(404, b"{}")
         if not secrets.compare_digest(
             self.headers.get("Authorization", "").encode(), b"Bearer " + self.server.token.encode()
@@ -171,15 +179,35 @@ class Handler(BaseHTTPRequestHandler):
                 ):
                     return self.reply(403, b"{}")
                 length = int(self.headers["Content-Length"])
-                policy.require(0 < length <= 49152, "Invalid request size")
+                policy.require(
+                    0 < length <= (180000 if getattr(self.server, "managed", False) else 49152),
+                    "Invalid request size",
+                )
                 edit = json.loads(self.rfile.read(length))
                 policy.require(isinstance(edit, dict) and bool(edit), "Invalid edit")
             app = self.server.portfolio
+            if getattr(self.server, "managed", False):
+                if edit:
+                    rid = app.execute(edit, getuser())
+                    return self.reply(200, json.dumps(dict(run=rid)).encode())
+                view = app.view(getuser())
+                if self.path == "/status":
+                    view = dict(revision=view["revision"])
+                return self.reply(200, json.dumps(view).encode())
             data = app.directory(edit) if self.path == "/people" else app.load(edit)
             self.reply(200, json.dumps(data).encode())
         except policy.RuleError as exc:
             self.reply(409, json.dumps(dict(error=str(exc))).encode())
-        except (OSError, ValueError, KeyError, TypeError, IndexError):
+        except (
+            OSError,
+            ValueError,
+            KeyError,
+            TypeError,
+            IndexError,
+            subprocess.SubprocessError,
+            RuntimeError,
+            AttributeError,
+        ):
             self.reply(409, b'{"error":"Check the workspace or wait for sync, then refresh."}')
 
     def do_GET(self):
@@ -193,15 +221,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--work", action="append", type=Path, default=[])
     parser.add_argument("--snapshot", action="append", type=Path, default=[])
+    parser.add_argument("--workspace", type=Path)
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
-    paths = [p.resolve(strict=True) for p in args.snapshot + args.work]
-    if not paths or any(not (p / "session.json").is_file() for p in args.work):
-        parser.error("Supply saved --work directories or --snapshot JSON")
-    app = Portfolio(paths)
-    if not app.load():
-        parser.error("Sync a register before opening it")
+    if args.workspace:
+        from .board import Board
+
+        if args.work or args.snapshot:
+            parser.error("Choose the shared workspace or legacy snapshots")
+        app = Board(args.workspace)
+    else:
+        paths = [p.resolve(strict=True) for p in args.snapshot + args.work]
+        if not paths or any(not (p / "session.json").is_file() for p in args.work):
+            parser.error("Supply saved --work directories or --snapshot JSON")
+        app = Portfolio(paths)
+        if not app.load():
+            parser.error("Sync a register before opening it")
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        server.managed = bool(args.workspace)
         server.portfolio = app
         server.token = secrets.token_urlsafe(32)
         print(f"http://127.0.0.1:{server.server_port}/#{server.token}", flush=True)

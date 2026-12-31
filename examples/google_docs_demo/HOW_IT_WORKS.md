@@ -1,5 +1,18 @@
 # How Risk Plan Signing works
 
+## The dashboard and the agent
+
+[Dashboard steps 0–9](../dashboard/README.md#workflow) and the
+[dashboard agent](../dashboard/README.md#agent-commands) operate on the same
+workspace. The agent reads the linked plan, proposes duties and checks team
+evidence. The operator approves each request. Signers review exact requests
+on their own devices and return signed decisions. The server verifies the
+assigned public key, version and content before updating either completion
+indicator. Signed declines and signed failures remain visible. An edited
+promise starts a new register version. Demo evidence always stays simulated.
+
+## The document CLI
+
 [Quickstart](QUICKSTART.md) · [Commands](README.md#run-with-an-agent) · [Specification](SPECIFICATION.md)
 
 **AsExec is an open-source library that links a signed promise to a signed
@@ -17,7 +30,7 @@ are met. Signing a document never starts or authorizes an experiment.
 | 1. Review | Read the plan and propose one row per duty. Show the source, signer, timing, evidence and any gaps. Nothing is signed. |
 | 2. Request | Check the accepted register and create local requests for that version. No emails go out. |
 | 3. Sign | Record a separate signed decision for each person and promise. Approval alone is complete once everyone required approves. |
-| 4. Report | Check pre-run outcomes and evidence before requesting result signatures. Freeze the reviewed report and link each signature to its promise. |
+| 4. Report | Check pre-run outcomes and evidence before requesting evidence signatures. Freeze the reviewed report and link each signature to its promise. |
 | 5. Verify | Compare the current Doc and setup with the signed version. Check the assigned keys, required signatures, saved files and outcomes. |
 | 6. Simulate later results (optional) | Prepare clearly labeled fictional results. After approval, sign and verify them separately. Actual post-run duties stay open. |
 
@@ -28,7 +41,7 @@ Suppose a safety engineer promises to test an emergency stop.
 1. **Promise signature** — “I’ll test the stop before launch.” AsExec signs a
    record that identifies the promise, the plan and setup, and what must be
    reported. This is a *preregistration*.
-2. **Fulfillment signature** — “It stopped in two seconds.” The same key signs
+2. **Evidence signature** — “It stopped in two seconds.” The same key signs
    the outcome, a fingerprint of the original promise record and a fingerprint
    of the report containing the evidence. This is a *postregistration*.
    The evidence needs no third signature.
@@ -39,7 +52,7 @@ happened or that the experiment is safe.
 
 ## Where does evidence go?
 
-In **Fulfillment**, keep the timing. Put the outcome on its own line and
+In **Evidence**, keep the timing. Put the outcome on its own line and
 the observation below it. For example, a fictional entry might read
 
 > Fulfilled<br>
@@ -72,7 +85,7 @@ Use that verifier again after a normal refresh to restore simulation links.
 The newest history line shows the last action, UTC time and version checked.
 The Doc may have changed since then. Refresh before relying on the display.
 
-Click a name under **Promise signatures** for the decision or **Fulfillment
+Click a name under **Promise signatures** for the decision or **Evidence
 signatures** for the result. A name typed into the Doc is never proof.
 The [private log](README.md#inspect-history-offline) retains individual actions.
 

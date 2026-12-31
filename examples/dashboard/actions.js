@@ -82,7 +82,8 @@ function applyEvent(r, event) {
   if (kind === "approveDelete" && !r.demo) r.retired = true;
   if (
     !r.demo &&
-    (["edit", "add", "approveDelete"].includes(kind) || (kind === "result" && after.phase !== "post"))
+    (["edit", "add", "approveDelete"].includes(kind) ||
+      (kind === "result" && after.phase !== "post"))
   )
     r.draft = true;
   r.events.push(event);
@@ -93,7 +94,10 @@ function transition(r, input, context) {
   const { kind, id } = input;
   const { actor, at, seq } = context;
   const row = r.rows.find((p) => p.id === id);
-  ensure(r.editable || (r.canReport && ["result", "request"].includes(kind)), "This run is frozen.");
+  ensure(
+    r.editable || (r.canReport && ["result", "request"].includes(kind)),
+    "This run is frozen.",
+  );
   ensure(kind === "add" || row, "Unknown promise.");
   const before = row ? structuredClone(row) : null;
   let p = structuredClone(before),
@@ -116,7 +120,8 @@ function transition(r, input, context) {
       break;
     }
     case "add": {
-      const next = Math.max(0, ...[...r.rows, ...r.history].map((x) => Number(x.id.slice(1)) || 0)) + 1;
+      const next =
+        Math.max(0, ...[...r.rows, ...r.history].map((x) => Number(x.id.slice(1)) || 0)) + 1;
       const names = [
         ...new Set(
           field(input.names, 500)
@@ -180,7 +185,10 @@ function transition(r, input, context) {
         "Choose an outcome.",
       );
       const note = field(input.note, 6000);
-      ensure(note !== p.note || input.outcome !== p.outcome, "Change the evidence or outcome first.");
+      ensure(
+        note !== p.note || input.outcome !== p.outcome,
+        "Change the evidence or outcome first.",
+      );
       const prior = !!p.note;
       if (prior) reason = field(input.reason, 500);
       p.note = note;
@@ -195,7 +203,7 @@ function transition(r, input, context) {
         delete s.resultBy;
         delete s.resultRequest;
       }
-      message = prior ? "Revised fulfillment" : "Recorded fulfillment";
+      message = prior ? "Revised evidence" : "Recorded evidence";
       break;
     }
     case "request": {
@@ -208,12 +216,19 @@ function transition(r, input, context) {
       recordId = p.record?.id || "";
       p.request = { id: ref, type, names, actor, at, recordId };
       p[type + "Request"] = structuredClone(p.request);
-      message = "Requested " + type + " signatures from " + names.join(", ");
+      message =
+        "Requested " +
+        (type === "promise" ? type : "evidence") +
+        " signatures from " +
+        names.join(", ");
       break;
     }
     case "sign":
     case "refuse": {
-      ensure(r.demo && p.request && p.request.id === input.requestId, "Review the current request.");
+      ensure(
+        r.demo && p.request && p.request.id === input.requestId,
+        "Review the current request.",
+      );
       const req = p.request;
       role = field(input.role, 80);
       ensure(req.names.includes(role), "Wrong reviewer.");
@@ -234,7 +249,12 @@ function transition(r, input, context) {
         });
       req.names = req.names.filter((n) => n !== role);
       if (!req.names.length) p.request = null;
-      message = (yes ? "Signed " : "Declined ") + req.type + " as " + role + " (demo)";
+      message =
+        (yes ? "Signed " : "Declined ") +
+        (req.type === "promise" ? req.type : "evidence") +
+        " as " +
+        role +
+        " (demo)";
       break;
     }
     case "delete": {

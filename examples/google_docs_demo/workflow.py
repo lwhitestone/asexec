@@ -734,7 +734,7 @@ class Workflow:
         packet = reviews.checked(self.work, "request", prepare)
         files = [("plan", s)]
         if policy.named_signers(s):
-            require(preflight is None, "Evidence is due only at fulfillment")
+            require(preflight is None, "Evidence is due only when reporting results")
         else:
             files.append(
                 (
@@ -1064,7 +1064,7 @@ class Workflow:
 
     @staticmethod
     def _compare_results(root, s, result, page, out):
-        """Keep authentic historical signatures separate from the current fulfillment cells."""
+        """Keep authentic historical signatures separate from the current evidence cells."""
         unsigned = page.result_notes.copy()
         changed = []
         for stage, name in (("before", "preflight"), ("post", "results")):
@@ -1085,7 +1085,7 @@ class Workflow:
         if changed:
             result["ready"] = False
             result["reasons"].append(
-                "Fulfillment changed for "
+                "Evidence changed for "
                 + ", ".join(changed)
                 + ". Restore the reviewed result or review a new version."
             )
@@ -1096,7 +1096,7 @@ class Workflow:
         records.validate_result(s, report, "before")
         require(
             not records.changed_notes(report, page.result_notes),
-            "Fulfillment changed. Review again.",
+            "Evidence changed. Review again.",
         )
         return report
 
@@ -1167,7 +1167,7 @@ class Workflow:
         if policy.named_signers(s) and (page.grid or doc_notes is not None):
             live = {pid: n for pid, n in page.result_notes.items() if pid in outcomes}
             require(
-                doc_notes == live, "Review the live Fulfillment cells before requesting signatures"
+                doc_notes == live, "Review the live Evidence cells before requesting signatures"
             )
             fields["doc_notes"] = live
         if phase == "before":
@@ -1240,14 +1240,14 @@ class Workflow:
             records.validate_result(s, report, "post")
             require(
                 not records.changed_notes(report, page.result_notes),
-                "Fulfillment changed. Review again.",
+                "Evidence changed. Review again.",
             )
         return report
 
     @history.operation
     def fulfill(self, actor, *, run=None, reviewed=None, phase="post", promise=None):
         s = self.select(run)["snapshot"]
-        require(phase in ("before", "post"), "Wrong fulfillment phase")
+        require(phase in ("before", "post"), "Wrong evidence phase")
         if phase == "before":
             require(s is self.snapshot, "Stale pre-run record")
             page = self._matches(s)

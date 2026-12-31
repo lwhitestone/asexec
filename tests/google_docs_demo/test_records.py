@@ -244,7 +244,7 @@ def test_i2_other_execution(ready, tmp_path):
     # Only P3 should be in doubt. Every other required result belongs to this run.
     for pid in records.due(s, "post", "john") - {"P3"}:
         other.fulfill("john", promise=pid)
-    # Supply a valid, same-key fulfillment of the old prereg in the new slot.
+    # Supply a valid, same-key evidence of the old prereg in the new slot.
     path = records.prefix(s) + "john-P3-post.json"
     oldfile = app.work / "files" / records.prefix(old) / "john-P3-post.json"
     shutil.copy(oldfile, work / "files" / path)

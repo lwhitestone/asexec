@@ -1,5 +1,10 @@
 # Risk Plan Signing
 
+For an interactive register, start with the [dashboard quickstart](QUICKSTART.md#use-the-dashboard).
+Use the [team signing guide](../dashboard/README.md#team) for separate
+private keys. The commands below apply to the standalone document workflow.
+Its **evidence** command also accepts the legacy spelling `fulfillments`.
+
 Turn an editable Google Doc into proposed responsibilities, collect local AsExec
 signatures and verify approvals and reported results.
 
@@ -10,7 +15,7 @@ a private Doc, checking pre-run results and optionally simulating later results.
 
 ## Documentation
 
-- [Experiment dashboard](../dashboard/README.md) shows signatures, fulfillment and history across runs.
+- [Experiment dashboard](../dashboard/README.md) shows signatures, evidence and history across runs.
 - [How it works](HOW_IT_WORKS.md) explains each step and what to do after edits.
 - [Commands](#run-with-an-agent) cover setup, signing, verification and recovery.
 - [Specification](SPECIFICATION.md) defines the rules and limits.
@@ -86,7 +91,7 @@ Do not upload the directory, the request list, or any keys.
 
 Resume the interrupted command after the uploads. For `sign --update`, resume
 with `verify --phase pre --update` so nobody has to sign twice. For
-`fulfillments --accept`, repeat the command with the same token. For Step 6,
+`evidence --accept`, repeat the command with the same token. For Step 6,
 run simulated verification after uploading the file requested by `sign --publish`.
 If a transfer was interrupted, resume first to get a fresh list of missing files. Never replay a previous batch. The
 CLI checks the Drive inventory and reads newly published records back
@@ -116,12 +121,12 @@ uv run python -m examples.google_docs_demo sign --work "$work" --phase pre \
 
 Skip Step 4 if no pre-run results are due. Otherwise enter each
 result below its timing in
-**Fulfillment**. Put the outcome on its own line, then give the simulated
+**Evidence**. Put the outcome on its own line, then give the simulated
 observations and any required evidence. Check the report before requesting
-any result signatures.
+any evidence signatures.
 
 ```sh
-uv run python -m examples.google_docs_demo fulfillments --work "$work" --phase before
+uv run python -m examples.google_docs_demo evidence --work "$work" --phase before
 ```
 
 To request signatures, resolve gaps and get the author's approval. Set `result_token`
@@ -129,7 +134,7 @@ to the reviewed report token. Use the actual signer and promise ID for
 each confirmed result. Repeat for each required signer.
 
 ```sh
-uv run python -m examples.google_docs_demo fulfillments --work "$work" --phase before --accept "$result_token"
+uv run python -m examples.google_docs_demo evidence --work "$work" --phase before --accept "$result_token"
 uv run python -m examples.google_docs_demo sign --work "$work" --actor "$signer" --promise "$pid" --phase before
 ```
 
@@ -301,7 +306,7 @@ asexec_demo sync
 6. Each actor uses `asexec_demo sign --phase post --actor jane` with their
    own name and types `fulfill` after review. Finish with
    `asexec_demo verify --phase post --update`. This checks every actor's
-   fulfillment, updates the Doc and exports the PDF.
+   evidence, updates the Doc and exports the PDF.
 
 For an agent-led review, give your local agent the work path and this instruction.
 
@@ -332,7 +337,7 @@ refuse changed inputs even before sync.
   evidence with its required signer and an additional reviewer. For example,
   append this row to the register, sync and review P14.
 
-| Promise | Promise signatures | Fulfillment | Fulfillment signatures |
+| Promise | Promise signatures | Evidence | Evidence signatures |
 | --- | --- | --- | --- |
 | P14 C4 Before each launch<br>Review the inventory together for synthetic identities and test credentials. | Alex Sample<br>Jane Doe | Inventory of tools, identities and credentials | |
 
@@ -374,7 +379,7 @@ Use only fictional material. Never enter credentials at a workflow prompt.
   (`launch(stop=True)`) or unknown attempt needs
   `restart_review("john", correction)` and fresh signatures on a new attempt.
   A later proposal leaves the old execution frozen. Use `run=` on the report,
-  fulfillment, publication and closeout operations to select it.
+  evidence, publication and closeout operations to select it.
 - Each signer commits separately to each promise on this plan and setup.
   For signing, `pre` means commitments, `before` signs a prerequisite result
   and `post` signs a later result. Use `verify --phase pre` for readiness.
@@ -382,7 +387,7 @@ Use only fictional material. Never enter credentials at a workflow prompt.
   Verify format, selfsig and content, plus chain and keyconsist for results.
   Only require complete when all items in that commitment are due.
   Native accounting can pass for blocked or violated outcomes. The application
-  reports accounting and fulfillment separately. No deadline or time witness
+  reports accounting and completion separately. No deadline or time witness
   is used. Signed `notes.signed_at` is an RFC 3339 UTC reading from the
   local clock. Retries keep the original signature and time.
 - The work directory holds private `keys/`, `session.json` (events, drafts,

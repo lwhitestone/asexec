@@ -317,6 +317,7 @@ def main():
         choices=[
             "history",
             "practice",
+            "evidence",
             "fulfillments",
             "demo",
             "sync",
@@ -360,6 +361,8 @@ def main():
     parser.add_argument("--update", action="store_true", help="publish and refresh on verify")
     parser.add_argument("--event", type=int, help="Read one full private history entry")
     args = parser.parse_args()
+    if args.operation == "evidence":
+        args.operation = "fulfillments"  # Stable operation in saved histories.
     if args.operation != "verify" and args.phase is None:
         args.phase = "pre"
     if args.promise is not None and (
@@ -371,7 +374,7 @@ def main():
     if args.actor and args.operation != "sign":
         parser.error("Use sign --actor for one person's decision")
     if args.accept and args.operation not in ("request", "sign", "practice", "fulfillments"):
-        parser.error("--accept requires request, sign, practice or fulfillments")
+        parser.error("--accept requires request, sign, practice or evidence")
     if args.update and args.operation not in ("verify", "sign"):
         parser.error("--update requires verify or sign")
     if args.operation == "history":
@@ -387,9 +390,9 @@ def main():
     if args.run_id and (args.operation != "verify" or args.update):
         parser.error("--run-id requires read-only verify")
     if args.phase == "before" and args.operation not in ("sign", "fulfillments"):
-        parser.error("Use sign or fulfillments --phase before or verify --phase pre")
+        parser.error("Use sign or evidence --phase before or verify --phase pre")
     if args.operation == "fulfillments" and args.phase == "pre":
-        parser.error("Use fulfillments --phase before or --phase post")
+        parser.error("Use evidence --phase before or --phase post")
     if args.commitments and args.operation != "sync":
         parser.error("Use sync --commitments")
     if args.reextract and args.operation != "sync":

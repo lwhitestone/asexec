@@ -491,7 +491,7 @@ def validate_result(s, report, phase):
             and notes.keys() == outcomes.keys()
             and outcomes == report["outcomes"]
             and evidence == report["evidence"],
-            "Fulfillment cells differ from the reviewed results",
+            "Evidence cells differ from the reviewed results",
         )
 
 
@@ -525,7 +525,7 @@ def verify(root, s, phase):
                     if outcome != "fulfilled"
                 )
             else:
-                reasons.append("Pre-run fulfillment pending")
+                reasons.append("Pre-run evidence pending")
         outcomes.update(dict.fromkeys(due(s, "approval"), "fulfilled"))
     else:
         valid_evidence = path.read_bytes() == serialize_canonical(checks(s))

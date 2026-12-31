@@ -1,5 +1,24 @@
 # Risk Plan Signing
 
+## Use the dashboard
+
+[Connect Google Drive](README.md#connect-once), then run
+`uv run python -m examples.dashboard --workspace "$HOME/.asexec/experiments"`.
+Open the private link and choose **0 Add document**. Choose Demo for the
+fictional keys or Team for individually approved keys.
+
+1. **Extract**, review the proposal, then **Request** and **Sign promises**.
+2. Record **Pre-run evidence**, review and request signatures, then **Sign pre-run**
+   and **Check readiness**. No experiment starts.
+3. Record an external run or start a simulation under **Post-run evidence**.
+   Review and request signatures, **Sign post-run**, then **Verify**.
+
+See [all ten dashboard buttons and team signing](../dashboard/README.md#workflow).
+The dashboard agent and browser share the same private register. It leaves
+the Doc untouched.
+
+## Use the document CLI
+
 [How it works](HOW_IT_WORKS.md) · [Commands](README.md#run-with-an-agent)
 
 Use a **private copy** of a fictional Google Doc. Give each duty a named
@@ -35,12 +54,12 @@ Check for missing or extra duties. Fix unclear assignments before continuing.
 Check **Promise signatures**. An approval is complete when everyone required
 has signed. Skip step 4 if no results are due before launch.
 
-**4. Report and sign pre-run results**
+**4. Record and sign pre-run evidence**
 
-> Check the pre-run Fulfillment entries. Show what’s missing. Wait before
+> Check the pre-run Evidence entries. Show what’s missing. Wait before
 > requesting signatures.
 
-Keep the timing in **Fulfillment**. Enter the outcome below it, then any
+Keep the timing in **Evidence**. Enter the outcome below it, then any
 required evidence on the next line. You can also dictate both to the agent.
 Use Fulfilled, Violated, Blocked or Not verified. Label fictional evidence
 as simulated. A link alone is insufficient.
@@ -48,7 +67,7 @@ as simulated. A link alone is insufficient.
 > Recheck the entries. Show me the report. After I approve it, request
 > signatures. Sign only the results I confirm, then refresh the Doc.
 
-Check **Fulfillment signatures** separately from the promise signatures.
+Check **Evidence signatures** separately from the promise signatures.
 
 **5. Verify the register**
 

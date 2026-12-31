@@ -26,7 +26,7 @@ function showPeople(users) {
   const mine = users.find((person) => person.mine);
   const people = [...users, ...samplePeople].map((p) => ({
     ...p,
-    profile: p.demo ? "Demo" : p.mine ? "You" : "Uploaded",
+    profile: p.demo ? "Demo" : p.status || (p.mine ? "You" : "Uploaded"),
   }));
   main.className = "list directory";
   main.innerHTML = `
@@ -74,10 +74,10 @@ async function personProfile(p) {
   panel(
     "Person details",
     `<section><h2>${escape(p.name)}</h2><p>${escape(p.title)}</p>
-      ${p.demo ? pill("neutral", "Fictional profile") : sub("Uploaded " + stamp(p.at))}
+      ${p.demo ? pill("neutral", "Fictional profile") : sub((p.status || "Uploaded") + " · " + stamp(p.at))}
      </section>
      <section><h3>Ed25519 public key</h3><code>${p.public_key}</code>
-       <h3>Key ID</h3><code>${file.keyid}</code><span id="copyStatus" role="status"></span>
+       <h3>Key ID</h3><code>${file.keyid}</code>${p.status ? jsonBlock("Key approval history", p.reviews) : ""}<span id="copyStatus" role="status"></span>
      </section>
      ${
        p.history?.length
@@ -122,14 +122,14 @@ async function personProfile(p) {
 function uploadPublicKey(mine) {
   panel(
     mine ? "Replace my public key" : "Upload my public key",
-    `<p>This profile belongs to your signed-in account. Everyone with dashboard access can see your name, title and public key.</p>
+    `<p>Your name, title and public key are visible to everyone with dashboard access. A workspace administrator must verify the key ID before you can sign.</p>
      ${input("personName", "Full name", mine?.name)}
      ${input("personTitle", "Job title", mine?.title)}
      <label for="publicFile">AsExec public key (.pub)</label>
      <input id="publicFile" type="file" accept=".pub">
      <p class="sub">Choose the .pub file created by AsExec. Keep your private key on your device.</p>
      <div id="keyPreview"></div>
-     ${mine ? '<p class="sub">The old key stays in your profile history. Existing signatures stay unchanged.</p>' : ""}
+     ${mine ? '<p class="sub">The old key stays in your profile history. Replacement requires approval. The previous key stops counting in managed registers.</p>' : ""}
      <div class="alert" id="keyError" role="alert"></div>`,
     button("cancelKey", "Cancel") +
       button("save", mine ? "Replace public key" : "Save public key", "primary"),
@@ -163,7 +163,7 @@ function uploadPublicKey(mine) {
             revision: mine?.revision ?? 0,
             file,
           };
-          const users = await api(data, "/people");
+          const users = managed ? await submitKey(data) : await api(data, "/people");
           drawer.close();
           showPeople(users);
           toast("Public key saved");

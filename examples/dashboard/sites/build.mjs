@@ -9,6 +9,9 @@ const file =
   ";\nconst html=" +
   JSON.stringify(read("dashboard.html")) +
   ";\n" +
+  "const machineKey=" +
+  JSON.stringify(JSON.parse(read("machine.pub")).public_key) +
+  ";\n" +
   read("worker.mjs");
 fs.mkdirSync("dist/server", { recursive: true });
 fs.writeFileSync("dist/server/index.js", file);

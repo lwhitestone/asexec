@@ -69,7 +69,7 @@ def test_custom_sign_and_verify(document, monkeypatch):
         verify(app, "pre", True)
     result = app.check()
     assert result["commitments_verified"] and not result["ready"]
-    assert "Pre-run fulfillment pending" in result["reasons"]
+    assert "Pre-run evidence pending" in result["reasons"]
     app.report("author", phase="before", evidence={"P2": "Test log 34"})
     for actor in app.current["requests"]:
         app.fulfill(actor, phase="before", reviewed=app.review(actor, "before")["review"])

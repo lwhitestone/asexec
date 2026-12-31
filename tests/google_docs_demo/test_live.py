@@ -303,7 +303,7 @@ def test_explicit_signer_for_another_persons_check():
         app.read().edit(g, docs.PLAN, draft + "\nCheck the second lamp too.")
         stale = display(app, 6, app.check(), checkpoint=False)
         assert not stale.proofs and not stale.matches(s)
-        assert table.value(stale.native_grid["tableRows"][1]["tableCells"][1]) == "Ravi "
+        assert table.value(stale.native_grid["tableRows"][1]["tableCells"][1]) == "Ravi · Pending "
         records.save(work / "signer-refresh.json", dict(signed=signed.raw, stale=stale.raw))
 
 

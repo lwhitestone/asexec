@@ -801,7 +801,7 @@ def test_check_request_sign_and_change_evidence_separately(custom, monkeypatch):
     assert check["can_request"] and not check["requested"]
     assert check["signers"] == {"Ari": ["P1"], "Jo": ["P1"]}
     cells["P1"]["text"] += " corrected"
-    with pytest.raises(ValueError, match="Fulfillment changed"):
+    with pytest.raises(ValueError, match="Evidence changed"):
         practice.fulfillments(app, "before", check["review"])
     assert not (root / "preflight.json").exists()
     cells["P1"]["text"] = "Fulfilled\nNo leaks observed"
@@ -811,7 +811,7 @@ def test_check_request_sign_and_change_evidence_separately(custom, monkeypatch):
 
     packet = app.review("signer1", "before")
     cells["P1"]["links"] = ["different"]
-    with pytest.raises(ValueError, match="Fulfillment changed"):
+    with pytest.raises(ValueError, match="Evidence changed"):
         app.fulfill("signer1", phase="before", reviewed=packet["review"])
     cells["P1"]["links"] = ["source"]
     for actor in app.current["requests"]:
@@ -824,7 +824,7 @@ def test_check_request_sign_and_change_evidence_separately(custom, monkeypatch):
     assert stale["changed_fulfillments"] == ["P1"] and not stale["ready"]
     assert all(stale["commitment_current"].values())
     assert all(r["ok"] for r in stale["asexec_checks"].values())
-    with pytest.raises(PermissionError, match="Fulfillment changed"):
+    with pytest.raises(PermissionError, match="Evidence changed"):
         app.launch()
     assert not (app.work / "runs").exists()
     cells["P1"] = saved

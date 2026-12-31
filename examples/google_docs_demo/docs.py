@@ -776,7 +776,7 @@ class Page:
         if self.grid and not replaced and proofs is not None:
             require(
                 actual.proofs == proofs and actual.display_matches,
-                "Mismatched promise or fulfillment links",
+                "Mismatched promise or evidence links",
             )
             require(actual.result_notes == self.result_notes, "Result notes changed. Read again.")
         for start, end, url in spans:
@@ -812,7 +812,7 @@ class Page:
 
     def add_results(self, google, additions, *, append=False):
         """Insert reviewed lines below the timing. Keep existing text and references intact."""
-        require(self.grid, "Use the native Fulfillment column")
+        require(self.grid, "Use the native Evidence column")
         expected = self.result_notes.copy()
         requests = []
         for row in reversed(table.populated(self.native_grid)[1:]):
@@ -854,7 +854,7 @@ class Page:
             and actual.inputs() == self.inputs()
             and actual.author_links() == self.author_links()
             and actual.result_notes == expected,
-            "Fulfillment write uncertain or changed. Read again before continuing.",
+            "Evidence write uncertain or changed. Read again before continuing.",
         )
         return actual
 
