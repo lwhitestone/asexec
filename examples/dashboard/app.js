@@ -47,7 +47,7 @@ const pill = (kind, label) => '<span class="pill ' + kind + '">' + escape(label)
 const flag = (value, waiting = false) =>
   value
     ? pill("good completion", "✓ Yes")
-    : pill(waiting ? "neutral completion" : "bad completion", waiting ? "– No" : "× No");
+    : pill(waiting ? "neutral completion" : "wait completion", waiting ? "– No" : "No");
 const sub = (text) => '<div class="sub clip">' + escape(text) + "</div>";
 const closeBtn =
   '<button id="close" aria-label="Close" aria-keyshortcuts="Escape"><kbd>Esc</kbd> ×</button>';
@@ -288,7 +288,7 @@ function portfolio() {
   const items = Object.entries(stages).map(([key, label], i) => [
     label,
     count(runs, (r) => stage(r) === key),
-    ["#b1263d", "#087450", "#b1263d", "#087450"][i],
+    ["var(--todo)", "#087450", "var(--todo)", "#087450"][i],
   ]);
   main.innerHTML = `
         <h1>Experiments (${runs.length})</h1><p class="sub">Each experiment counts once, under its current stage. All times UTC.</p>
@@ -323,7 +323,7 @@ function portfolio() {
             .join("");
           return `<tr tabindex="0" data-id="${escape(r.id)}"><td><div class="flex"><div class="portrait">${escape(initials)}</div>
         <div class="clip"><div class="name">${escape(r.title)}</div>${sub("Register v" + r.version + " · " + r.rows.length + " promises" + (managed && !r.managed ? " · Archive" : r.simulationComplete ? " · Simulation verified" : r.demo ? " · Simulation" : " · " + (r.practice ? "Practice · " : "") + r.id.slice(0, 8)))}</div></div></td>
-        <td>${pill(["pre", "closed"].includes(stage(r)) ? "good" : "bad", status(r))}</td>
+        <td>${pill(["pre", "closed"].includes(stage(r)) ? "good" : "wait", status(r))}</td>
         <td>${flag(r.pre)}${r.readyCheck && r.pre ? sub(date(r.readyCheck)) : ""}</td><td>${flag(r.post, !r.finished)}</td>
         <td>${n} / ${r.rows.length}<div class="bar"><div style="width:${(100 * n) / (r.rows.length || 1)}%"></div></div></td>
         <td>${date(r.read)}${r.finished ? sub("End " + date(r.finished)) : ""}</td><td class="arrow">›</td></tr>`;
@@ -525,7 +525,7 @@ function detail() {
               `<button data-filter="${k}" class="${k === "all" ? "active" : ""}">${v} <span>${count(r.rows, match[k])}</span></button>`,
           )
           .join("")}</div>
-        <div class="actions">${search}<button id="history">History</button>${link}<button id="queue">Requests (${r.rows.filter((p) => p.deletion || p.request).length})</button>${r.editable && (!r.managed || r.plan) ? '<button id="add" class="primary">+ Promise</button>' : ""}</div></div>
+        <div class="actions">${search}<button id="history">History</button>${link}<button id="queue">Requests (${r.rows.filter((p) => p.deletion || p.request).length})</button>${r.editable && (!r.managed || r.plan) ? '<button id="add" class="primary" title="Add a promise (+ or N)" aria-keyshortcuts="Plus Shift+= N">+ Promise</button>' : ""}</div></div>
         <div class="scroll"><table><colgroup><col class="id-col"><col><col style="width:86px"><col class="signed-col"><col style="width:129px"><col style="width:14%"><col class="signed-col"><col style="width:23px"></colgroup>
         <thead><tr><th>ID</th><th>${r.demo && r.rows.some((x) => x.summary) ? "Promise summary" : "Promise"}</th><th>Due</th><th>Promise signatures · ${dateLabel}</th><th>Outcome</th><th>Evidence</th><th>Evidence signatures · ${dateLabel}</th><th></th></tr></thead>
         <tbody id="body"></tbody></table></div>
@@ -1124,7 +1124,7 @@ const commands = {
   D: "Add plan from Experiments",
   "0–9": "0 opens the plan. 1–9 open each step.",
   "1–4": "All, pre-run, post-run, open in legacy registers",
-  N: "New promise",
+  "+ or N": "Add a promise (Shift and = on a US keyboard)",
   E: "Edit a promise or person",
   F: "Record evidence",
   V: "View evidence",
@@ -1239,6 +1239,13 @@ document.addEventListener("keydown", (e) => {
     if ("01234".includes(key) && $("scope")) {
       $("scope").selectedIndex = Number(key);
       $("scope").dispatchEvent(new Event("change"));
+    }
+    return;
+  }
+  if (key === "+" || e.code === "NumpadAdd" || (e.shiftKey && key === "=")) {
+    if ($("add")) {
+      e.preventDefault();
+      $("add").click();
     }
     return;
   }

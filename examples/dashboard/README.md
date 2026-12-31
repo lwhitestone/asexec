@@ -52,7 +52,7 @@ request. The original plan remains the source for signature verification.
 Each accepted version is published once. Live decisions, evidence and edits
 stay in the dashboard.
 
-Green means complete. Red means incomplete. Gray means a real run has
+Green means complete. Amber means work is due. Gray means a real run has
 yet to finish. Both status buttons open the detailed checks.
 **Auto-sync on** checks for saved changes every three seconds while the
 page is visible, pausing during edits. Reloading fetches the current saved
@@ -63,6 +63,8 @@ During an action the panel shows the current task and elapsed time. Wait for
 the completion message or review the error before continuing.
 
 Press 0 to view the plan or 1–9 to open a step. Hover a button for help.
+On an editable register press **+** (Shift and = on a US keyboard), keypad
+**+** or **N** to add a promise. These shortcuts pause while typing in fields.
 Use D on Experiments to add a plan, P for People, arrow keys to move,
 Enter to open, and ? for all shortcuts. Dialogs underline their shortcuts.
 To correct a pending decision, finish or decline the request, then request

@@ -7,8 +7,10 @@
   --pale: #eef0ff;
   --green: #087951;
   --mint: #e5f7ef;
-  --amber: #995013;
-  --sand: #fff2df;
+  --amber: #874400;
+  --todo: #ffb331;
+  --todo-ink: #502900;
+  --sand: #fff1d1;
   --red: #ad3344;
   --row: clamp(22px, calc((100dvh - 233px) / 25), 32px);
 }
@@ -1249,9 +1251,9 @@ nav button.current {
   --edge: #70c8a0;
 }
 .gate.incomplete {
-  --tone: #b1263d;
-  --wash: #ffebee;
-  --edge: #ef94a2;
+  --tone: var(--amber);
+  --wash: var(--sand);
+  --edge: var(--todo);
 }
 .gate.later {
   --tone: #506078;
@@ -1292,8 +1294,9 @@ nav button.current {
 .completion.good {
   background: #087450;
 }
-.completion.bad {
-  background: #b1263d;
+.completion.wait {
+  background: var(--todo);
+  color: var(--todo-ink);
 }
 .completion.neutral {
   background: #506078;

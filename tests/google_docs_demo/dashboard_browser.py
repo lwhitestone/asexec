@@ -208,12 +208,25 @@ def check(base, url):
             c("#cancel")
             doc("demo")
             p.reload()
-            w(".gate.incomplete")
+            w(".gate.incomplete .completion.wait")
+            assert p.locator(".gate.later .completion.neutral").count() == 1
             assert p.locator(".gate.later").count() == 1
             assert "3 seconds" in p.get_attribute("#refresh", "title")
             row(2)
             assert "Check the alarm." in p.inner_text("blockquote")
             close()
+            for shortcut in ("Shift+Equal", "NumpadAdd", "n"):
+                key(shortcut)
+                w("#names")
+                assert p.inner_text("#panelTitle") == "Add promise"
+                c("#back")
+            p.focus("#search")
+            key("Shift+Equal")
+            assert p.input_value("#search") == "+"
+            fill("#search", "")
+            key("Escape")
+            key("Control+Shift+Equal")
+            assert not p.locator("dialog").is_visible()
             c("#add")
             fill("#names", "Pat")
             key("Enter")
