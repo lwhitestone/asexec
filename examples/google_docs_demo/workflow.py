@@ -576,7 +576,7 @@ class Workflow:
         if commitments:
             snap["version"] = f"commitments-v{number}"
             snap["fresh_extraction"] = draft
-            snap["review_notes"] = response["issues"]
+            snap["review_notes"] = [*response["issues"], *policy.approval_notes(rows)]
             names = policy.document_signers(rows)
             snap["signers"] = names
             snap["registry"] = {}

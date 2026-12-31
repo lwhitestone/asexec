@@ -552,6 +552,22 @@ def named_signers(s):
     return s.get("signers") or s.get("practice")
 
 
+def approval_notes(rows):
+    """Point out vague shared references for review without changing signed text."""
+    return [
+        f"{row['id']} names multiple approvers. Specify who must approve which version "
+        "of the plan, so the promise can be read on its own."
+        for row in rows
+        if row["applies"] == "Approval"
+        and len(row["actors"]) > 1
+        and re.search(
+            r"\b(?:approve|sign) the same (?:risk )?(?:plan|version|document)\b",
+            row["commitment"],
+            re.IGNORECASE,
+        )
+    ]
+
+
 def document_signers(rows):
     names = sorted({name for row in rows for name in row["actors"]})
     if names:

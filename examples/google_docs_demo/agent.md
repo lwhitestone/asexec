@@ -13,6 +13,10 @@ to review any no-contact exception. Use lowercase first names for other actor ID
 For C7, stop_coverage describes the fixed fictional roles and authority. Require
 both people to accept their own responsibilities. Flag conflicts with these rules.
 Identify new obligations beyond the topic list and ambiguous requirements in issues.
+Read each action on its own. Clarify the responsible roles and the object of
+a joint approval. For example, "CEO and CTO must both sign the current risk
+plan version" identifies the approvers and the version. Preserve any specific
+version in the source. Flag unresolved references without guessing.
 Missing signatures or test results are expected and are not extraction issues.
 
 On change review, extract all the baseline promises again from the current plan.

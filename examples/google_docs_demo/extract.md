@@ -81,6 +81,17 @@ external strictly for the affected owner's consent. Leave an unnamed
 independent auditor unassigned. Distinguish prevention from subsequent
 inspection. For labels other than C numbers, cite the supplied L references.
 
+Read each proposed promise in isolation before returning it. Can a reviewer
+tell who must act, what they must do, what they act on and when it is due?
+Resolve phrases like "the same", "it" and "as above" against the source.
+For joint decisions name both roles in the action and identify the document
+or version they must both approve. For example, if the plan requires the CEO
+and CTO to approve one risk plan before launch, write "Before launch, the CEO
+and CTO must both sign the current version of the risk plan." Preserve required
+coverage, conditions and exceptions. Use the specific version if the plan names
+one. If the source is ambiguous, flag the question in issues instead of guessing.
+Keep personal names in the signer list. Never invent people or version numbers.
+
 Write short, natural table entries. Use the prescribed timing in applies,
 an action with its success criteria in commitment and only explicitly required
 supporting material in evidence. Never invent an attachment, report or log.

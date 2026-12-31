@@ -258,3 +258,23 @@ def test_evidence_review_reuse_scoped_to_input(document, monkeypatch):
         app = Workflow(document.work, document.google)
         assert not app.evidence_gaps(s, "before", {"P2": "fulfilled"}, {"P2": note})
     assert len(calls) == 2
+
+
+def test_joint_approval_clarity(document):
+    def vague(*args, **kwargs):
+        result = proposal(*args, **kwargs)
+        result["promises"][0].update(
+            actors=["Ari", "Jo"], commitment="Approve the same plan version before launch."
+        )
+        return result
+
+    document.agent = vague
+    document.google.text = "Ari and Jo approve the risk plan. Ari and Jo check the pump."
+    snap = document.sync(commitments=True)
+    assert any("P1" in note and "which version" in note for note in snap["review_notes"])
+    assert not document.current["requests"]
+    clear = dict(
+        snap["register"][0],
+        commitment="Before launch, Ari and Jo must both approve the current risk plan.",
+    )
+    assert not policy.approval_notes([clear])
