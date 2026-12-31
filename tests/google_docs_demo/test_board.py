@@ -44,7 +44,7 @@ def proposal(name):
 def model_response(prompt, job, schema):
     if schema is board.DashboardProposal:
         assert "standalone dashboard title" in prompt
-        name = "Fake Person1" if "Fake Person1" in str(job["plan"]) else "Morgan Tester"
+        name = "Fake CEO" if "Fake CEO" in str(job["plan"]) else "Morgan Tester"
         return schema.model_validate(proposal(name))
     if schema is reviews.EvidenceReview:
         return reviews.EvidenceReview(missing=[])
@@ -611,7 +611,7 @@ def test_admin_requires_owner_and_explicit_role(case):
 
 def test_individual_fake_assignment_is_bound_to_operator_and_packet(case):
     t = case
-    t.person = "Fake Person1"
+    t.person = "Fake CEO"
     t.doc = t.doc.replace("Morgan Tester", t.person)
     t.rid = t.app.execute(dict(kind="addPlan", title="Review", url=LINK), t.actor)
     t.ask()
@@ -621,7 +621,7 @@ def test_individual_fake_assignment_is_bound_to_operator_and_packet(case):
     payload = t.r["rows"][0]["signers"][0]["packets"]["promise"]
     assert json.loads(payload)["fakeSigner"]
     choice = dict(kind="promise", id="P1", payload=payload, decision="approve")
-    for name in ("Somebody", "Fake Person2", "Pat Example"):
+    for name in ("Somebody", "Fake CTO", "Pat Example"):
         with pytest.raises(ValueError):
             t.do("decide", fakeChoice=choice, operator=name)
     with pytest.raises(ValueError):
@@ -732,3 +732,174 @@ def test_unsigned_wording_cannot_change_requests_or_evidence(case, monkeypatch):
         assert new["summary"] == "Review " + old["id"]
     with pytest.raises(ValueError, match="Regenerate"):
         t.app.execute(action, t.actor, admin=True)
+
+
+def test_directory_in_extraction_and_plan_scoped_names(case, monkeypatch):
+    seen = []
+
+    def model(prompt, job, schema):
+        if schema is board.DashboardProposal:
+            seen.append(job)
+        return model_response(prompt, job, schema)
+
+    monkeypatch.setattr(policy, "ask", model)
+    case.upload()
+    case.grant()
+    with case.app.transaction() as state:
+        state["demoPeople"][0]["originalName"] = "Joan Example"
+    case.doc = (
+        "C1 Joan Example signs. Joan must save Joan’s log. Joanne observes."
+        "\nC2 Check the alarm.\nC3 Report anomalies."
+    )
+    case.rid = case.app.execute(
+        dict(
+            kind="addPlan",
+            title="Alias test",
+            url=LINK.replace("test-document", "test-document-two"),
+        ),
+        case.actor,
+    )
+    assert {"name": case.person, "titles": "Engineer"} in seen[0]["directory"]
+    assert "Joan Example" not in str(seen)
+    assert "Fake CEO must save Fake CEO’s log. Joanne" in str(seen)
+    assert case.r["sourceText"] == case.doc
+    assert case.r["rows"][0]["signers"][0]["name"] == "Fake CEO"
+    assert "Joan" not in board.drafts.name_map(
+        "Joan Example and Joan Sample",
+        {"Joan Example": "Fake CEO", "Joan Sample": "Fake CTO"},
+    )
+
+
+def test_remind_only_pending_and_keep_request(case):
+    t = case
+    t.upload()
+    t.grant()
+    t.ask()
+    t.do("decide", decisions=[t.decision("P1")])
+    before = t.r
+    t.do("remind", requestKind="promise", ids=["P1", "P2", "P2"])
+    assert t.r["rows"] == before["rows"]
+    note = t.r["events"][-1]
+    assert note["actor"] == t.actor and note["at"] and note["kind"] == "remind"
+    assert note["targets"] == [
+        dict(id="P2", name=t.person, request=before["rows"][1]["promiseRequest"]["id"])
+    ]
+    with pytest.raises(ValueError, match="No other signers"):
+        t.do("remind", requestKind="promise", ids=["P1"])
+
+
+def test_single_report_scopes_request_and_preserves_others(case):
+    t = case
+    with t.app.transaction() as state:
+        state["runs"][0]["rows"][2]["phase"] = "before"
+    t.approve()
+
+    def submit(pid):
+        t.do(
+            "report",
+            phase="before",
+            entriesOnly=True,
+            accept=True,
+            entries=[dict(id=pid, note="Test passed", outcome="fulfilled")],
+        )
+
+    submit("P2")
+    signed = t.decision("P2", "evidence")
+    assert not t.r["rows"][2].get("evidenceRequest")
+    submit("P3")
+    assert t.decision("P3", "evidence")
+    t.do("decide", decisions=[signed])
+    assert not t.r["pre"]
+
+
+def test_administrator_uses_own_key_and_cannot_relabel_a_signature(case, tmp_path):
+    t = case
+    t.upload()
+    t.grant()
+    path = tmp_path / "admin.key"
+    kid = keys.save(keys.generate()[0], str(path))
+    public = json.loads(path.with_suffix(".key.pub").read_text())
+    name = "Dana Manager"
+    t.app.execute(
+        dict(kind="upload", name=name, title="Director", file=public, revision=0), "admin-owner"
+    )
+    t.app.execute(dict(kind="approveKey", keyid=kid), "admin", admin=True)
+    person = next(p for p in t.app.view()["people"] if p["name"] == name)
+    t.ask()
+
+    def cover(pid, kind="promise"):
+        payload = board.lookup(t.r["rows"], pid)["signers"][0]["packets"][kind]
+        packet = board.administrator_packet(payload, person)
+        return dict(
+            kind="decide",
+            operator=name,
+            run=t.rid,
+            revision=t.r["revision"],
+            administrator=True,
+            forSigner=t.person,
+            decisions=[sign.sign(packet, path, "approve")],
+        )
+
+    def submit(action):
+        t.app.execute(action, "owner", channel="private site", owner_session=True)
+
+    action = cover("P1")
+    for attempt in (
+        dict(action, administrator=False),
+        dict(action, operator="Wrong Person"),
+        dict(action, forSigner="Fake CEO"),
+        dict(action, decisions=[t.decision("P1")]),
+        dict(action, decisions=[dict(action["decisions"][0], id="P2")]),
+    ):
+        with pytest.raises(ValueError):
+            submit(attempt)
+    with pytest.raises(ValueError):
+        t.app.execute(action, "guest", channel="private site")
+    submit(action)
+    decision = next(e for e in t.r["events"] if e["kind"] == "decision")
+    assert decision["verifiedSigner"] == name and decision["signerKey"] == kid
+    assert decision["forSigner"] == t.person and decision["administrator"]
+    t.do("decide", decisions=[t.decision("P2"), t.decision("P3")])
+    t.do("result", id="P2", outcome="fulfilled", note="Alarm recorded at 92 dB.")
+    t.ask("before")
+    submit(cover("P2", "evidence"))
+    assert t.r["pre"] and t.r["readyCheck"]
+    t.app.execute(dict(kind="revokeKey", keyid=kid), "admin", admin=True)
+    assert not t.r["pre"] and not t.r["readyCheck"]
+    assert t.r["rows"][0]["signers"][0]["status"] == "stale"
+
+
+def test_fake_administrator_deletion_and_migration(case):
+    t = case
+    t.doc = t.doc.replace("Morgan Tester", "Fake CEO")
+    t.rid = t.app.execute(dict(kind="addPlan", title="Review", url=LINK), t.actor)
+    t.do("delete", id="P1", role="Fake CEO", reason="Duplicate")
+    person = t.app.view()["demoPeople"][1]
+    original = t.r["rows"][0]["signers"][0]["packets"]["delete"]
+    choice = dict(
+        id="P1",
+        kind="delete",
+        payload=board.administrator_packet(original, person),
+        decision="approve",
+    )
+    action = dict(
+        kind="decide",
+        run=t.rid,
+        revision=t.r["revision"],
+        operator=person["name"],
+        forSigner="Fake CEO",
+        fakeChoice=choice,
+    )
+    with pytest.raises(ValueError):
+        t.app.execute(action, "owner")
+    t.app.execute(
+        dict(action, administrator=True), "owner", channel="local browser", owner_session=True
+    )
+    assert len(t.r["rows"]) == 2 and t.r["history"][-1]["id"] == "P1"
+    assert any(e.get("forSigner") == "Fake CEO" for e in t.r["events"])
+    with t.app.transaction() as v:
+        fake = v["demoPeople"][0]
+        fake["name"] = fake.pop("numberedName")
+    t.app.execute(dict(kind="upgrade"), "admin", admin=True)
+    assert t.app.view()["demoPeople"][0]["name"] == "Fake CEO"
+    assert t.r["displayAliases"]["Fake Person1"] == "Fake CEO"

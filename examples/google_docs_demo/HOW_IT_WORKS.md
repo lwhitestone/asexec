@@ -10,15 +10,20 @@ wording and simulated evidence with the original record. Decisions stay with
 the exact text reviewed by each signer. The dashboard derives **Next** from that register and the selected
 person. A blocker opens the step to resolve it. Otherwise, review your own
 assignments or see who still needs to sign. After each decision, the next
-assignment opens automatically. The summary links directly to the next task.
-Administrators use the same flow. Add plan triggers extraction. Anyone with access can approve
+assignment opens automatically. After the last approval, the dashboard opens
+the evidence form if needed or shows the next action. Click anywhere in
+**Next** to continue. While waiting, use **Review pending signatures** to
+see who owes which signature and send an in-app reminder.
+Administrators use the same flow. **Add plan** extracts the duties using the current directory.
+Check names and titles in **People & keys**. Resolve missing people or keys before signing. Anyone with access can approve
 and request signatures. Recording the end of an external run opens evidence collection after the run. The final required signatures trigger verification. Workspace activity
 distinguishes the self-reported operator from each verified signer.
-An administrator can enroll people and verify keys. This role is recorded
-and never substitutes for an assigned signature. The agent reads the linked plan, proposes duties and checks team
+An administrator can enroll people and verify keys. In **All pending requests**, an administrator can approve a single
+assignment using their own key. The record identifies the administrator
+and the person they covered. The agent reads the linked plan, proposes duties and checks team
 evidence. The operator checks the source passages and approves each request.
 Accepting a register appends its promises to the editable plan. A view-only
-plan uses a private copy. The dashboard keeps the live status and history. Signers see one assignment at a time. Approve & sign and Decline save individual decisions. Skip leaves an item pending. The full list below is read-only. They review exact requests
+plan uses a private copy. The dashboard keeps the live status and history. Signers see one assignment at a time. Approve & sign and Decline save individual decisions. Skip leaves an item pending. Other people’s assignments are read-only in standard mode. They review exact requests
 on their own devices and return signed decisions. The server verifies the
 assigned public key, version and content before updating either completion
 indicator. Signed declines and signed failures remain visible. An edited
@@ -27,6 +32,11 @@ Only active fake profiles can submit simulated evidence. The same checks apply
 to every register. Ready to run requires all promise signatures and verified
 evidence before the run. Fully complete adds a recorded finish and verified
 evidence after the run. Experiment history preserves each version and decision.
+
+**Review & sign** shows the promise and its source. Evidence decisions
+also show the recorded outcome and observation. **More details** contains
+request information, other assignments and the exact signing record.
+Use **Approve & sign** or press **A** to sign one item.
 
 ## The document CLI
 

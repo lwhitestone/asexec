@@ -14,12 +14,11 @@ function comparePeople(a, b) {
 }
 
 function personLabel(name, row) {
-  const suffix = fakePerson(name) ? " · Fake" : "";
   const signer = row?.signers.find((s) => s.name === name);
-  const role = signer?.title || active?.roles?.[name];
-  if (role && typeof role === "string") return name + suffix + " · " + role;
+  const role = fakePerson(name)?.title || signer?.title || active?.roles?.[name];
+  if (role && typeof role === "string") return name.endsWith(role) ? name : name + " · " + role;
   const match = [...demoPeople, ...directoryUsers].filter((person) => person.name === name);
-  return name + suffix + " · " + (match.length === 1 ? match[0].title : "Title unavailable");
+  return name + " · " + (match.length === 1 ? match[0].title : "Title unavailable");
 }
 
 function showPeople(users) {
@@ -283,7 +282,7 @@ function directoryHistory() {
       .map(
         (e) =>
           "<section><h3>" +
-          escape(e.name) +
+          escape(visibleName(e.name)) +
           " · " +
           escape(e.status === "Demo" ? "Fake" : e.status) +
           "</h3>" +

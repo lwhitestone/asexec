@@ -19,11 +19,28 @@ On each managed experiment, separate **Status** from **Next**. Keep both
 completion indicators visible and give the next action one prominent button.
 The selected person and the verified register determine that action for all roles.
 Explain blocking conditions, open the relevant item, and preserve explicit
-decisions. Show pending counts by person without allowing anyone to sign on
-their behalf. After the last assignment, offer the next task in the summary.
+decisions. Highlight personal requests and list pending counts by person. Open the
+source when it fits. Let reviewers read ahead while verification runs.
+Never report an approval before verification succeeds. The entire **Next** area opens the same action as its button.
+Advance after each approval. After the last approval, open any required
+evidence form or show the updated register. Record who sent an in-app reminder,
+when, and which people and request IDs it targets. Hide resolved reminders.
+Saving one evidence item and requesting its signatures must be atomic and
+leave unrelated requests intact.
 Keep primary actions on the right of the page or in the window footer. Use
 text along with color. Imported experiments open for inspection. Never start
 a new revision just by opening a report.
+
+**Review & sign** shows the promise and its source. Evidence decisions
+also show the recorded outcome and observation. **More details** contains
+request information, other assignments and the exact signing record.
+Use **Approve & sign** or press **A** to sign one item.
+
+Use the active directory during extraction and require approved keys for
+every assigned signer before requesting signatures. Flag unmatched names.
+Never substitute another person by title. Use experiment-specific aliases
+for legacy fictional names in display text and source excerpts. Preserve
+original requests, signatures, source text and audit exports.
 
 Generate a short, concrete action title separately from each complete promise.
 Keep titles outside the signed specification. Display the full text before any
@@ -57,7 +74,15 @@ signer. Reject a signing clock more than five minutes before the request
 or ahead of receipt. Save both timestamps. The dashboard format is separate
 from the document CLI's preregistration and publication files.
 
-A confirmed deletion needs a signed decision from one assigned signer.
+An administrator may approve a single pending promise, evidence item or
+deletion for another signer. Require the private owner session, explicit
+Administrator mode and the administrator’s own approved key. Bind the
+original request, assigned person, administrator name, title, identity
+revision and key ID in the signed packet. Verify it again on every read.
+Record both people and the role. A fake administrator can cover only fake
+profiles. A delegated decline is invalid.
+
+A confirmed deletion needs a signed decision for one assigned signer.
 Keep the former row and the decision in history. A register revision invalidates
 the previous version's approvals and evidence. Correcting evidence clears
 that row's evidence signatures. An unapproved, rotated or revoked key cannot

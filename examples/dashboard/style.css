@@ -8,8 +8,8 @@
   --green: #087951;
   --mint: #e5f7ef;
   --amber: #874400;
-  --todo: #c9d9fe;
-  --todo-ink: #233d81;
+  --todo: #ffbf47;
+  --todo-ink: #613500;
   --sand: #fff1d1;
   --red: #ad3344;
   --row: clamp(22px, calc((100dvh - 233px) / 25), 32px);
@@ -1299,7 +1299,7 @@ nav button.current {
 }
 .gate.incomplete {
   --tone: var(--todo-ink);
-  --wash: #ebf1ff;
+  --wash: var(--sand);
   --edge: var(--todo);
 }
 .gate.later {
@@ -1340,6 +1340,10 @@ nav button.current {
 }
 .completion.good {
   background: #087450;
+}
+.portfolio .pill.wait:not(.completion) {
+  background: var(--sand);
+  color: var(--todo-ink);
 }
 .completion.wait {
   background: var(--todo);
@@ -1635,7 +1639,8 @@ u.hot {
   margin-inline-start: 2px;
 }
 #who {
-  max-width: 280px;
+  max-width: min(38vw, 500px);
+  white-space: nowrap;
 }
 @media (max-width: 680px) {
   #who {
@@ -1838,4 +1843,104 @@ u.hot {
   white-space: normal;
   overflow-wrap: anywhere;
   line-height: 1.15;
+}
+.workflow {
+  position: relative;
+  cursor: pointer;
+}
+#nextReason {
+  flex: 1;
+  min-width: 0;
+}
+.workflow #nextTask {
+  position: static;
+}
+.workflow #nextTask::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+}
+.workflow:hover,
+.workflow:focus-within {
+  background: #f7f9ff;
+  border-color: var(--blue);
+}
+.workflow:hover #nextTask {
+  background: #3038a0;
+  color: white;
+}
+.pending-person small {
+  display: block;
+  color: var(--muted);
+  margin-top: 3px;
+}
+
+.register tr.assigned {
+  background: #e9efff;
+}
+.register tr.assigned:hover,
+.register tr.assigned:focus {
+  background: #dbe6ff;
+}
+.register tr.assigned td.id {
+  box-shadow: inset 4px 0 #4756d6;
+}
+.register tr.assigned td.promise-text {
+  color: #1f3286;
+}
+.your-turn {
+  float: left;
+  background: #d0dcff;
+  color: #233585;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 16px;
+  margin-right: 4px;
+  padding: 0 4px;
+}
+
+.network-progress,
+#reminderStatus {
+  position: fixed;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 9px 15px;
+  border-radius: 8px;
+  color: white;
+  background: #233971;
+  z-index: 30;
+  pointer-events: none;
+}
+.panelbody[hidden] {
+  display: none;
+}
+
+.review-card h2 {
+  margin-top: 0;
+}
+.review-card p {
+  line-height: 1.55;
+}
+.review-card .source {
+  margin: 20px 0 0;
+}
+.source-preview {
+  color: var(--muted);
+  font-size: 14px;
+  background: #f5f7fc;
+  border-left: 3px solid #b8c5fe;
+  padding: 9px 12px;
+}
+.source[open] + .source-preview {
+  display: none;
+}
+#reviewDetails {
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+  margin-top: 18px;
+}
+#reviewDetails > summary {
+  color: #50617d;
 }

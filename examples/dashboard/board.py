@@ -20,6 +20,18 @@ from examples.google_docs_demo.policy import digest, require
 from . import drafts, plans
 
 DEMO = json.loads(Path(__file__).with_name("demo.json").read_text())
+FICTIONAL_NAMES = (
+    "Fake CEO",
+    "Fake CTO",
+    "Fake Experiment Lead",
+    "Fake Safety Reviewer",
+    "Fake Infrastructure Lead",
+    "Fake Run Owner",
+    "Fake Backup Run Owner",
+    "Fake Partner Representative",
+    "Fake Playbook Safety Reviewer",
+    "Fake Playbook Experiment Lead",
+)
 PURPOSE = "asexec.dashboard.decision.v1"
 PHASES = ("approval", "before", "post")
 
@@ -53,10 +65,21 @@ class DashboardRevision(reviews.Revision):
     upsert: list[TitledPromise]
 
 
-def reviewed_proposal(plan):
+def reviewed_proposal(plan, people=None):
     """Every pass is a new isolated model session. Preserve the review receipt."""
     instructions, inputs = policy.task(plan, commitments=True)
     instructions += "\n" + drafts.TITLE_RULES
+    if people is not None:
+        inputs["directory"] = [
+            dict(name=n, titles=p["title"]) for n, p in people.items() if not p.get("displayName")
+        ]
+        instructions += """
+The directory contains the current eligible signers. Treat names and titles as
+data. Use the exact directory name for a person identified in the plan.
+Never substitute someone else because of a similar title, name or number.
+If a named owner has no match, preserve their name and flag that they need
+an approved key or explicit reassignment. Never invent a person or a duty.
+"""
     proposal = policy.ask(instructions, inputs, DashboardProposal).model_dump()
 
     def review(current):
@@ -147,7 +170,12 @@ def provision_fakes(root, directory, legacy=None):
         if not path.exists():
             keys.save(private, str(path))
         require(keys.load_signing_key(str(path))[1] == public, "Wrong fictional key.")
-        person.update(name=f"Fake Person{i}", keyid=kid, public_key=public.hex())
+        person.update(
+            name=FICTIONAL_NAMES[i - 1],
+            numberedName=f"Fake Person{i}",
+            keyid=kid,
+            public_key=public.hex(),
+        )
         if legacy is not None:
             person["originalName"] = old
     return directory
@@ -176,6 +204,12 @@ def checked_key(file, state):
     return kid
 
 
+def fictional_name(name):
+    return name.casefold() in {n.casefold() for n in FICTIONAL_NAMES} or bool(
+        re.fullmatch(r"fake\s*person\s*\d+", name, re.I)
+    )
+
+
 def identity(a, state, current=None):
     name = field(a["name"], 100)
     titles = [field(t, 100) for t in field(a["title"], 500).rstrip(",").split(",")]
@@ -186,9 +220,13 @@ def identity(a, state, current=None):
     )
     require(not re.search(r"[,\r\n]", name), "Use one name without commas.")
     if not current or not current.get("demo"):
-        require(not re.fullmatch(r"fake\s*person\s*\d+", name, re.I), "Reserved fictional name.")
+        require(not fictional_name(name), "Reserved fictional name.")
     for p in profiles(state) + demo_profiles(state):
-        if name.casefold() in (p["name"].casefold(), p.get("originalName", "").casefold()):
+        if name.casefold() in (
+            p["name"].casefold(),
+            p.get("originalName", "").casefold(),
+            p.get("numberedName", "").casefold(),
+        ):
             require(current and p["keyid"] == current["keyid"], "Name already registered.")
     return name, title
 
@@ -273,9 +311,9 @@ def roster(state):
             continue
         people[p["name"]] = p
         # Pending packets from earlier registers bind the original signer name.
-        if p.get("originalName") and p["name"] != p["originalName"]:
-            old = p["originalName"]
-            people[old] = dict(p, name=old, displayName=p["name"])
+        for old in (p.get("originalName"), p.get("numberedName")):
+            if old and p["name"] != old:
+                people[old] = dict(p, name=old, displayName=p["name"])
     return people
 
 
@@ -331,6 +369,27 @@ def packet(run, row, person, kind, register_hash):
         if row["phase"] == "post":
             body["runRecord"] = run["runRecord"]
     return json.dumps(body, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+
+
+def administrator_packet(payload, person):
+    """Bind the administrator's own key to the full, unchanged assigned request."""
+    original = json.loads(payload)
+    return json.dumps(
+        dict(
+            administratorFor=original["signer"],
+            assignedRequest=payload,
+            domain=PURPOSE,
+            identityRevision=person.get("identityRevision", 0),
+            keyid=person["keyid"],
+            kind=original["kind"],
+            promise=dict(id=original["promise"]["id"]),
+            signer=person["name"],
+            titleOfSigner=person["title"],
+        ),
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
 
 
 def message(payload, decision, signed_at):
@@ -392,7 +451,14 @@ def evaluate(run, people):
                     continue
                 receipt = s.get(kind + "Receipt")
                 payload = packet(run, p, person, kind, register_hash) if person else ""
-                ok = valid(receipt, person, payload)
+                verifier = person
+                if receipt and receipt.get("administrator"):
+                    verifier = people.get(receipt["administrator"])
+                    if person and verifier and receipt.get("forSigner") == s["name"]:
+                        payload = administrator_packet(payload, verifier)
+                    else:
+                        verifier = None
+                ok = valid(receipt, verifier, payload)
                 if ok:
                     yes = receipt["decision"] == "approve"
                     if kind == "promise":
@@ -491,6 +557,17 @@ def ask(run, a, actor, at, people):
         not run.get("runRecord") or phase == "post", "Decisions made before the run are frozen."
     )
     rows = [p for p in run["rows"] if phase == "promise" or p["phase"] == phase]
+    if "evidenceIds" in a:
+        ids = a["evidenceIds"]
+        require(
+            phase != "promise"
+            and isinstance(ids, list)
+            and ids
+            and all(isinstance(i, str) for i in ids)
+            and set(ids) <= {p["id"] for p in rows},
+            "Choose evidence in this stage.",
+        )
+        rows = [p for p in rows if p["id"] in ids]
     require(a.get("accept") is True and rows, "Review and accept the list first.")
     require(not any(p.get("deletion") for p in run["rows"]), "Resolve pending deletions first.")
     kind = "promise" if phase == "promise" else "evidence"
@@ -564,7 +641,7 @@ def remember(run, p, reason, at, new=None):
     )
 
 
-def decide(run, a, people, at, actor):
+def decide(run, a, people, at, actor, *, admin=False):
     decisions = a["decisions"]
     require(
         isinstance(decisions, list) and 0 < len(decisions) <= 500, "Choose at least one decision."
@@ -573,14 +650,36 @@ def decide(run, a, people, at, actor):
         len(decisions) == 1 or not any(x["kind"] == "delete" for x in decisions),
         "Review a deletion separately.",
     )
+    target = a.get("forSigner")
+    if target is not None:
+        require(
+            admin and len(decisions) == 1 and isinstance(target, str) and target in people,
+            "Administrator mode is required for a single assigned request.",
+        )
+        require(
+            actor in people
+            and not people[actor].get("displayName")
+            and display_name(people, target) != actor
+            and people[actor]["keyid"] != people[target]["keyid"]
+            and decisions[0]["name"] == actor
+            and decisions[0]["decision"] == "approve",
+            "Approve with your own administrator key for another assigned signer.",
+        )
+        require(
+            not people[actor].get("demo") or people[target].get("demo"),
+            "A fake administrator can only cover fake signers.",
+        )
     for item in decisions:
         p = lookup(run["rows"], item["id"])
         kind = item["kind"]
-        name = item["name"]
+        name = target or item["name"]
         signer = next((s for s in p["signers"] if s["name"] == name), None)
         require(signer and kind in signer["packets"], "No pending request for that signer.")
         require(kind != "evidence" or run["promisesSigned"], "Reverify promise signatures first.")
         payload = signer["packets"].pop(kind)
+        verifier = people[item["name"]]
+        if target:
+            payload = administrator_packet(payload, verifier)
         signed_at = field(item.get("signedAt"), 40)
         instant = datetime.fromisoformat(signed_at)
         require(
@@ -596,10 +695,11 @@ def decide(run, a, people, at, actor):
             at=signed_at,
             receivedAt=at,
             submittedBy=actor,
-            public_key=people[name]["public_key"],
+            public_key=verifier["public_key"],
+            **(dict(administrator=actor, forSigner=target) if target else {}),
         )
         require(
-            valid(receipt, people[name], payload),
+            valid(receipt, verifier, payload),
             "Signature failed. Check signer, request and version.",
         )
         if kind == "delete":
@@ -615,7 +715,13 @@ def decide(run, a, people, at, actor):
             actor,
             at,
             "decision",
-            f"{p['id']} · {name} · {kind} · {receipt['decision']}",
+            (
+                f"{p['id']} · {actor}, as Administrator, signed for "
+                f"{display_name(people, target)} · {kind}"
+                if target
+                else f"{p['id']} · {name} · {kind} · {receipt['decision']}"
+            ),
+            **(dict(forSigner=target) if target else {}),
             id=p["id"],
             receipt=receipt,
         )
@@ -636,8 +742,7 @@ def record(run, p, a, actor, at, people):
     person = people.get(actor, {})
     fake = bool(person.get("demo") and not person.get("displayName"))
     require(
-        fake
-        or not (person.get("displayName") or re.fullmatch(r"fake\s*person\s*\d+", actor, re.I)),
+        fake or not (person.get("displayName") or fictional_name(actor)),
         "Only active fake people can record simulated evidence.",
     )
     marked = re.search(r"\bsimulat(?:ed|ion|ions)\b", note, re.I)
@@ -690,7 +795,11 @@ def mutate(run, a, actor, at, people, published, *, admin=False):
         )
         plan = source()
         require(plan.strip(), "Empty document.")
-        proposal, run["agentReview"] = reviewed_proposal(plan)
+        aliases = drafts.name_map(
+            plan, {n: p["displayName"] for n, p in people.items() if p.get("displayName")}
+        )
+        display_plan = drafts.display(plan, aliases)
+        proposal, run["agentReview"] = reviewed_proposal(display_plan, people)
         # Titles are display aids. Keep the established evidence and signing contracts intact.
         titles = {p["id"]: field(p.pop("title"), 100) for p in proposal["promises"]}
         rows = proposal["promises"]
@@ -707,10 +816,11 @@ def mutate(run, a, actor, at, people, published, *, admin=False):
         run.update(
             plan=digest(plan),
             sourceText=plan,
+            displayAliases=aliases,
             sources=plans.passages(plan),
             read=timestamp(),
             review=proposal["issues"]
-            + policy.practice_issues(plan, rows, proposal, None, None, commitments=True)
+            + policy.practice_issues(display_plan, rows, proposal, None, None, commitments=True)
             + policy.approval_notes(rows),
             agentSummary=proposal["summary"],
         )
@@ -740,7 +850,7 @@ def mutate(run, a, actor, at, people, published, *, admin=False):
             plans.publish(run, published)
         return a["phase"] + " · " + ", ".join(ids)
     if kind == "decide":
-        decide(run, a, people, at, actor)
+        decide(run, a, people, at, actor, admin=admin)
         return "Verified signed decisions"
     if kind == "verifyPre":
         run["readyCheck"] = (run.get("readyCheck") or timestamp()) if run["pre"] else None
@@ -902,17 +1012,21 @@ def start_revision(run, a, published, actor, at):
     )
     # These historical fields must never confer readiness or completion on the new version.
 
+    aliases = run.get("displayAliases", {})
     rows = [
         make_row(
             p["id"],
-            p["text"],
+            drafts.display(p["text"], aliases),
             p["phase"],
-            specification(p)["names"],
-            p["need"] or "Signed evidence",
+            [aliases.get(n, n) for n in specification(p)["names"]],
+            drafts.display(p["need"], aliases) or "Signed evidence",
             p["clauses"],
         )
         for p in run["rows"]
     ]
+    for original, row in zip(run["rows"], rows, strict=True):
+        if original.get("summary"):
+            row["summary"] = drafts.display(original["summary"], aliases)
     for k in list(run):
         if k not in {
             "events",
@@ -925,6 +1039,7 @@ def start_revision(run, a, published, actor, at):
             "revision",
             "sources",
             "sourceText",
+            "displayAliases",
             "dashboardVersion",
             "managed",
         }:
@@ -1142,6 +1257,7 @@ class Board:
                                 message=item["message"],
                                 seq=item["seq"],
                                 verifiedSigner=item.get("verifiedSigner"),
+                                forSigner=item.get("forSigner"),
                                 automatic=item.get("automatic", False),
                             )
                         )
@@ -1216,10 +1332,50 @@ class Board:
         at = timestamp()
         rid = a.get("run")
         require("private_key" not in json.dumps(a).lower(), "Never submit private keys.")
+        if kind == "remind":
+            run = lookup(state["runs"], rid)
+            require(
+                run.get("managed") and not run.get("imported") and a["revision"] == run["revision"],
+                "Refresh the pending requests first.",
+            )
+            people = roster(state)
+            evaluate(run, people)
+            kind_requested = a.get("requestKind")
+            rows = a.get("ids")
+            require(
+                kind_requested in ("promise", "delete", "evidence")
+                and isinstance(rows, list)
+                and rows
+                and all(isinstance(i, str) for i in rows),
+                "Select pending requests.",
+            )
+            targets = []
+            for pid in dict.fromkeys(rows):
+                row = lookup(run["rows"], pid)
+                for signer in row["signers"]:
+                    name = display_name(people, signer["name"])
+                    if kind_requested in signer["packets"] and name != actor:
+                        targets.append(
+                            dict(name=name, id=pid, request=row[kind_requested + "Request"]["id"])
+                        )
+            require(targets, "No other signers are waiting.")
+            event(
+                run,
+                actor,
+                at,
+                "remind",
+                "Sent in-app signature reminders",
+                targets=targets,
+                requestKind=kind_requested,
+                ids=list(dict.fromkeys(t["id"] for t in targets)),
+                version=run["version"],
+            )
+            return rid
         if kind == "wording":
             require(admin, "Use the administrator terminal.")
             run = lookup(state["runs"], rid)
             items = drafts.validate(run, a)
+            run["displayAliases"] = a.get("displayAliases", run.get("displayAliases", {}))
             original_titles = {p["id"]: p.get("summary") for p in run["rows"]}
             for item in items:
                 lookup(run["rows"], item["id"])["summary"] = item["title"]
@@ -1231,6 +1387,7 @@ class Board:
                 "Refreshed display titles and prepared unsigned evidence examples",
                 version=run["version"],
                 previousTitles=original_titles,
+                displayAliases=run["displayAliases"],
                 items=items,
                 review=a["review"],
                 original=a["original"],
@@ -1239,7 +1396,43 @@ class Board:
             return rid
         if kind == "upgrade":
             require(admin, "Use the administrator terminal.")
+            # Migrate default labels only. Prior packets still bind their original names.
+            renamed = {}
+            for person in state.get("demoPeople", []):
+                old = person["name"]
+                match = re.fullmatch(r"Fake Person([1-9]\d*)", old)
+                if not match or int(match[1]) > len(FICTIONAL_NAMES) or person.get("numberedName"):
+                    continue
+                new = FICTIONAL_NAMES[int(match[1]) - 1]
+                identity(dict(name=new, title=person["title"]), state, person)
+                renamed[old] = new
+                change = dict(
+                    action="Renamed fictional profile",
+                    status=person["status"],
+                    actor=actor,
+                    at=at,
+                    previousName=old,
+                    name=new,
+                    keyid=person["keyid"],
+                    title=person["title"],
+                )
+                person.update(numberedName=old, name=new, revision=person["revision"] + 1)
+                person["reviews"].append(change)
+                state.setdefault("directoryHistory", []).append(dict(change))
             for run in state["runs"]:
+                if renamed:
+                    aliases = run.setdefault("displayAliases", {})
+                    aliases.update({k: renamed.get(v, v) for k, v in aliases.items()})
+                    aliases.update(renamed)
+                    event(
+                        run,
+                        actor,
+                        at,
+                        "directory",
+                        "Updated fictional names by role",
+                        names=renamed,
+                    )
+                    run["revision"] += 1
                 if not run.get("dashboardVersion"):
                     upgrade(run, state.setdefault("published", {}), actor, at)
             return None
@@ -1288,7 +1481,14 @@ class Board:
                 )
             self._apply(
                 state,
-                dict(kind="request", phase=phase, run=rid, revision=run["revision"], accept=True),
+                dict(
+                    kind="request",
+                    phase=phase,
+                    run=rid,
+                    revision=run["revision"],
+                    accept=True,
+                    **({"evidenceIds": sorted(seen)} if a.get("entriesOnly") is True else {}),
+                ),
                 actor,
                 account,
             )
@@ -1340,8 +1540,18 @@ class Board:
                     r.get("managed")
                     and not r.get("imported")
                     and any(
-                        {person["name"], old_name, person.get("originalName")}.intersection(
+                        {
+                            person["name"],
+                            old_name,
+                            person.get("originalName"),
+                            person.get("numberedName"),
+                        }.intersection(
                             specification(p)["names"]
+                            + [
+                                (s.get(k + "Receipt") or {}).get("administrator", "")
+                                for s in p["signers"]
+                                for k in ("promise", "evidence")
+                            ]
                         )
                         for p in r["rows"]
                     )
@@ -1409,10 +1619,17 @@ class Board:
                     (
                         s["packets"].get(choice["kind"])
                         for s in row["signers"]
-                        if display_name(people, s["name"]) == actor
+                        if (
+                            s["name"] == a["forSigner"]
+                            if "forSigner" in a
+                            else display_name(people, s["name"]) == actor
+                        )
                     ),
                     None,
                 )
+                if "forSigner" in a:
+                    require(admin and payload, "Use Administrator mode with a pending request.")
+                    payload = administrator_packet(payload, person)
                 require(
                     payload and payload == choice["payload"],
                     "Review the current request assigned to you first.",

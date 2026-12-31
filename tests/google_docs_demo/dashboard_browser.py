@@ -17,7 +17,7 @@ def fixture(base):
     from examples.google_docs_demo import policy
 
     def read(doc):
-        name = "Morgan Tester" if doc.startswith("team") else "Fake Person1"
+        name = "Morgan Tester" if doc.startswith("team") else "Fake CEO"
         return "C1 " + name + " signs.\nC2 Check the alarm.\nC3 Report anomalies."
 
     board.read_plan = read
@@ -65,6 +65,20 @@ def check(base, url):
         fill = p.fill
         key = p.keyboard.press
         opt = p.select_option
+
+        def status_colors():
+            actual = p.locator(".completion").evaluate_all("""items=>items.map(e=>[
+                e.innerText.trim(),getComputedStyle(e).backgroundColor])""")
+            assert actual
+            for label, color in actual:
+                assert (
+                    color
+                    == {
+                        "No": "rgb(255, 191, 71)",
+                        "Later": "rgb(80, 96, 120)",
+                        "✓ Yes": "rgb(8, 116, 80)",
+                    }[label]
+                ), (label, color)
 
         def shortcuts():
             problems = p.evaluate("""() => {
@@ -123,8 +137,9 @@ def check(base, url):
             w("#approveOne")
             assert not p.locator("#allPending select,#signAll,#kit,#demoSigner").count()
             c("#approveOne" if choice == "approve" else "#declineOne")
-            w("#doneReview")
-            c("#doneReview")
+            if choice == "decline":
+                w("#reviewSummary")
+                close()
             hidden()
 
         def review_each(n, forward=None):
@@ -132,14 +147,13 @@ def check(base, url):
                 w("#approveOne")
                 assert str(i + 1) + " of " + str(n) in p.inner_text("#panelTitle")
                 c("#approveOne")
-                w("#reviewSummary" if i == n - 1 else f'#panelTitle:has-text("{i + 2} of {n}")')
-            assert f"{n} of {n}" in p.inner_text("#reviewSummary")
+                if i + 1 < n:
+                    w(f'#panelTitle:has-text("{i + 2} of {n}")')
             if forward:
-                assert p.inner_text("#continueTask") == forward
-                c("#continueTask")
-                return
-            c("#doneReview")
-            hidden()
+                w("#noteP2")
+                assert not p.locator("#reviewSummary,#continueTask,#doneReview").count()
+            else:
+                hidden()
 
         def doc(mode):
             c("#newDoc")
@@ -171,6 +185,8 @@ def check(base, url):
 
         def team_sign(n):
             files = []
+            if p.is_visible("#reviewDetails > summary"):
+                c("#reviewDetails > summary")
             if not p.is_visible("[data-download]"):
                 c("#allPending > summary")
             c("#offline summary")
@@ -226,10 +242,10 @@ def check(base, url):
             w("#operator-option-0")
             key("ArrowDown")
             key("Enter")
-            assert p.input_value("#operator") == "Fake Person2" and p.is_visible("#identify")
+            assert p.input_value("#operator") == "Fake CEO" and p.is_visible("#identify")
             c("#operator-toggle")
-            c("#operator-option-3")
-            assert p.input_value("#operator") == "Fake Person4"
+            c('[id^="operator-option-"]:has-text("Fake Safety Reviewer")')
+            assert p.input_value("#operator") == "Fake Safety Reviewer"
             key("ArrowDown")
             w("#operator-list")
             key("Escape")
@@ -252,7 +268,7 @@ def check(base, url):
             assert p.inner_text("#home u") == "x" and p.inner_text("#people u") == "P"
             key("p")
             w("#newPair")
-            assert "Fake Person1" in p.inner_text("#body")
+            assert "Fake CEO" in p.inner_text("#body")
             key("x")
             w(".portfolio")
             c("#people")
@@ -260,7 +276,7 @@ def check(base, url):
             c("#brand")
             w(".portfolio")
             c("#who")
-            fill("#operator", "Fake Person1")
+            fill("#operator", "Fake CEO")
             c("#identify")
             hidden()
             doc("demo")
@@ -314,6 +330,7 @@ def check(base, url):
                         )
             p.reload()
             w(".gate.incomplete .completion.wait")
+            status_colors()
             assert p.locator(".gate.later .completion.neutral").count() == 1
             assert p.locator(".gate.later").count() == 1
             assert "3 seconds" in p.get_attribute("#refresh", "title")
@@ -338,7 +355,7 @@ def check(base, url):
             key(",")
             p.keyboard.type("safety")
             key("Enter")
-            assert p.input_value("#names") == "Fake Person1, Fake Person4"
+            assert p.input_value("#names") == "Fake CEO, Fake Safety Reviewer"
             fill("#clauses", "C2")
             assert "Check the alarm." in p.inner_text("blockquote")
             c("#back")
@@ -387,7 +404,7 @@ def check(base, url):
             close()
             c("#add")
             fill("#text", "Test added duty")
-            fill("#names", "Fake Person1")
+            fill("#names", "Fake CEO")
             opt("#phase", "approval")
             c("#save")
             w("#remove")
@@ -423,13 +440,12 @@ def check(base, url):
             c("#requestBatch")
             w("#approveOne")
             close()
-            assert p.evaluate(
-                "active.events.some(e=>e.kind==='approval'&&e.actor==='Fake Person1')"
-            )
+            assert p.evaluate("active.events.some(e=>e.kind==='approval'&&e.actor==='Fake CEO')")
             step(2)
             c("#openSigning")
             close()
-            c("#queue")
+            assert not p.locator("#queue").count()
+            key("q")
             code = p.get_attribute('[data-pick="P1"]', "data-mnemonic")
             assert code.startswith("j")
             for letter in code:
@@ -448,6 +464,9 @@ def check(base, url):
             for letter in jump:
                 key(letter)
             assert "2 of 3" in p.inner_text("#panelTitle")
+            assert not p.is_visible(".review-list summary")
+            assert p.is_visible(".review-card .source summary")
+            c("#reviewDetails > summary")
             c(".review-list summary")
             for letter in jump:
                 key(letter)
@@ -486,25 +505,21 @@ def check(base, url):
                 }"""), (width, height)
             p.set_viewport_size(dict(width=1280, height=720))
             c("#reviewDecision")
-            decide()
-            step(3)
-            review_each(2, "Record evidence")
+            review_each(3, True)
             c('[data-open="P2"]')
             fill("#note", "Alarm.log raised in two seconds")
             c("#save")
-            w("#result")
+            w("#approveOne")
+            close()
+            row(2)
             c("#result")
             fill("#note", "Alarm.log raised in 3 seconds")
             fill("#reason", "Correct measurement")
             c("#save")
-            w("#result")
+            w("#approveOne")
             close()
             p.hover(".snippet")
             p.mouse.move(1, 1)
-            step(4)
-            c("#requestBatch")
-            w("#approveOne")
-            close()
             step(5)
             review_each(1)
             assert p.evaluate("active.pre")
@@ -523,6 +538,7 @@ def check(base, url):
             c("#finishNow")
             c("#beginPost")
             w("#noteP3")
+            status_colors()
             c("#requestBatch")
             assert "P3" in p.inner_text("#error")
             assert not p.locator("#fill").count()
@@ -539,14 +555,17 @@ def check(base, url):
             assert "1 of 1 evidence signatures" in p.inner_text("#drawer")
             close()
             assert p.evaluate("active.post && active.rows[2].record.simulated")
+            status_colors()
             next_action("View final report")
             c("#nextTask")
             assert p.inner_text("#panelTitle") == "Final report"
             c("#reportHistory")
             w("#download")
             close()
-            print("demo buttons OK", flush=True)
             c("#home")
+            w(".portfolio .completion.good")
+            status_colors()
+            print("demo buttons OK", flush=True)
             sort()
             for i in ["review", "pre", "open", "closed", "all"]:
                 opt("#scope", i)
@@ -600,7 +619,8 @@ def check(base, url):
             w("text=Key ready for this tab")
             assert not p.locator("#signAll,#demoTools,#demoSigner").count()
             assert p.locator("#allPending select").count() == 0
-            review_each(3)
+            review_each(3, True)
+            close()
             assert p.evaluate("active.promisesSigned")
             assert p.evaluate(
                 "active.events.filter(e=>e.verifiedSigner==='Morgan Tester').length===3"
@@ -618,15 +638,20 @@ def check(base, url):
                 c("#result")
                 fill("#note", note)
                 c("#save")
-                w("#result")
-                close()
-                step(4 if i == 2 else 7)
-                c("#requestBatch")
-                w("#receipt", state="attached")
-                close()
-                next_action("See who’s pending")
+                hidden()
+                next_action("Review pending signatures")
                 assert not p.locator("#queue").count()
+                for selector in (".next-label", ".guidance strong", ".guidance span"):
+                    box = p.locator(selector).bounding_box()
+                    p.mouse.click(box["x"] + 3, box["y"] + 4)
+                    w("#remind")
+                    close()
                 key("q")
+                w("#receipt", state="attached")
+                c("#remind")
+                hidden()
+                assert p.evaluate("active.events.at(-1).targets[0].name") == "Morgan Tester"
+                c("#nextTask")
                 w("#receipt", state="attached")
                 assert "Morgan Tester" in p.inner_text("#pendingPeople")
                 assert p.locator(".pending-person").count() == 1
@@ -694,7 +719,7 @@ def check(base, url):
             close()
             assert not p.locator("#enroll").count()
             c("#who")
-            assert "Alex must sign" in p.inner_text("#roleGuide")
+            assert "Use your own key" in p.inner_text("#roleGuide")
             c("#adminMode")
             c("#identify")
             hidden()

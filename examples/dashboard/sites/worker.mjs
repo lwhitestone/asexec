@@ -157,6 +157,7 @@ export default {
           "revise",
           "addPlan",
           "report",
+          "remind",
           "activity",
           "document",
           "extract",

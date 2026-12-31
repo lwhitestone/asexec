@@ -39,14 +39,18 @@ Administrators have all standard workflow controls. They can also withdraw
 another person's deletion request, use **Add person** in **People & keys**
 and approve pending public keys. Verify the name, title and full key ID directly
 with the signer over an independent trusted channel, then use **Approve key**.
-An administrator cannot manufacture another person's signature, erase the
-audit history through the dashboard or bypass readiness checks.
+To cover someone, open **All pending requests**, choose **Sign for** beside
+the specific assignment, check the promise or evidence, and approve with
+your own key. This also works for a deletion request. The decision counts
+for that assignment. The row and history identify both people, the
+administrator role and time. Administrators cannot decline for others.
+A fake administrator can only cover fake people. All checks still apply.
 
 ## Workflow
 
 The organizer has three main actions when teammates supply the evidence.
 Anyone with dashboard access can review, edit, approve a request or request
-signatures. Each assigned signer must make their own decision. Requests
+signatures. Each request needs its own signed decision. Requests
 appear in the dashboard. Share the experiment link internally when needed.
 No email is sent. No button launches an experiment.
 
@@ -57,16 +61,28 @@ No email is sent. No button launches an experiment.
 | After run | Choose **Record completed run** and enter the reference and UTC finish time. Earlier promises and evidence are locked. | Record the remaining evidence and request signatures. Verification runs automatically. |
 
 Open an experiment. Read **Status** on the left and follow **Next** on the right.
-The blue button opens your next task. Press **W** on the register or the completed
-review summary to follow it. In a window, the primary action stays at the bottom
+Click anywhere in **Next** or press **W**. After each approval the next
+assignment opens. After the last one, the dashboard opens the evidence
+form if needed or shows the updated status and next action. In a window, the primary action stays at the bottom
 right. **Review & sign** opens your first assignment. If prompted, use **Choose
 private key** on your device. Signing always takes a separate decision.
-If you have nothing to sign, **See who’s pending** lists each person and count.
+When others need to sign, **Review pending signatures** lists the people,
+promises and request times. **Send reminders** records an in-app reminder
+for the outstanding requests. It appears in the signer's dashboard until
+the request is resolved or replaced. No email is sent.
 Once the work is complete, **View final report** shows both sets of checks
 and links to **Experiment history**. Imported records open for review. Start a
 new revision only when you need new signatures.
 
-**Requests** lists your assignments first. Choose **Approve & sign** or
+**Review & sign** shows the promise and its source. Evidence decisions
+also show the recorded outcome and observation. **More details** contains
+request information, other assignments and the exact signing record.
+Use **Approve & sign** or press **A** to sign one item.
+
+**Review & sign** lists your assignments first. Press **Q** to see requests. Your assignments appear first with a blue stripe and **Yours**. After sorting, choose **All promises** to return to that order. The
+source opens automatically when it fits. You can read the next item while
+verification runs. A progress message means the decision is still pending.
+Choose **Approve & sign** or
 **Decline** on one item at a time. Each decision is saved and verified
 before the next item opens. **Skip** leaves the request pending. Use
 **View all** to jump between your assignments or expand **All pending
@@ -74,6 +90,7 @@ requests** to see the team. Reopen your review to resume unfinished work.
 Each evidence item includes an **Outcome** and the observation and supporting
 material in **Observation and evidence**. For example, record that a siren
 reached 92 dB and include the meter log. The signer reviews both together.
+Saving a single item requests signatures only on that item.
 Click any labeled register header
 to sort, then click again to reverse it. ID order is numeric.
 A signature-only promise needs no separate evidence.
@@ -91,7 +108,7 @@ request. The original plan remains the source for signature verification.
 Each accepted version is published once. Live decisions, evidence and edits
 stay in the dashboard.
 
-Green means verified or complete. Pale blue **No** means work remains.
+Green means verified or complete. Amber **No** means work remains.
 Gray marks waiting or **Later**. Amber flags a blocker such as a missing key.
 Red marks failed checks, declines and destructive controls. Select either
 status card to inspect the counts. Only the next action uses a solid blue button.
@@ -128,8 +145,8 @@ These checks cover the register. People must check the underlying facts.
 
 ### Fictional people
 
-A new workspace has ten profiles labeled Fake, named Fake Person1 through
-Fake Person10. They use the same controls as everyone else. Their Ed25519
+A new workspace has ten role-based fictional profiles, including Fake CEO,
+Fake CTO and Fake Safety Reviewer. The Playbook roles have distinct keys. They use the same controls as everyone else. Their Ed25519
 keys are generated in the private workspace under `fake-signers`.
 Choosing a fake person lets the agent sign an individually confirmed request
 with that profile's key. Anyone with workspace access can do this. These
@@ -262,9 +279,16 @@ self-reported names. Do not share a writable board through a sync folder.
 
 Select **Preview draft** beside the experiment name to see proposed wording,
 required evidence and simulated examples. Expand **Compare with original**
-for the current record. Each promise also has an expandable draft in its
-details. The live register shows the new titles. The original wording,
+for the current record. The row and its details use the same title. Expand
+**Original promise for signatures** for the binding text. The original wording,
 evidence, signed decisions and outstanding requests stay in force.
+
+**People & keys** supplies the eligible signers and titles. Extraction flags
+unmatched names for enrollment or explicit reassignment. A similar job title
+is insufficient to assign a person. A missing or revoked key blocks signing.
+For older fictional plans, each experiment maps legacy names to the matching
+fictional profile in promises, evidence and source excerpts. Expand **Exact
+request** or export the audit record to inspect the original data.
 
 To regenerate an existing draft, the workspace operator runs
 `uv run python -m examples.dashboard.agent --workspace "$BOARD" draft "$RUN"`.
@@ -317,8 +341,7 @@ use the current profile's `keyid`, `revision` and `status`. For edits send
 
 Packet kinds are `promise`, `evidence` and `delete`. Codex proposes duties and
 screens team evidence. Deterministic code handles key enrollment, reviews,
-signing requests, signature verification, history and gates. The agent cannot
-sign on a person's behalf without their private key.
+signing requests, signature verification, history and gates. Administrator approvals require the administrator’s own key.
 
 ## Private deployment and limits
 

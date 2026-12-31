@@ -3,7 +3,55 @@ let demoPeople = samplePeople,
   keyEvents = [];
 let boardRevision = -1;
 const fakePerson = (name) => demoPeople.find((p) => p.name === name);
-const visibleName = (name) => demoPeople.find((p) => p.originalName === name)?.name || name;
+const visibleName = (name) =>
+  demoPeople.find((p) => p.originalName === name || p.numberedName === name)?.name || name;
+// Keep an untouched export, including every byte of each signed request.
+const originalRegisters = new WeakMap();
+function displayText(value, r = active) {
+  const names = r?.displayAliases;
+  if (!value || !names || !Object.keys(names).length) return value;
+  const words = Object.keys(names)
+    .sort((a, b) => b.length - a.length)
+    .map((n) => n.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, "\\$&"))
+    .join("|");
+  return value.replace(
+    new RegExp("(?<![\\p{L}\\p{N}_])(?:" + words + ")(?![\\p{L}\\p{N}_])", "gu"),
+    (name) => names[name],
+  );
+}
+// Decorate reading text only. Never feed annotations back to editing or signing.
+function describe(value, r = active) {
+  const text = displayText(value, r);
+  if (!text || !directoryUsers.length) return text;
+  const titles = new Map(
+    directoryUsers.filter((p) => p.title && p.name).map((p) => [p.name, p.title]),
+  );
+  const names = [...titles.keys()]
+    .sort((a, b) => b.length - a.length)
+    .map((n) => n.replace(/[.*+?^$\x7b\x7d()|[\]\\]/g, "\\$&"))
+    .join("|");
+  if (!names) return text;
+  const seen = new Set();
+  return text.replace(
+    new RegExp("(?<![\\p{L}\\p{N}_])(?:" + names + ")(?![\\p{L}\\p{N}_])", "gu"),
+    (name, index) => {
+      if (seen.has(name)) return name;
+      seen.add(name);
+      const title = titles.get(name);
+      return text.slice(index + name.length).startsWith(" (" + title + ")")
+        ? name
+        : name + " (" + title + ")";
+    },
+  );
+}
+function displayActor(name, r = active) {
+  if (directoryUsers.some((p) => p.name === name) || fakePerson(name)) return name;
+  if (!name) return name;
+  const alias = Object.keys(r?.displayAliases || {}).find(
+    (key) => key.toLowerCase() === name.toLowerCase(),
+  );
+  return alias ? r.displayAliases[alias] : visibleName(name);
+}
 function evidenceNotice() {
   return fakePerson(operator)
     ? '<p class="alert">Evidence recorded by a fake person is labeled simulated.</p>'
@@ -14,20 +62,49 @@ async function loadBoard() {
   runs = data.runs;
   directoryUsers = data.people;
   demoPeople = data.demoPeople || samplePeople;
+  if (operator && visibleName(operator) !== operator) {
+    operator = visibleName(operator);
+    sessionStorage.setItem("asexec-operator", operator);
+    administrator = false;
+    teamKey = null;
+  }
   // Display current names without rewriting the signed packets or historical events.
   for (const r of runs) {
-    for (const p of r.rows) {
-      for (const signer of p.signers) {
-        if (signer.name !== visibleName(signer.name)) signer.originalName = signer.name;
-        signer.name = visibleName(signer.name);
+    originalRegisters.set(r, structuredClone(r));
+    for (const key of Object.keys(r.sources || {})) r.sources[key] = displayText(r.sources[key], r);
+    r.roles = Object.fromEntries(
+      Object.entries(r.roles || {}).map(([name, title]) => [displayActor(name, r), title]),
+    );
+    for (const change of r.history || []) {
+      for (const field of ["text", "owners", "need", "new", "reason"]) {
+        if (typeof change[field] === "string") change[field] = displayText(change[field], r);
       }
-      if (p.request?.names) p.request.names = p.request.names.map(visibleName);
-      if (p.deletion) p.deletion.role = visibleName(p.deletion.role);
+      if (change.original) {
+        change.original.note = displayText(change.original.note, r);
+        for (const signer of change.original.signers || [])
+          signer.name = displayActor(signer.name, r);
+      }
     }
-    r.blockers = (r.blockers || []).map((msg) => msg.split(" · ").map(visibleName).join(" · "));
+    if (r.agentSummary) r.agentSummary = displayText(r.agentSummary, r);
+    if (r.review) r.review = r.review.map((note) => displayText(note, r));
+    for (const p of r.rows) {
+      for (const key of ["text", "summary", "need", "note"])
+        if (p[key]) p[key] = displayText(p[key], r);
+      if (p.deletion) p.deletion.reason = displayText(p.deletion.reason, r);
+      for (const signer of p.signers) {
+        if (signer.name !== displayActor(signer.name, r)) signer.originalName = signer.name;
+        signer.name = displayActor(signer.name, r);
+      }
+      if (p.request?.names) p.request.names = p.request.names.map((n) => displayActor(n, r));
+      if (p.deletion) p.deletion.role = displayActor(p.deletion.role, r);
+    }
+    r.blockers = (r.blockers || []).map((msg) =>
+      displayText(msg.split(" · ").map(visibleName).join(" · "), r),
+    );
   }
   keyEvents = data.directoryHistory || [];
   boardRevision = data.revision;
+  showOperator();
 }
 async function sendBoard(action) {
   action = { operator, administrator, operationId: crypto.randomUUID(), ...action };
@@ -40,8 +117,8 @@ async function sendBoard(action) {
     response = await api(action, "/board");
   }
   if (response.job) {
-    for (let attempt = 0; attempt < 1500; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 1300));
+    for (let attempt = 0; attempt < 1510; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, attempt < 12 ? 300 : 1300));
       const job = await api(null, "/job?id=" + response.job);
       if (job.error) throw Error(job.error);
       if (job.done) return job;
@@ -71,6 +148,7 @@ function agentProgress(action) {
       identity: "Recording your name",
       addPlan: "Reading the plan and extracting promises",
       report: "Reviewing evidence and requesting signatures",
+      remind: "Posting reminders in the dashboard",
       document: "Adding the Google Doc",
       extract: "Reading the plan and reviewing promises",
       request:
@@ -122,6 +200,7 @@ function completeAction(action) {
         addPlan: r.rows.length + " promises extracted · ready for review",
         revise: "New revision ready for review",
         report: "Evidence recorded · signatures requested",
+        remind: "Reminders sent in the dashboard",
         document: "Plan added · ready to extract",
         extract: r.rows.length + " promises extracted · ready for review",
         request:
@@ -155,11 +234,26 @@ function completeAction(action) {
     drawer.querySelector(".panelhead").after(status);
   } else toast(label);
 }
-async function dispatch(action, afterSave) {
+async function dispatch(action, afterSave, upcoming) {
   if (busy) return;
   busy = true;
   if ($("error")) $("error").textContent = "";
   const stop = agentProgress(action);
+  const body = drawer.querySelector(".panelbody");
+  const preview = upcoming && document.createElement("section");
+  if (preview) {
+    preview.className = "panelbody review-card";
+    preview.innerHTML =
+      "<h3>Up next · " +
+      escape(upcoming.promise.id) +
+      "</h3><h2>" +
+      escape(describe(upcoming.promise.text)) +
+      "</h2>" +
+      (upcoming.note ? "<p>" + escape(displayText(upcoming.note)) + "</p>" : "") +
+      "<p>Read ahead while we verify your previous signature.</p>";
+    body.hidden = true;
+    body.before(preview);
+  }
   let saved = false;
   try {
     const { run } = await sendBoard(
@@ -177,11 +271,15 @@ async function dispatch(action, afterSave) {
     if (action.kind === "beginPost" && !active.rows.some((p) => p.phase === "post"))
       return checks();
     if (action.kind === "beginPost") return reviewBatch(action.phase || "post");
-    if (["request", "report"].includes(action.kind))
+    if (["request", "report"].includes(action.kind)) {
+      const task = nextTask(active);
+      if (task.step === "waiting") return;
+      if (action.entriesOnly && ![3, 5, 8].includes(task.step)) return;
       return decisions(
         action.phase === "promise" ? "promise" : "evidence",
         active.rows.filter((p) => action.phase === "promise" || p.phase === action.phase),
       );
+    }
     const p =
       action.kind === "add" ? active.rows.at(-1) : active.rows.find((x) => x.id === action.id);
     if (p) {
@@ -196,6 +294,10 @@ async function dispatch(action, afterSave) {
   } finally {
     stop();
     busy = false;
+    if (preview) {
+      preview.remove();
+      body.hidden = false;
+    }
     if (saved) completeAction(action);
   }
 }
@@ -445,14 +547,30 @@ function nextTask(r) {
   const mine = count(pending, (s) => s.name === operator);
   if (mine) {
     const others = pending.length - mine;
+    const reminder = pendingReminder(r);
     return task(
       "Review your " + quantity(mine, promise ? "promise" : "evidence item"),
-      (promise
-        ? "Sign each promise you agree to."
-        : "Check each outcome and its evidence before signing.") +
+      (reminder ? "Reminder from " + displayActor(reminder.actor, r) + " · " : "") +
+        (promise
+          ? "Sign each promise you agree to."
+          : "Check each outcome and its evidence before signing.") +
         (others ? " " + quantity(others, "other signature") + " pending." : ""),
       "Review & sign",
       promise ? 3 : phase === "before" ? 5 : 8,
+    );
+  }
+  if (!promise && rows.some((p) => !p.note)) {
+    const missing = count(rows, (p) => !p.note);
+    return task(
+      phases[phase] +
+        " · " +
+        quantity(missing, "promise") +
+        " need" +
+        (missing === 1 ? "s" : "") +
+        " evidence",
+      "Enter each outcome and observation. Saving requests signatures.",
+      "Record evidence",
+      phase === "before" ? 4 : 7,
     );
   }
   if (pending.length) {
@@ -460,7 +578,7 @@ function nextTask(r) {
     return task(
       "Waiting for " + quantity(n, "person") + " to sign",
       quantity(pending.length, kind + " signature") + " pending. You have nothing to sign.",
-      "See who’s pending",
+      "Review pending signatures",
       "waiting",
     );
   }
@@ -473,18 +591,27 @@ function nextTask(r) {
       2,
     );
   }
-  const gaps = count(rows, (p) => !p.note);
   return task(
-    phases[phase] +
-      " · " +
-      (gaps
-        ? quantity(gaps, "promise") + " need" + (gaps === 1 ? "s" : "") + " evidence"
-        : "Evidence recorded"),
-    gaps
-      ? "Enter each outcome and what you observed, then request signatures."
-      : "Check the evidence, then request signatures.",
-    gaps ? "Record evidence" : "Review evidence",
+    phases[phase] + " · Evidence recorded",
+    "Check the evidence, then request signatures.",
+    "Review evidence",
     phase === "before" ? 4 : 7,
+  );
+}
+function pendingReminder(r) {
+  if (!r.managed || !operator) return null;
+  return r.events.findLast(
+    (e) =>
+      e.kind === "remind" &&
+      e.version === r.version &&
+      e.targets.some((t) => {
+        if (displayActor(t.name, r) !== operator) return false;
+        const p = r.rows.find((row) => row.id === t.id);
+        return (
+          p?.[e.requestKind + "Request"]?.id === t.request &&
+          p.signers.some((s) => s.name === operator && s.packets?.[e.requestKind])
+        );
+      }),
   );
 }
 function guidance(next) {
@@ -501,8 +628,12 @@ function guidance(next) {
 function workflowBar(next) {
   return (
     '<section class="workflow" aria-label="Next step"><span class="next-label">Next</span>' +
+    '<div id="nextReason">' +
     guidance(next) +
-    button("nextTask", next.label, "primary") +
+    "</div>" +
+    '<button id="nextTask" aria-describedby="nextReason" class="primary">' +
+    escape(next.label) +
+    "</button>" +
     "</section>"
   );
 }
@@ -682,10 +813,10 @@ function reviewBatch(phase) {
         : "") +
       rows
         .map(
-          (p) => `<section><h3>${p.id} · ${phases[p.phase]}</h3><p>${escape(p.text)}</p>
+          (p) => `<section><h3>${p.id} · ${phases[p.phase]}</h3><p>${escape(describe(p.text))}</p>
  ${sourceText(p)}
  <p class="sub">${escape(p.signers.map((s) => personLabel(s.name, p)).join(", "))}</p>
- ${p.phase === "approval" ? "" : "<p>Required · " + escape(p.need) + "</p>"}
+ ${p.phase === "approval" ? "" : "<p>Required · " + escape(describe(p.need)) + "</p>"}
  ${promise ? "" : "<p>" + escape(p.note ? p.outcome + " · " + p.note : "Missing") + "</p>"}
  ${
    !promise && editable && !p.note
@@ -763,7 +894,7 @@ function exportJson(name, data, extension = ".json") {
 }
 const binaryHex = (hex) => Uint8Array.from(hex.match(/../g), (b) => parseInt(b, 16));
 async function signLocal(item, decision, key) {
-  const payload = item.payload;
+  const payload = item.signedPayload || item.payload;
   const signedAt = new Date().toISOString();
   const sig = await crypto.subtle.sign(
     "Ed25519",
@@ -773,29 +904,43 @@ async function signLocal(item, decision, key) {
   return {
     signedAt,
     id: item.id,
-    name: JSON.parse(item.payload).signer,
+    name: JSON.parse(payload).signer,
     kind: item.kind,
     decision,
     signature: Array.from(new Uint8Array(sig), (x) => x.toString(16).padStart(2, "0")).join(""),
   };
 }
+const reminders = new Set();
+function reminderStatus(text, working = false) {
+  const note = $("reminderStatus") || document.createElement("div");
+  note.id = "reminderStatus";
+  note.setAttribute("role", "status");
+  note.textContent = text;
+  document.body.append(note);
+  clearTimeout(note.timer);
+  if (!working) note.timer = setTimeout(() => note.remove(), 6500);
+}
 function pendingPeople(pending) {
   const groups = new Map();
-  for (const { name, id } of pending) {
+  for (const { name, id, payload } of pending) {
     if (!groups.has(name)) groups.set(name, []);
-    groups.get(name).push(id);
+    groups.get(name).push({ id, at: JSON.parse(payload).request.at });
   }
   return (
     '<section id="pendingPeople"><h2>Waiting for ' +
     (groups.size === 1 ? escape(pending[0].name) : quantity(groups.size, "person")) +
-    " to sign</h2><p>You have nothing to sign here. Share the experiment link if a reminder is needed. No emails are sent.</p>" +
+    " to sign</h2><p>You have nothing to sign here. Reminders appear in each person’s dashboard. No emails are sent.</p>" +
     [...groups]
       .sort(([a], [b]) => titleOrder.compare(a, b))
       .map(
         ([name, ids]) =>
           '<div class="pending-person"><span>' +
           escape(personLabel(name)) +
-          "</span><span>" +
+          "<small>" +
+          escape(ids.map((x) => x.id).join(", ")) +
+          " · Requested " +
+          escape(date(ids.map((x) => x.at).sort()[0])) +
+          " UTC</small></span><span>" +
           quantity(ids.length, "signature") +
           "</span></div>",
       )
@@ -803,13 +948,41 @@ function pendingPeople(pending) {
     "</section>"
   );
 }
-function decisions(kind, rows, session) {
+// Keep the assigned request intact. The administrator signs the enclosing
+// record with their own key. Field order matches administrator_packet.
+function administratorPacket(item, person) {
+  const request = JSON.parse(item.payload);
+  return JSON.stringify({
+    administratorFor: request.signer,
+    assignedRequest: item.payload,
+    domain: request.domain,
+    identityRevision: person.identityRevision || 0,
+    keyid: person.keyid,
+    kind: item.kind,
+    promise: { id: item.id },
+    signer: person.name,
+    titleOfSigner: person.title,
+  });
+}
+function decisions(kind, rows, session, cover) {
   const pending = rows.flatMap((p) =>
     p.signers
       .filter((s) => s.packets?.[kind])
       .map((s) => ({ id: p.id, name: s.name, kind, payload: s.packets[kind] })),
   );
-  const items = pending.filter((x) => x.name === operator);
+  const admin =
+    administrator &&
+    [...demoPeople, ...directoryUsers].find(
+      (p) => p.name === operator && ["Approved", "Demo"].includes(p.status),
+    );
+  const canCover = (x) =>
+    admin &&
+    x.name !== operator &&
+    (!admin.demo || fakePerson(x.name)) &&
+    admin.keyid !== JSON.parse(x.payload).keyid;
+  const items = cover
+    ? [{ ...cover, signedPayload: administratorPacket(cover, admin) }]
+    : pending.filter((x) => x.name === operator);
   const noun = kind === "promise" ? "promise" : kind === "delete" ? "deletion" : "evidence item";
   if (!session && !pending.length) {
     panel(
@@ -832,26 +1005,29 @@ function decisions(kind, rows, session) {
   const selectedKey = () =>
     teamKey &&
     teamKey.name === operator &&
-    items.every((x) => JSON.parse(x.payload).keyid === teamKey.id);
+    items.every((x) => JSON.parse(x.signedPayload || x.payload).keyid === teamKey.id);
   const d = current && JSON.parse(current.payload);
+  const heading = current && active.rows.find((p) => p.id === current.id)?.summary;
   const signed = [...review.choices.values()].filter((v) => v === "approve").length;
   const declined = [...review.choices.values()].filter((v) => v === "decline").length;
   const finished = total > 0 && !current;
   const summary = signed + " of " + quantity(total, noun) + " signed";
   const next = finished && !items.length ? nextTask(active) : null;
-  const title = current
-    ? (kind === "evidence" ? "Evidence" : noun[0].toUpperCase() + noun.slice(1)) +
-      " " +
-      (review.cursor + 1) +
-      " of " +
-      total
-    : finished
-      ? "Review summary"
-      : "Pending signatures";
+  const title = cover
+    ? "Sign for " + cover.name
+    : current
+      ? (kind === "evidence" ? "Evidence" : noun[0].toUpperCase() + noun.slice(1)) +
+        " " +
+        (review.cursor + 1) +
+        " of " +
+        total
+      : finished
+        ? "Review summary"
+        : "Pending signatures";
   const list = review.list
     .map((payload, i) => {
       const promise = JSON.parse(payload).promise;
-      const text = promise.id + " · " + promise.text;
+      const text = promise.id + " · " + displayText(promise.text);
       const choice = review.choices.get(payload);
       return choice && choice !== "skip"
         ? "<p>" + escape(text) + " · " + (choice === "approve" ? "Signed" : "Declined") + "</p>"
@@ -865,56 +1041,60 @@ function decisions(kind, rows, session) {
     .join("");
   const offline = pending.some((x) => !fakePerson(x.name)?.automatic);
   panel(
-    title,
-    sub(active.title + " · v" + active.version) +
-      (current
-        ? '<section class="review-card"><h3>Signing as ' +
-          escape(personLabel(operator)) +
-          "</h3>" +
-          (d.signer !== operator ? sub("Original request name · " + d.signer) : "") +
-          "<p>" +
-          escape(current.id) +
-          " · " +
-          phases[d.promise.phase] +
-          "</p><h2>" +
-          escape(d.promise.text) +
-          "</h2>" +
-          (kind === "delete"
-            ? "<strong>Delete this promise?</strong><p>" + escape(d.request.reason) + "</p>"
-            : "") +
-          (d.promise.phase === "approval"
-            ? "<p>Evidence not required</p>"
-            : "<p>Evidence required · " + escape(d.promise.need) + "</p>") +
-          (kind === "evidence"
-            ? "<p><strong>" +
-              escape(d.outcome) +
-              "</strong> · " +
-              escape(d.note) +
-              "</p>" +
-              (d.runRecord ? sub(d.runRecord.reference) : "")
-            : "") +
-          when("Requested", d.request.actor, d.request.at) +
-          sourceText(d.promise) +
-          jsonBlock("Exact request", d) +
-          "</section>" +
-          (!automatic
-            ? '<label for="localKey">Sign on this device · AsExec private key</label><input id="localKey" type="file" hidden><p id="keyStatus">' +
-              (selectedKey()
-                ? "Key ready for this tab"
-                : "Choose your private key on this device to sign or decline. Switching people or reloading clears it.") +
-              "</p>"
-            : "") +
-          "<p>Choose Approve &amp; sign if you agree. Decline if you disagree, or skip to decide later.</p>"
-        : finished
-          ? '<section id="reviewSummary"><h2>' +
-            summary +
-            "</h2><p>" +
-            declined +
-            " declined · " +
-            items.length +
-            " left for you</p></section>" +
-            (next ? guidance(next) : "")
-          : pendingPeople(pending)) +
+    current ? title + " · " + current.id : title,
+    (current
+      ? '<section class="review-card">' +
+        (cover
+          ? sub(operator + ", as Administrator, will sign for " + personLabel(cover.name) + ".")
+          : "") +
+        (kind === "delete"
+          ? "<h3>Delete this promise?</h3><p>" + escape(describe(d.request.reason)) + "</p>"
+          : "") +
+        (heading
+          ? "<h2>" + escape(heading) + "</h2><p>" + escape(describe(d.promise.text)) + "</p>"
+          : "<h2>" + escape(describe(d.promise.text)) + "</h2>") +
+        (kind === "evidence"
+          ? "<h3>Evidence to sign</h3><p><strong>" +
+            escape(d.outcome) +
+            "</strong> · " +
+            escape(describe(d.note)) +
+            "</p>" +
+            (d.runRecord ? sub(d.runRecord.reference) : "")
+          : "") +
+        (sourceText(d.promise) ||
+          sub("Added directly to the register. No source passage linked.")) +
+        "</section>" +
+        (!automatic
+          ? '<input id="localKey" type="file" aria-label="AsExec private key" hidden><p id="keyStatus">' +
+            (selectedKey()
+              ? "Key ready for this tab"
+              : "Choose your private key to sign on this device.") +
+            "</p>"
+          : "") +
+        '<details id="reviewDetails"><summary>More details</summary>' +
+        sub("Signing as " + personLabel(operator)) +
+        sub(active.title + " · v" + active.version + " · " + phases[d.promise.phase]) +
+        (d.signer !== (cover?.name || operator)
+          ? sub("Fictional names shown. Exact request contains the original wording.")
+          : "") +
+        (d.promise.phase === "approval"
+          ? sub("Evidence not required")
+          : sub("Evidence required · " + describe(d.promise.need))) +
+        when("Requested", d.request.actor, d.request.at) +
+        jsonBlock("Exact request", d) +
+        (cover
+          ? jsonBlock("Administrator signature details", JSON.parse(current.signedPayload))
+          : "")
+      : finished
+        ? '<section id="reviewSummary"><h2>' +
+          summary +
+          "</h2><p>" +
+          declined +
+          " declined · " +
+          items.length +
+          " left for you</p></section>" +
+          (next ? guidance(next) : "")
+        : pendingPeople(pending)) +
       (total > 1
         ? '<details class="review-list"><summary>View all ' +
           total +
@@ -922,7 +1102,16 @@ function decisions(kind, rows, session) {
           list +
           "</details>"
         : "") +
-      (pending.length
+      (administrator && !cover && pending.some((x) => x.name !== operator)
+        ? sub(
+            !admin
+              ? "To sign for someone, choose your approved profile in People & keys."
+              : admin.demo && !pending.some(canCover)
+                ? "A fake administrator can only cover fake signers."
+                : "To sign for someone, select their request below.",
+          )
+        : "") +
+      (pending.length && !cover
         ? '<details id="allPending" ' +
           (!current && !finished ? "open" : "") +
           "><summary>All pending requests (" +
@@ -935,14 +1124,18 @@ function decisions(kind, rows, session) {
                 "<section><h3>" +
                 escape(x.id + " · " + personLabel(x.name)) +
                 "</h3><p>" +
-                escape(packet.promise.text) +
+                escape(describe(packet.promise.text)) +
                 "</p>" +
+                when("Requested", packet.request.actor, packet.request.at) +
                 (kind === "evidence"
-                  ? "<p>" + escape(packet.outcome + " · " + packet.note) + "</p>"
+                  ? "<p>" + escape(packet.outcome + " · " + describe(packet.note)) + "</p>"
                   : kind === "delete"
-                    ? "<p>" + escape(packet.request.reason) + "</p>"
+                    ? "<p>" + escape(describe(packet.request.reason)) + "</p>"
                     : "") +
                 jsonBlock("Exact request", packet) +
+                (canCover(x)
+                  ? '<button data-cover="' + i + '">Sign for ' + escape(x.name) + "</button>"
+                  : "") +
                 (fakePerson(x.name)?.automatic
                   ? ""
                   : '<button data-download="' + i + '">Download request</button>') +
@@ -952,24 +1145,52 @@ function decisions(kind, rows, session) {
             .join("") +
           "</details>"
         : "") +
-      (offline
+      (offline && !cover
         ? '<details id="offline"><summary>Import signed decisions</summary><p>Download requests above for offline signing. Import only signed decision files.</p><label for="receipt">Signed decision files</label><input id="receipt" type="file" multiple accept=".json">' +
           button("submitDecisions", "Verify & submit") +
           "</details>"
         : "") +
+      (current ? "</details>" : "") +
       errors(),
     current
-      ? button("skipOne", "Skip") +
+      ? (cover ? button("backPending", "Back") : button("skipOne", "Skip")) +
           (automatic ? "" : button("chooseKey", "Choose private key")) +
-          button("declineOne", "Decline", "danger") +
-          button("approveOne", "Approve & sign", "primary")
-      : button("doneReview", "Done") +
-          (finished && items.length
-            ? button("reviewRemaining", "Review remaining", "primary")
-            : next
-              ? button("continueTask", next.label, "primary")
-              : ""),
+          (cover ? "" : button("declineOne", "Decline", "danger")) +
+          button(
+            "approveOne",
+            cover ? "Approve & sign for " + cover.name : "Approve & sign",
+            "primary",
+          )
+      : !finished
+        ? button("remind", "Send reminders", "primary")
+        : finished && items.length
+          ? button("reviewRemaining", "Review remaining", "primary")
+          : next
+            ? button("continueTask", next.label, "primary")
+            : "",
+    !current,
   );
+  drawer
+    .querySelectorAll("[data-cover]")
+    .forEach(
+      (b) => (b.onclick = () => decisions(kind, rows, null, pending[Number(b.dataset.cover)])),
+    );
+  if ($("backPending")) $("backPending").onclick = () => decisions(kind, rows);
+  // Show the source in place when it fits, otherwise keep an excerpt visible.
+  const source = drawer.querySelector(".review-card .source");
+  if (source) {
+    source.open = true;
+    const body = drawer.querySelector(".panelbody");
+    if (source.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom - 60) {
+      source.open = false;
+      const excerpt = source.querySelector("blockquote").textContent.trim();
+      const brief = document.createElement("p");
+      brief.className = "source-preview";
+      brief.textContent =
+        excerpt.length > 185 ? excerpt.slice(0, 182).replace(/\s+\S*$/, "") + "…" : excerpt;
+      source.after(brief);
+    }
+  }
   const scoped = () => active.rows.filter((p) => review.ids.includes(p.id));
   function show(i) {
     review.cursor = i;
@@ -979,31 +1200,79 @@ function decisions(kind, rows, session) {
     .querySelectorAll("[data-review]")
     .forEach((b) => (b.onclick = () => show(+b.dataset.review)));
   if ($("continueTask")) $("continueTask").onclick = doNext;
-  if ($("doneReview")) $("doneReview").onclick = () => drawer.close();
+  if ($("remind")) {
+    const rid = active.id;
+    $("remind").disabled = reminders.has(rid);
+    $("remind").onclick = async () => {
+      const action = {
+        kind: "remind",
+        requestKind: kind,
+        ids: [...new Set(pending.map((x) => x.id))],
+      };
+      if (!hosted) return dispatch(action);
+      if (reminders.has(rid)) return;
+      reminders.add(rid);
+      drawer.close();
+      reminderStatus("Sending reminders…", true);
+      try {
+        await sendBoard({ ...action, run: rid, revision: active.revision });
+        reminderStatus("Reminders sent in the dashboard");
+      } catch (error) {
+        reminderStatus("Reminders not confirmed. " + error.message);
+      } finally {
+        reminders.delete(rid);
+        if ($("remind") && active?.id === rid) $("remind").disabled = false;
+      }
+    };
+  }
   if ($("reviewRemaining")) $("reviewRemaining").onclick = () => decisions(kind, scoped());
   if (current) {
     function advance(choice) {
       review.choices.set(current.payload, choice);
       const waiting = (_, i) => !review.choices.has(review.list[i]);
       const next = review.list.findIndex((x, i) => i > review.cursor && waiting(x, i));
-      show(next < 0 ? review.list.findIndex(waiting) : next);
+      const cursor = next < 0 ? review.list.findIndex(waiting) : next;
+      if (cursor < 0 && [...review.choices.values()].every((v) => v === "approve")) {
+        // A successful last signature returns to the live register or opens
+        // the next evidence form. Never record a run or another decision here.
+        const task = nextTask(active);
+        if (task.step === 4 || (task.step === 7 && active.runRecord)) return doNext();
+        return;
+      }
+      show(cursor);
     }
-    $("skipOne").onclick = () => advance("skip");
+    if ($("skipOne")) $("skipOne").onclick = () => advance("skip");
     const submit = async (decision) => {
       const origin = $("approveOne");
       try {
         if (!automatic && !selectedKey()) throw Error("Choose your matching private key first.");
         const action = automatic
-          ? { fakeChoice: { ...current, decision } }
+          ? {
+              fakeChoice: {
+                ...current,
+                payload: current.signedPayload || current.payload,
+                decision,
+              },
+            }
           : { decisions: [await signLocal(current, decision, teamKey.key)] };
+        if (cover) action.forSigner = d.signer;
+        const remaining = review.list.filter(
+          (v) => v !== current.payload && !review.choices.has(v),
+        );
+        const upcoming =
+          review.list.slice(review.cursor + 1).find((v) => remaining.includes(v)) || remaining[0];
         if (origin.isConnected && drawer.open)
-          await dispatch({ kind: "decide", ...action }, () => advance(decision));
+          await dispatch(
+            { kind: "decide", ...action },
+            () => advance(decision),
+            upcoming && JSON.parse(upcoming),
+          );
       } catch (e) {
         fail(e);
       }
     };
     $("approveOne").onclick = () => submit("approve");
-    $("declineOne").onclick = () => submit("decline");
+    if ($("declineOne")) $("declineOne").onclick = () => submit("decline");
   }
   if (current && !automatic) {
     const input = $("localKey");
@@ -1011,7 +1280,8 @@ function decisions(kind, rows, session) {
     choose.onclick = () => input.click();
     function showKeyAction() {
       const ready = Boolean(selectedKey());
-      $("approveOne").hidden = $("declineOne").hidden = !ready;
+      $("approveOne").hidden = !ready;
+      if ($("declineOne")) $("declineOne").hidden = !ready;
       $("approveOne").classList.toggle("primary", ready);
       choose.classList.toggle("primary", !ready);
       choose.textContent = ready ? "Change key" : "Choose private key";
@@ -1030,7 +1300,9 @@ function decisions(kind, rows, session) {
         const pub = await publicFile(data.public_key);
         if (
           data.alg !== "ed25519" ||
-          !items.every((item) => JSON.parse(item.payload).keyid === pub.keyid) ||
+          !items.every(
+            (item) => JSON.parse(item.signedPayload || item.payload).keyid === pub.keyid,
+          ) ||
           !/^[a-f0-9]{64}$/.test(data.private_key)
         )
           throw Error("This key does not match your assigned public key.");
@@ -1351,7 +1623,7 @@ function formSuggestions() {
   ];
   tokens(
     "names",
-    people.map((p) => [p.name, p.title + (p.demo ? " · Fake" : "")]),
+    people.map((p) => [p.name, p.title]),
     ",",
   );
   tokens(
@@ -1385,18 +1657,24 @@ function formSuggestions() {
 let operator = managed ? sessionStorage.getItem("asexec-operator") || "" : "";
 let teamKey,
   administrator = false;
-const actingAs = () =>
-  "Acting as " +
-  operator +
-  (fakePerson(operator) ? " · Fake" : "") +
-  (administrator ? " · Administrator" : "");
+const actingAs = () => {
+  const title = [...demoPeople, ...directoryUsers].find((p) => p.name === operator)?.title;
+  return (
+    "Acting as " +
+    operator +
+    (administrator ? " · Administrator" : "") +
+    (title && !operator.endsWith(title) ? " · " + title : "")
+  );
+};
 function showOperator() {
   const who = $("who");
   who.hidden = $("activity").hidden = !managed;
   if (!managed) return;
   who.textContent = operator ? actingAs() : "Choose your name";
   who.classList.toggle("administrator", administrator);
-  who.title = "Self-reported name for the audit record. Click to switch people.";
+  who.title =
+    (operator ? actingAs() + " — " : "") +
+    "Self-reported name for the audit record. Click to switch people.";
   who.onclick = chooseOperator;
   $("activity").onclick = activityLog;
 }
@@ -1414,16 +1692,14 @@ function chooseOperator() {
           "<p>Anyone can add a plan, edit promises, record evidence and request signatures.</p>" +
           "<h3>Turn it on to manage people and approvals</h3>" +
           "<p>You can add another person, approve their public key or withdraw someone else’s deletion request.</p>" +
-          "<h3>Who signs?</h3><p>If Alex is assigned, Alex must sign. An administrator can ask Alex to sign but cannot sign as Alex or skip a required check.</p></div>"
+          "<h3>Who signs?</h3><p>Normally you sign your own requests. As Administrator, choose Sign for beside a pending request. While reviewing your own work, open More details to see All pending requests. Use your own key. History shows who signed, for example “Fake Safety Reviewer, as Administrator, signed for Fake CEO.”</p></div>"
         : "") +
       errors(),
     button("identify", operator ? "Apply" : "Continue", "primary"),
   );
   tokens(
     "operator",
-    [...directoryUsers, ...demoPeople]
-      .sort(comparePeople)
-      .map((p) => [p.name, p.title + (p.demo ? " · Fake" : "")]),
+    [...directoryUsers, ...demoPeople].sort(comparePeople).map((p) => [p.name, p.title]),
     null,
   );
   const entry = $("operator");
@@ -1462,6 +1738,7 @@ function chooseOperator() {
           (elevated ? "Administrator" : "Standard"),
       });
       teamKey = null;
+      if (operator !== name) promiseSorts.clear();
       operator = name;
       administrator = elevated;
       sessionStorage.setItem("asexec-operator", name);
@@ -1469,6 +1746,7 @@ function chooseOperator() {
       drawer.close();
       if (active) detail();
       else if (showingPeople()) showPeople(directoryUsers);
+      else portfolio();
     } catch (e) {
       fail(e);
     } finally {
@@ -1477,14 +1755,14 @@ function chooseOperator() {
     }
   };
 }
-function activityLabel(e) {
-  const name = e.actor || "Unknown";
+function activityLabel(e, r = active) {
+  const name = displayActor(e.actor, r) || "Unknown";
   return (
     (e.automatic ? "Agent · initiated by " : "") +
     name +
     (e.administrator ? " · Administrator" : "") +
     (e.identitySource ? " (" + e.identitySource + ")" : "") +
-    (e.verifiedSigner ? " · signature verified for " + e.verifiedSigner : "")
+    (e.verifiedSigner ? " · signature verified for " + displayActor(e.verifiedSigner, r) : "")
   );
 }
 async function activityLog() {
@@ -1493,6 +1771,8 @@ async function activityLog() {
     const v = await api(null, "/board");
     if (!drawer.open || $("panelTitle").textContent !== "Workspace activity") return;
     const names = new Map(v.runs.map((r) => [r.id, r.title]));
+    const registers = new Map(v.runs.map((r) => [r.id, r]));
+    const forEvent = (e) => registers.get(e.run) || null;
     const entries = [...v.activity].reverse();
     const drive = v.archive;
     const archive = drive
@@ -1525,15 +1805,19 @@ async function activityLog() {
       const q = $("auditSearch").value.toLowerCase();
       $("auditEntries").innerHTML =
         entries
-          .filter((e) => (JSON.stringify(e) + (names.get(e.run) || "")).toLowerCase().includes(q))
+          .filter((e) =>
+            (JSON.stringify(e) + activityLabel(e, forEvent(e)) + (names.get(e.run) || ""))
+              .toLowerCase()
+              .includes(q),
+          )
           .map(
             (e) =>
               "<section><time>" +
               escape(stamp(e.at)) +
               "</time><h3>" +
-              escape(e.message) +
+              escape(displayText(e.message, forEvent(e))) +
               "</h3><p>" +
-              escape(activityLabel(e)) +
+              escape(activityLabel(e, forEvent(e))) +
               "</p><small>" +
               escape(names.get(e.run) || e.channel) +
               "</small>" +
@@ -1544,7 +1828,7 @@ async function activityLog() {
     };
     choices(
       "auditSearch",
-      entries.flatMap((e) => [e.actor, e.action, names.get(e.run)]),
+      entries.flatMap((e) => [displayActor(e.actor, forEvent(e)), e.action, names.get(e.run)]),
     );
     $("auditSearch").oninput = draw;
     draw();

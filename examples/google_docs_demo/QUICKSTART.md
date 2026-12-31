@@ -4,22 +4,31 @@
 
 [Connect Google Drive](README.md#connect-once), then run
 `uv run python -m examples.dashboard --workspace "$HOME/.asexec/experiments"`.
-Open the private link and choose your name. Switch using **Acting as**.
+Open the private link and choose your name. Switch using **Acting as**. Check names and titles in **People & keys**.
 The name is self-reported. The agent independently checks signed decisions.
 Choose your enrolled name for personal signing. Profiles labeled Fake use workspace keys and record simulated evidence.
-For key approval, the private workspace owner can [act as Administrator](../dashboard/README.md#acting-as-administrator).
+Look for **Yours** on rows that need your signature. To approve one request
+for another signer, the workspace owner can use **Sign for** under **All
+pending requests** in Administrator mode. Your own key signs and the
+audit record names both people. For key approval, the private workspace owner can [act as Administrator](../dashboard/README.md#acting-as-administrator).
 
-For an existing experiment, open its row and follow the blue button under
-**Next**. **Status** shows what is complete. **Review & sign** opens your
-assignments. **See who’s pending** shows who still needs to sign. The main
+For an existing experiment, open its row and click anywhere in
+**Next** or press **W**. **Status** shows what is complete. **Review & sign** opens your
+assignments. **Review pending signatures** shows who still needs to sign.
+Use **Send reminders** to notify them inside the dashboard. The main
 action stays at the bottom right of each window.
+
+**Review & sign** shows the promise and its source. Evidence decisions
+also show the recorded outcome and observation. **More details** contains
+request information, other assignments and the exact signing record.
+Use **Approve & sign** or press **A** to sign one item.
 
 1. **Review plan** — **Add plan** reads a Google Doc and extracts promises.
    Review the source, assignments and sharing settings. **Approve & request signatures**
    adds the register and signer names to the Doc or a private copy if view-only.
 2. **Before run** — review each assignment. Choose **Approve & sign**,
    **Decline** or **Skip**. Expand **All pending requests** to see the team.
-   Record the required outcomes and evidence, then request signatures.
+   Record the outcomes and evidence. Choose **Save & request signatures**.
    **Ready to run** updates automatically. The dashboard never starts a run.
 3. **After run** — use **Record completed run** with a reference and finish time.
    Collect the remaining signed evidence. Choose **View final report** when **Fully complete** says Yes. Open

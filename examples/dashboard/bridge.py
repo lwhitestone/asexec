@@ -6,7 +6,7 @@ import gzip
 import json
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 from urllib import request
 from urllib.parse import urlsplit
@@ -124,6 +124,7 @@ def perform(board, job, owner):
 def serve(board, relay, owner):
     previous = None
     pending = {}
+    active_until = 0.0
     with ThreadPoolExecutor(max_workers=1) as pool:
         while True:
             try:
@@ -136,7 +137,9 @@ def serve(board, relay, owner):
                 update = {}
                 if previous != changed:
                     view = board.view()
-                    data = gzip.compress(json.dumps(view, separators=(",", ":")).encode())
+                    data = gzip.compress(
+                        json.dumps(view, separators=(",", ":")).encode(), compresslevel=2
+                    )
                     update = dict(revision=view["revision"], view=base64.b64encode(data).decode())
                 response = relay.call(ack=ack, owner=owner, **update)
                 previous = changed
@@ -145,7 +148,15 @@ def serve(board, relay, owner):
                 for job in response["jobs"]:
                     if job["id"] not in pending:
                         pending[job["id"]] = pool.submit(perform, board, job, owner)
-                time.sleep(1 if pending else 4)
+                # Wake immediately after verification. Keep the outbound relay
+                # responsive between reviews, back off when the workspace is idle.
+                if pending:
+                    active_until = time.monotonic() + 60
+                    wait(pending.values(), timeout=3, return_when=FIRST_COMPLETED)
+                elif time.monotonic() < active_until:
+                    time.sleep(0.25)
+                else:
+                    time.sleep(4)
             except Exception as exc:
                 print("Relay unavailable", type(exc).__name__, getattr(exc, "code", ""), flush=True)
                 time.sleep(12)
