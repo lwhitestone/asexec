@@ -6,18 +6,22 @@
 `uv run python -m examples.dashboard --workspace "$HOME/.asexec/experiments"`.
 Open the private link and choose your name. Switch using **Acting as**.
 The name is self-reported. The agent independently checks signed decisions.
-Use Demo for fictional keys or Team for individually approved keys.
+Choose your enrolled name for personal signing. Profiles labeled Fake use workspace keys and record simulated evidence.
 For key approval, the private workspace owner can [act as Administrator](../dashboard/README.md#acting-as-administrator).
 
 1. **Review plan** — **Add plan** reads a Google Doc and extracts promises.
    Review the source, assignments and sharing settings. **Approve & request**
    adds the register and signer names to the Doc or a private copy if view-only.
-2. **Before run** — each signer reviews **Your requests**, selects decisions and clicks **Sign selected**. Expand **All pending requests** below to see the team. Enter the required
-   evidence and request signatures. The dashboard checks readiness automatically.
-   It never starts an experiment.
-3. **After run** — **Record run finished** with a reference and finish time,
-   or start a simulation in Demo. Collect signed post-run evidence. Check
-   the result and open **Activity** to see who did what.
+2. **Before run** — review each assignment. Choose **Approve & sign**,
+   **Decline** or **Skip**. Expand **All pending requests** to see the team.
+   Record the required outcomes and evidence, then request signatures.
+   **Ready to run** updates automatically. The dashboard never starts a run.
+3. **After run** — use **Record completed run** with a reference and finish time.
+   Collect the remaining signed evidence. Check **Fully complete** and open
+   **Experiment history** to see decisions or **Workspace activity** for actions across experiments.
+
+Press **X** for Experiments and **P** for People & keys. Click AsExec to go home.
+Enter multiple titles separated by commas. Select a status card to inspect missing items.
 
 See [team signing and audit storage](../dashboard/README.md#workflow).
 The agent and browser share one register.

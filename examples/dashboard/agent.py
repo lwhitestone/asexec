@@ -67,9 +67,12 @@ def main():
         )
         result = board.view()["people"]
     elif args.command == "packet":
-        run = lookup(board.view()["runs"], args.run)
+        view = board.view()
+        run = lookup(view["runs"], args.run)
+        assigned = {args.name}
+        assigned.update(p.get("originalName") for p in view["demoPeople"] if p["name"] == args.name)
         row = lookup(run["rows"], args.id)
-        signer = next(s for s in row["signers"] if s["name"] == args.name)
+        signer = next(s for s in row["signers"] if s["name"] in assigned)
         execute(
             dict(
                 kind="activity",

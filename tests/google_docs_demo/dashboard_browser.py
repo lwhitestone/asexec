@@ -12,39 +12,18 @@ def fixture(base):
     """The actual HTTP API with temporary fictional keys and a deterministic plan."""
     from test_board import model_response, proposal
 
-    from asexec import keys
     from examples.dashboard import __main__ as server
     from examples.dashboard import board
     from examples.google_docs_demo import policy
 
-    # Exercise both the supplied preview keys and a clean checkout with no demo secrets.
-    if not (base / "kit.json").exists():
-        generated = {}
-        replacements = {}
-        for person in board.DEMO:
-            private, public = keys.generate()
-            replacements[person["public_key"].encode()] = public.hex().encode()
-            person["public_key"] = public.hex()
-            generated[person["name"]] = dict(private_key=private.hex(), public_key=public.hex())
-        (base / "kit.json").write_text(json.dumps(dict(demoOnly=True, keys=generated)))
-        original = server.page
-
-        def page(*args, **kwargs):
-            result = original(*args, **kwargs)
-            for old, new in replacements.items():
-                result = result.replace(old, new)
-            return result
-
-        server.page = page
-
     def read(doc):
-        name = "Morgan Tester" if doc.startswith("team") else "Pat Example"
+        name = "Morgan Tester" if doc.startswith("team") else "Fake Person1"
         return "C1 " + name + " signs.\nC2 Check the alarm.\nC3 Report anomalies."
 
     board.read_plan = read
     board.plans.publish = lambda run, published: None
     policy.agent = lambda plan, commitments: proposal(
-        "Pat Example" if "Pat Example" in plan else "Morgan Tester"
+        "Fake Person1" if "Fake Person1" in plan else "Morgan Tester"
     )
     policy.ask = model_response
     sys.argv = [sys.argv[0], "--workspace", str(base / "register"), "--port", "0"]
@@ -101,44 +80,31 @@ def check(base, url):
             p.locator("dialog").wait_for(state="hidden")
 
         def step(i):
-            c("#allTools")
-            c(f'[data-step="{i}"]')
+            if i in (0, 2, 6, 9):
+                c("#checks")
+                c(f'[data-step="{i}"]')
+            else:
+                key(str(i))
 
         def row(i):
             c(f"tr[data-id=P{i}]")
 
-        def load():
-            p.set_input_files("#kit", base / "kit.json")
-            w("text=Demo keys loaded")
-
-        def choose_demo():
-            w("#demoSigner")
-            assert not p.locator("#choice0").count()
-            opt("#demoSigner", "Pat Example")
-            w("#choice0")
-            assert p.input_value("#choice0") == ""
-            assert p.locator("#allPending select").count() == 0
-
         def decide(choice="approve"):
-            choose_demo()
-            if not p.evaluate("!!demoKit"):
-                load()
-            opt("#choice0", choice)
-            c("#submitDecisions")
+            w("#approveOne")
+            assert not p.locator("#allPending select,#signAll,#kit,#demoSigner").count()
+            c("#approveOne" if choice == "approve" else "#declineOne")
+            w("#doneReview")
+            c("#doneReview")
             hidden()
 
-        def signall():
-            choose_demo()
-            if p.locator("#signAll").count():
-                assert not p.is_visible("#signAll")
-                c("#demoTools summary")
-                c("#signAll")
-                assert "confirm" in p.inner_text("#error")
-                c("#confirmDemo")
-                c("#signAll")
-            else:
-                opt("#choice0", "approve")
-                c("#submitDecisions")
+        def review_each(n):
+            for i in range(n):
+                w("#approveOne")
+                assert str(i + 1) + " of " + str(n) in p.inner_text("#panelTitle")
+                c("#approveOne")
+                w("#reviewSummary" if i == n - 1 else f'#panelTitle:has-text("{i + 2} of {n}")')
+            assert f"{n} of {n}" in p.inner_text("#reviewSummary")
+            c("#doneReview")
             hidden()
 
         def doc(mode):
@@ -148,15 +114,15 @@ def check(base, url):
                 "#docURL",
                 "https://docs.google.com/document/d/" + mode + "-document-1234567890/edit?tab=t.0",
             )
-            opt("#environment", mode)
+            assert not p.locator("#environment").count()
             c("#save")
             w("#requestBatch")
             close()
-            assert p.locator("[data-stage]").count() == 3
-            for stage in range(3):
-                c(f'[data-stage="{stage}"]')
-                w("#goChecks" if stage == 2 else "#requestBatch")
-                close()
+            assert p.locator(".milestone").count() == 3
+            assert not p.locator("[data-stage]").count()
+            step(2)
+            w("#requestBatch")
+            close()
             step(0)
             c("#newDoc")
             c("#cancel")
@@ -171,7 +137,9 @@ def check(base, url):
 
         def team_sign(n):
             files = []
-            c("#allPending > summary")
+            if not p.is_visible("[data-download]"):
+                c("#allPending > summary")
+            c("#offline summary")
             for i in range(n):
                 path = base / ("request" + str(i) + ".json")
                 download('[data-download="' + str(i) + '"]', path)
@@ -205,7 +173,9 @@ def check(base, url):
             run([".venv/bin/asexec", "keygen", "--out", str(path)])
             if p.is_editable("#personName"):
                 fill("#personName", "Morgan Tester")
-                fill("#personTitle", "Lab Director")
+                fill("#personTitle", "Lab Director, Safety")
+                key("Enter")
+                assert p.input_value("#personTitle").startswith("Lab Director, Safety")
             else:
                 assert p.input_value("#personName") == "Morgan Tester"
             p.set_input_files("#publicFile", path)
@@ -232,6 +202,20 @@ def check(base, url):
             c("#save")
             w("text=Paste the edit link", strict=False)
             c("#cancel")
+            assert p.inner_text("#home u") == "x" and p.inner_text("#people u") == "P"
+            key("p")
+            w("#newPair")
+            assert "Fake Person1" in p.inner_text("#body")
+            key("x")
+            w(".portfolio")
+            c("#people")
+            w("#newPair")
+            c("#brand")
+            w(".portfolio")
+            c("#who")
+            fill("#operator", "Fake Person1")
+            c("#identify")
+            hidden()
             doc("demo")
             assert p.locator(".register [data-sort]").count() == 7
             for column in [
@@ -271,12 +255,12 @@ def check(base, url):
             key("Control+Shift+Equal")
             assert not p.locator("dialog").is_visible()
             c("#add")
-            fill("#names", "Pat")
+            fill("#names", "chief executive")
             key("Enter")
             key(",")
             p.keyboard.type("safety")
             key("Enter")
-            assert p.input_value("#names") == "Pat Example, Jane Example"
+            assert p.input_value("#names") == "Fake Person1, Fake Person4"
             fill("#clauses", "C2")
             assert "Check the alarm." in p.inner_text("blockquote")
             c("#back")
@@ -326,7 +310,7 @@ def check(base, url):
             close()
             c("#add")
             fill("#text", "Test added duty")
-            fill("#names", "Pat Example")
+            fill("#names", "Fake Person1")
             opt("#phase", "approval")
             c("#save")
             w("#remove")
@@ -357,10 +341,10 @@ def check(base, url):
             assert p.locator(".removed").count() == 1
             step(2)
             c("#requestBatch")
-            w("#demoSigner")
+            w("#approveOne")
             close()
             assert p.evaluate(
-                "active.events.some(e=>e.kind==='approval'&&e.actor==='Jordan Organizer')"
+                "active.events.some(e=>e.kind==='approval'&&e.actor==='Fake Person1')"
             )
             step(2)
             c("#openSigning")
@@ -369,19 +353,26 @@ def check(base, url):
             c('[data-pick="P1"]')
             close()
             step(3)
-            choose_demo()
-            opt("#choice0", "decline")
-            c("#submitDecisions")
-            hidden()
+            w("#approveOne")
+            for _ in range(3):
+                c("#skipOne")
+            c("#reviewRemaining")
+            c("#skipOne")
+            assert "2 of 3" in p.inner_text("#panelTitle")
+            c(".review-list summary")
+            c('[data-review="0"]')
+            c("#declineOne")
+            w('#panelTitle:has-text("2 of 3")')
+            close()
             step(2)
             c("#requestBatch")
-            w("#demoSigner")
+            w("#approveOne")
             close()
             row(1)
             c("#reviewDecision")
             decide()
             step(3)
-            signall()
+            review_each(2)
             step(4)
             c('[data-open="P2"]')
             fill("#note", "Alarm.log raised in two seconds")
@@ -397,41 +388,41 @@ def check(base, url):
             p.mouse.move(1, 1)
             step(4)
             c("#requestBatch")
-            w("#demoSigner")
+            w("#approveOne")
             close()
             step(5)
-            signall()
+            review_each(1)
             assert p.evaluate("active.pre")
             step(6)
             assert p.is_hidden("#toast")
             c("#verify")
             w("text=Check details", strict=False)
             w("#drawer h3")
-            assert "1 of 1 pre-run evidence signatures" in p.inner_text("#drawer")
-            assert "0 of 1 post-run evidence signatures" in p.inner_text("#drawer")
-            assert "Pre-run checks passed" in p.inner_text(".agent-complete")
+            assert "1 of 1 evidence signatures" in p.inner_text("#drawer")
+            assert "0 of 1 evidence signatures" in p.inner_text("#drawer")
+            assert "Ready to run" in p.inner_text(".agent-complete")
             close()
             step(7)
+            fill("#reference", "Alarm test 80")
+            c("#finishNow")
             c("#beginPost")
             w("#noteP3")
             c("#requestBatch")
             assert "P3" in p.inner_text("#error")
-            fill("#noteP3", "Unsaved evidence")
-            c("#fill")
-            assert p.input_value("#noteP3") == "Unsaved evidence"
-            fill("#noteP3", "")
-            c("#fill")
+            assert not p.locator("#fill").count()
+            fill("#noteP3", "Alarm test log, zero incidents.")
+            opt("#outcomeP3", "fulfilled")
             c("#requestBatch")
-            w("#demoSigner")
+            w("#approveOne")
             close()
             step(8)
-            signall()
+            review_each(1)
             step(9)
             c("#verify")
             w("#drawer h3")
-            assert "1 of 1 post-run evidence signatures" in p.inner_text("#drawer")
+            assert "1 of 1 evidence signatures" in p.inner_text("#drawer")
             close()
-            assert p.evaluate("active.simulationComplete && !active.post")
+            assert p.evaluate("active.post && active.rows[2].record.simulated")
             print("demo buttons OK", flush=True)
             c("#home")
             sort()
@@ -477,20 +468,14 @@ def check(base, url):
             doc("team")
             step(2)
             c("#requestBatch")
-            w("#receipt")
+            w("#receipt", state="attached")
             p.set_input_files("#localKey", base / "first")
             w("text=This key does not match")
             p.set_input_files("#localKey", base / "second")
             w("text=Key ready for this tab")
             assert not p.locator("#signAll,#demoTools,#demoSigner").count()
             assert p.locator("#allPending select").count() == 0
-            c("#submitDecisions")
-            assert "at least one" in p.inner_text("#error")
-            for i in range(3):
-                assert p.input_value("#choice" + str(i)) == ""
-                opt("#choice" + str(i), "approve")
-            c("#submitDecisions")
-            hidden()
+            review_each(3)
             assert p.evaluate("active.promisesSigned")
             assert p.evaluate(
                 "active.events.filter(e=>e.verifiedSigner==='Morgan Tester').length===3"
@@ -512,7 +497,7 @@ def check(base, url):
                 close()
                 step(4 if i == 2 else 7)
                 c("#requestBatch")
-                w("#receipt")
+                w("#receipt", state="attached")
                 team_sign(1)
                 if i == 2:
                     step(6)
@@ -618,8 +603,6 @@ if __name__ == "__main__":
     else:
         with tempfile.TemporaryDirectory() as temp:
             base = Path(temp)
-            if sys.argv[1:]:
-                (base / "kit.json").write_bytes(Path(sys.argv[1]).read_bytes())
             proc = subprocess.Popen(
                 [".venv/bin/python", __file__, "fixture", temp],
                 env={**os.environ, "PYTHONPATH": str(Path.cwd())},

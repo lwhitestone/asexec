@@ -18,12 +18,16 @@ const date = (t) =>
         minute: "2-digit",
       })
     : "—";
-const phases = { before: "Pre-run", post: "Post-run", approval: "Pre-run · signatures only" };
+const phases = {
+  before: "Before run",
+  post: "After run",
+  approval: "Before run · signatures only",
+};
 const due = (row) => (row.phase === "post" ? "post" : "before");
 const phaseHelp = {
   approval: "Promise signatures alone complete this row before the run.",
-  before: "Record the result and any required evidence, then get the result signed before the run.",
-  post: "Sign the promise before the run. Record the result and get it signed after the run.",
+  before: "Record the outcome and get the evidence signed before the run.",
+  post: "Sign the promise before the run. Record the outcome and get the evidence signed after the run.",
 };
 const count = (rows, predicate) => rows.filter(predicate).length;
 const approved = signatureComplete;
@@ -34,7 +38,7 @@ const done = (row) =>
   (row.phase === "approval" ||
     (row.outcome === "fulfilled" &&
       row.signers.every((s) => s.result === "fulfilled") &&
-      (!row.need || row.need === "Signed result" || row.note.trim())));
+      (!row.need || ["Signed result", "Signed evidence"].includes(row.need) || row.note.trim())));
 const state = (kind, label) =>
   '<span class="state ' +
   kind +
@@ -47,16 +51,16 @@ const pill = (kind, label) => '<span class="pill ' + kind + '">' + escape(label)
 const flag = (value, waiting = false) =>
   value
     ? pill("good completion", "✓ Yes")
-    : pill(waiting ? "neutral completion" : "wait completion", waiting ? "– No" : "No");
+    : pill(waiting ? "neutral completion" : "wait completion", waiting ? "Later" : "No");
 const sub = (text) => '<div class="sub clip">' + escape(text) + "</div>";
 const closeBtn =
   '<button id="close" aria-label="Close" aria-keyshortcuts="Escape"><kbd>Esc</kbd> ×</button>';
 const search = '<input type="search" id="search" aria-label="Search" placeholder="Search">';
 const stages = {
-  review: "Pre-run incomplete",
-  pre: "Pre-run complete",
-  open: "Post-run incomplete",
-  closed: "Post-run complete",
+  review: "Work needed before run",
+  pre: "Ready to run",
+  open: "Work needed after run",
+  closed: "Fully complete",
 };
 const stage = (r) =>
   r.stopped ? "review" : r.post ? "closed" : r.finished ? "open" : r.pre ? "pre" : "review";
@@ -78,7 +82,9 @@ $("mode").textContent = hosted
   ? "Private preview"
   : preview
     ? "Offline preview"
-    : "Local workspace";
+    : managed
+      ? ""
+      : "Local workspace";
 function syncState(ok) {
   const el = $("refresh");
   el.textContent = managed ? (ok ? "Auto-sync on" : "Retry sync") : "Refresh";
@@ -140,8 +146,10 @@ async function refresh() {
       $("mode").textContent = offline
         ? "Agent offline · saved view"
         : hosted
-          ? "Private workspace"
-          : "Local workspace";
+          ? ""
+          : managed
+            ? ""
+            : "Local workspace";
     }
     $("people").classList.toggle("current", people);
     $("home").classList.toggle("current", !people);
@@ -187,6 +195,7 @@ function openRun(id) {
   else portfolio();
   window.scrollTo(0, 0);
 }
+$("brand").onclick = () => $("home").click();
 $("home").onclick = () => {
   if (showingPeople()) switchPage(false);
   else if (!busy) openRun();
@@ -232,8 +241,8 @@ function bindTable(render, pick) {
 const runColumns = {
   title: "Experiment",
   stage: "Stage",
-  pre: "Pre-run done",
-  post: "Post-run done",
+  pre: "Ready to run",
+  post: "Fully complete",
   signed: "Promises signed",
   read: "Register read · UTC",
 };
@@ -303,9 +312,9 @@ function portfolio() {
           .map(([k, v]) => `<option value="${k}">${v}</option>`)
           .join("")}</select></div></div>
         <div style="overflow:auto"><table class="portfolio"><colgroup>
-        <col><col style="width:165px"><col style="width:115px"><col style="width:115px"><col style="width:140px"><col style="width:160px"><col style="width:36px">
+        <col><col style="width:209px"><col style="width:128px"><col style="width:132px"><col style="width:140px"><col style="width:160px"><col style="width:36px">
         </colgroup><thead><tr>${sortHeaders(runColumns, runSort)}<th></th></tr></thead><tbody id="body"></tbody></table></div></div>
-        <div class="caption">Pre-run checks cover all promise signatures and required pre-run results. After a run finishes, post-run checks stay incomplete until all required results, evidence and signatures are verified.</div>`;
+        <div class="caption">Before the run, sign every promise and verify the required evidence. After the run, record the finish time and verify the remaining evidence.</div>`;
   if ($("newDoc")) $("newDoc").onclick = addDocument;
   const update = bindTable(
     (q) =>
@@ -325,7 +334,7 @@ function portfolio() {
             .map((x) => x[0])
             .join("");
           return `<tr tabindex="0" data-id="${escape(r.id)}"><td><div class="flex"><div class="portrait">${escape(initials)}</div>
-        <div class="clip"><div class="name">${escape(r.title)}</div>${sub("Register v" + r.version + " · " + r.rows.length + " promises" + (r.imported ? " · Imported" : managed && !r.managed ? " · Archive" : r.simulationComplete ? " · Simulation verified" : r.demo ? " · Simulation" : " · " + (r.practice ? "Practice · " : "") + r.id.slice(0, 8)))}</div></div></td>
+        <div class="clip"><div class="name">${escape(r.title)}</div>${sub("Register v" + r.version + " · " + r.rows.length + " promises" + (r.imported ? " · Imported" : managed && !r.managed ? " · Archive" : r.simulationComplete ? " · Simulation verified" : r.managed ? " · " + r.notice : r.demo ? " · Simulation" : " · " + (r.practice ? "Practice · " : "") + r.id.slice(0, 8)))}</div></div></td>
         <td>${pill(["pre", "closed"].includes(stage(r)) ? "good" : "wait", status(r))}</td>
         <td>${flag(r.pre)}${r.readyCheck && r.pre ? sub(date(r.readyCheck)) : ""}</td><td>${flag(r.post, !r.finished)}</td>
         <td>${n} / ${r.rows.length}<div class="bar"><div style="width:${(100 * n) / (r.rows.length || 1)}%"></div></div></td>
@@ -349,7 +358,7 @@ function outcome(row) {
   if (row.record && !done(row) && row.outcome === "fulfilled")
     return state("wait", "Needs signature");
   if (done(row))
-    return active.managed && active.demo ? state("before", "Simulated") : state("good", "Passed");
+    return row.record?.simulated ? state("before", "Simulated") : state("good", "Passed");
   if (!row.outcome) return state(row.phase === "post" ? "neutral" : "wait", "Pending");
   return state("bad", row.outcome === "fulfilled" ? "Check signatures" : row.outcome);
 }
@@ -378,12 +387,12 @@ function signerDecision(row, s, result) {
   const time = value && Number.isFinite(Date.parse(value)) ? value : null;
   const declined = result ? !s.result && !!time : s.status === "rejected";
   const signed = result ? !!s.result : s.status === "approved";
-  const simulated = result && row.outcome === "simulated";
+  const simulated = result && (row.outcome === "simulated" || row.record?.simulated);
   const label = declined
     ? "Declined"
     : signed
       ? simulated
-        ? "Demo signed"
+        ? "Simulated"
         : "Signed"
       : !result && s.status === "stale"
         ? "Re-sign"
@@ -460,7 +469,7 @@ function registerRow(row, day) {
                 ) +
                 "</button>"
               : '<span class="muted" title="' +
-                escape(row.need || "Signed result") +
+                escape(row.need || "Signed evidence") +
                 '">Pending</span>'
         }</td>
         <td>${rowSignatures(row, true, day)}</td>
@@ -525,29 +534,36 @@ function detail() {
     return (sort.descending ? -order : order) || titleOrder.compare(a.id, b.id);
   }
   const prior = r.rows.filter((p) => p.phase === "before");
+  const after = r.rows.filter((p) => p.phase === "post");
+  const evidenceProgress = (rows) =>
+    count(rows, done) +
+    " of " +
+    rows.length +
+    " evidence item" +
+    (rows.length === 1 ? "" : "s") +
+    " verified";
   const gates = [
     [
-      "Pre-run complete",
+      "Ready to run",
       r.pre,
       signed(r) +
-        "/" +
+        " of " +
         allSigners(r).length +
-        " signatures · " +
-        count(prior, done) +
-        "/" +
-        prior.length +
-        " checks",
+        " signatures" +
+        (prior.length ? "<br>" + evidenceProgress(prior) : ""),
     ],
     [
-      "Post-run complete",
+      "Fully complete",
       r.post,
       r.simulationComplete
         ? "Simulation verified only"
         : !r.finished
           ? "No completed run"
-          : r.post
-            ? "All results verified"
-            : "Results outstanding",
+          : after.length
+            ? evidenceProgress(after)
+            : r.post
+              ? "Run recorded"
+              : "Review earlier signatures",
     ],
   ];
   const match = {
@@ -561,12 +577,12 @@ function detail() {
     : "";
   main.innerHTML = `<div class="heading"><div class="title"><h1 class="clip" title="${escape(r.title)}">${escape(r.title)}</h1>
         ${sub("Register v" + r.version + " · " + notice)}</div>
-        <div class="gates">${gates.map(([title, yes, info], i) => `<button title="${i ? "See post-run evidence and signatures" : "See pre-run requirements and signatures"}" class="gate ${yes ? "passed" : i && !r.finished ? "later" : "incomplete"}" data-check="${i}"><div style="text-align:left"><b>${title}</b><small>${info}</small></div>${flag(yes, i && !r.finished)}</button>`).join("")}</div></div>
+        <div class="gates">${gates.map(([title, yes, info], i) => `<button title="${i ? "See evidence and signatures required after the run" : "See evidence and signatures required before the run"}" class="gate ${yes ? "passed" : i && !r.finished ? "later" : "incomplete"}" data-check="${i}"><div style="text-align:left"><b>${title}</b><small>${info}</small></div>${flag(yes, i && !r.finished)}</button>`).join("")}</div></div>
         ${r.managed ? workflowBar(r) : ""}<div class="box"><div class="tools"><div class="filters">${Object.entries(
           {
             all: "All promises",
-            before: "Pre-run",
-            post: "Post-run",
+            before: "Before run",
+            post: "After run",
             missing: "Open",
           },
         )
@@ -575,7 +591,7 @@ function detail() {
               `<button data-filter="${k}" class="${k === "all" ? "active" : ""}">${v} <span>${count(r.rows, match[k])}</span></button>`,
           )
           .join("")}</div>
-        <div class="actions">${search}<button id="history">History</button>${link}<button id="queue">Requests (${r.rows.filter((p) => p.deletion || p.request).length} rows)</button>${(r.editable || r.imported) && (!r.managed || r.plan) ? '<button id="add" class="primary" title="Add a promise (+ or N)" aria-keyshortcuts="Plus Shift+= N">+ Promise</button>' : ""}</div></div>
+        <div class="actions">${search}<button id="history" title="Changes, evidence and signed decisions for this experiment (H)">Experiment history</button>${link}<button id="queue">Requests (${r.rows.filter((p) => p.deletion || p.request).length} rows)</button>${(r.editable || r.imported) && (!r.managed || r.plan) ? '<button id="add" class="primary" title="Add a promise (+ or N)" aria-keyshortcuts="Plus Shift+= N">+ Promise</button>' : ""}</div></div>
         <div class="scroll"><table class="sortable register"><colgroup><col class="id-col"><col><col style="width:86px"><col class="signed-col"><col style="width:129px"><col style="width:14%"><col class="signed-col"><col style="width:23px"></colgroup>
         <thead><tr>${sortHeaders(columns, sort)}<th></th></tr></thead>
         <tbody id="body"></tbody></table></div>
@@ -629,11 +645,7 @@ function detail() {
   );
   main.querySelectorAll("[data-check], #checks").forEach((b) => (b.onclick = checks));
   if (r.managed) {
-    main
-      .querySelectorAll("[data-stage]")
-      .forEach((b) => (b.onclick = () => stageOpen(+b.dataset.stage)));
     $("nextTask").onclick = doNext;
-    $("allTools").onclick = moreTools;
   }
   $("changes").onclick = changes;
   $("history").onclick = () => timeline();
@@ -752,7 +764,7 @@ function changes() {
         </section>`,
       )
       .join("") || "No edits or deletions recorded.",
-    '<button id="seeHistory">Full history</button>',
+    '<button id="seeHistory">Experiment history</button>',
   );
   $("seeHistory").onclick = () => timeline();
 }
@@ -760,32 +772,32 @@ function checks() {
   const r = active;
   const before = r.rows.filter((row) => row.phase === "before"),
     after = r.rows.filter((row) => row.phase === "post");
-  const evidenceCount = (rows, phase) => {
+  const evidenceCount = (rows) => {
     const signers = rows.flatMap((p) => p.signers);
-    return (
-      count(signers, (s) => s.result) +
-      " of " +
-      signers.length +
-      " " +
-      phase +
-      " evidence signatures"
-    );
+    return count(signers, (s) => s.result) + " of " + signers.length + " " + "evidence signatures";
   };
+  const tool = (i, label) =>
+    r.managed ? '<button data-step="' + i + '">' + label + "</button> " : "";
   panel(
     "Check details",
-    `<section><h3>Pre-run complete</h3>${flag(r.pre)}
-        <p>Every promise must be signed. Each pre-run check must pass and have signed evidence.</p>
-        <p>${signed(r)} of ${allSigners(r).length} promise signatures<br>${count(before, done)} of ${before.length} pre-run checks passed<br>${evidenceCount(before, "pre-run")}</p></section>
-        <section><h3>Post-run complete</h3>${flag(r.post, !r.finished)}
-        <p>A recorded run and verified evidence for every duty are required. Simulated outcomes do not count.</p>
-        <p>${count(after, done)} of ${after.length} post-run checks passed${r.demo ? " in simulation" : ""}<br>${evidenceCount(after, "post-run")}</p></section>
-        <section><h3>Run details · UTC</h3><p>Register read &nbsp; ${date(r.read)}<br>Checked &nbsp; ${date(r.checked)}<br>Readiness verified &nbsp; ${date(r.readyCheck)}<br>Started &nbsp; ${date(r.started)}<br>Finished &nbsp; ${date(r.finished)}</p>
+    `<section><h3>Ready to run</h3>${flag(r.pre)}
+        <p>Sign every promise. Verify the required evidence before the run.</p>
+        <p>${signed(r)} of ${allSigners(r).length} promise signatures<br>${count(before, done)} of ${before.length} evidence items verified<br>${evidenceCount(before)}</p>
+        ${tool(2, "Review promises")}${before.length && (r.imported || r.promisesSigned) ? tool(4, "Before run · Evidence") : ""}${!r.imported && r.plan ? tool(6, "Recheck readiness") : ""}</section>
+        <section><h3>Fully complete</h3>${flag(r.post, !r.finished)}
+        <p>Record the finish time and verify all required evidence and signatures.</p>
+        <p>${count(after, done)} of ${after.length} evidence items verified<br>${evidenceCount(after)}</p>
+        ${r.imported || r.runRecord ? tool(7, "After run · Evidence") : ""}${!r.imported && r.runRecord ? tool(9, "Recheck completion") : ""}</section>
+        <section><h3>Run details · UTC</h3>${tool(0, "Plan and working copy")}<p>Register read &nbsp; ${date(r.read)}<br>Checked &nbsp; ${date(r.checked)}<br>Readiness verified &nbsp; ${date(r.readyCheck)}<br>Started &nbsp; ${date(r.started)}<br>Finished &nbsp; ${date(r.finished)}</p>
         <p class="sub">${escape(r.notice)}</p>
         ${r.runRecord ? jsonBlock("Run record", r.runRecord) : ""}
 
         ${r.post_issue ? "<p>" + escape(r.post_issue) + "</p>" : ""}
         ${r.blockers.map((msg) => "<p>" + escape(msg) + "</p>").join("")}</section>`,
   );
+  drawer
+    .querySelectorAll("[data-step]")
+    .forEach((b) => (b.onclick = () => workflowStep(+b.dataset.step)));
 }
 function signatures(row) {
   return (
@@ -794,7 +806,7 @@ function signatures(row) {
         (s) => `<div class="signer"><b>${escape(personLabel(s.name, row))}</b>
         <div class="flex">${state(s.status === "approved" ? "good" : "wait", s.status === "approved" ? "Promise signed" : s.status === "stale" ? "New signature required" : s.status)}
         <small>${s.at ? stamp(s.at) : s.status === "approved" ? "Time unavailable" : ""}</small></div>
-        ${row.phase === "approval" ? "" : `<div class="flex">${state(row.outcome === "simulated" ? "before" : s.result === "fulfilled" ? "good" : s.result ? "bad" : "wait", s.result ? (row.outcome === "simulated" ? "Demo signature · " : "Evidence signed · ") + s.result : s.resultAt ? "Evidence declined" : "Evidence pending")}<small>${s.resultAt ? stamp(s.resultAt) : s.result ? "Time unavailable" : ""}</small></div>`}</div>`,
+        ${row.phase === "approval" ? "" : `<div class="flex">${state(row.outcome === "simulated" ? "before" : s.result === "fulfilled" ? "good" : s.result ? "bad" : "wait", s.result ? (row.outcome === "simulated" ? "Simulated signature · " : "Evidence signed · ") + s.result : s.resultAt ? "Evidence declined" : "Evidence pending")}<small>${s.resultAt ? stamp(s.resultAt) : s.result ? "Time unavailable" : ""}</small></div>`}</div>`,
       )
       .join("") || "No signers assigned"
   );
@@ -819,11 +831,11 @@ const options = (id, title, pairs, selected) =>
 const jsonBlock = (title, v) =>
   `<details><summary>${escape(title)}</summary><pre>${escape(JSON.stringify(v, null, 2))}</pre></details>`;
 const when = (title, person, at) =>
-  `<p class="sub">${escape(title)} · ${escape(person || "Unknown")} · ${escape(person === "Unknown (batch)" ? date(at) + " UTC" : stamp(at))}</p>`;
+  `<p class="sub">${escape(title)} · ${escape(person && [...demoPeople, ...directoryUsers].some((p) => p.name === visibleName(person)) ? personLabel(visibleName(person)) : person || "Unknown")} · ${escape(person === "Unknown (batch)" ? date(at) + " UTC" : stamp(at))}</p>`;
 function record(p) {
   const req = p.evidenceRequest || p.fulfillmentRequest;
   if (!req && !p.record && !p.note && !p.outcome && !p.signers.some((s) => s.result || s.resultAt))
-    return "<section><h3>Evidence</h3><p>No result recorded yet.</p></section>";
+    return "<section><h3>Evidence</h3><p>No evidence recorded yet.</p></section>";
   return `<section><h3>Evidence · ${escape(p.record?.id || "Imported record")}</h3>
     ${outcome(p)}${when("Recorded", p.record?.actor, p.record?.at)}
     ${when("Requested", req?.actor, req?.at)}
@@ -835,14 +847,14 @@ function timeline(id) {
     all = [...r.events].reverse();
   const events = id ? all.filter((e) => e.id === id || e.ids?.includes(id)) : all;
   panel(
-    id ? id + " history" : "History",
+    id ? id + " history" : "Experiment history",
     `<section><h3>${escape(r.title)} · UTC</h3>
     ${input("eventSearch", "Filter by promise, actor, evidence or action")}
     ${!r.managed && r.demo && !r.events.some((e) => e.kind === "extract") ? '<p class="sub">Batch requests use the Doc timeline. Signing times come from individual records when available.</p>' : ""}</section>
     <section class="timeline" id="entries"></section>`,
     button("download", "Export audit JSON") +
       button("seeChanges", "Edited & deleted") +
-      (id ? button("allEvents", "All history") : ""),
+      (id ? button("allEvents", "Experiment history") : ""),
   );
   const draw = () => {
     const q = $("eventSearch").value.toLowerCase();
@@ -947,7 +959,7 @@ function inspect(p) {
     <p class="sub">${phaseHelp[p.phase]}</p>
     ${p.promiseRequest ? when("Promise signatures requested", p.promiseRequest.actor, p.promiseRequest.at) : ""}</section>
     ${pending}
-    ${p.phase !== "approval" ? "<section><h3>Evidence required</h3><p>" + escape(p.need || "Signed result") + "</p></section>" + record(p) : ""}
+    ${p.phase !== "approval" ? "<section><h3>Evidence required</h3><p>" + escape(p.need || "Signed evidence") + "</p></section>" + record(p) : ""}
     <section><h3>Signatures</h3>${signatures(p)}
     ${req ? `<div class="alert">${escape(requestLabel(req.type))} signatures requested from ${escape(req.names.map((n) => personLabel(n, p)).join(", "))}${when("Requested", req.actor, req.at)}</div>` : ""}
     ${
@@ -1085,7 +1097,8 @@ function resultForm(p) {
   form(
     p,
     "Record evidence · " + p.id,
-    `<p>${escape(p.text)}</p><p class="sub">Required · ${escape(p.need)}</p>` +
+    evidenceNotice() +
+      `<p>${escape(p.text)}</p><p class="sub">Required · ${escape(p.need)}</p>` +
       options(
         "outcome",
         "Outcome",
@@ -1093,8 +1106,8 @@ function resultForm(p) {
         p.outcome,
       ) +
       area("note", "Observation and evidence", p.note, 7) +
-      (p.note ? area("reason", "Why is the result changing?") : "") +
-      '<p class="sub">Saving a new result clears earlier evidence signatures for this promise.</p>',
+      (p.note ? area("reason", "Why is the evidence changing?") : "") +
+      '<p class="sub">Changing evidence clears earlier evidence signatures for this promise.</p>',
     "Save evidence",
     () => ({
       kind: "result",
@@ -1167,8 +1180,8 @@ async function save(action) {
       inspect(p);
       const msg = $("error");
       msg.className = "sub";
-      msg.textContent = "Saved in History";
-    } else toast("Approved deletion recorded in History");
+      msg.textContent = "Saved in Experiment history";
+    } else toast("Approved deletion recorded in Experiment history");
   } catch (e) {
     if ($("error")) $("error").textContent = e.message;
     else toast(e.message);
@@ -1217,12 +1230,11 @@ const commands = {
   "Enter / Space": "Sort by focused column or reverse its order",
   "/": "Search",
   D: "Add plan from Experiments",
-  "0–9": "Extra actions under More, from Plan to Verify",
-  A: "Activity",
+  "0–9": "Plan, extract, request, sign promises, evidence and verification",
+  A: "Workspace activity",
   I: "Switch person",
   W: "Next action",
-  M: "More actions",
-  "1–4": "All, pre-run, post-run, open in legacy registers",
+  "1–4": "All, before run, after run, open in legacy registers",
   "+ or N": "Add a promise (Shift and = on a US keyboard)",
   E: "Edit a promise or person",
   F: "Record evidence",
@@ -1233,11 +1245,11 @@ const commands = {
   Delete: "Review deletion of a promise or person",
   "Underlined letter": "Use a button in the open window, outside input fields",
   "↑ / ↓ in a window": "Move between repeated actions or records",
-  H: "History",
+  H: "Experiment history or People history",
   T: "Edited and deleted",
   K: "Check details",
   G: "Open Google Doc or generate a key pair on People",
-  X: "Export history from History",
+  X: "Experiments (export when Experiment history is open)",
   "Ctrl / ⌘ + Enter": "Submit form",
   B: "Experiments",
   P: "People & keys",
@@ -1328,7 +1340,7 @@ document.addEventListener("keydown", (e) => {
   if (managed && key === "a") return $("activity").click();
   if (managed && key === "i") return $("who").click();
   if (active?.managed && key === "w") return $("nextTask").click();
-  if (active?.managed && key === "m") return $("allTools").click();
+  if (key === "x") return $("home").click();
   if (key === "p") return $("people").click();
   if (showingPeople()) {
     if (key === "b" || key === "escape") $("home").click();

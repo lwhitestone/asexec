@@ -2,7 +2,7 @@ let directoryUsers = [];
 const peopleSort = { key: "name", descending: false };
 const peopleColumns = {
   name: "Name",
-  title: "Title",
+  title: "Titles",
   public_key: "Public key · Ed25519",
   profile: "Profile",
 };
@@ -14,11 +14,12 @@ function comparePeople(a, b) {
 }
 
 function personLabel(name, row) {
+  const suffix = fakePerson(name) ? " · Fake" : "";
   const signer = row?.signers.find((s) => s.name === name);
   const role = signer?.title || active?.roles?.[name];
-  if (role && typeof role === "string") return name + " · " + role;
+  if (role && typeof role === "string") return name + suffix + " · " + role;
   const match = [...demoPeople, ...directoryUsers].filter((person) => person.name === name);
-  return name + " · " + (match.length === 1 ? match[0].title : "Title unavailable");
+  return name + suffix + " · " + (match.length === 1 ? match[0].title : "Title unavailable");
 }
 
 function showPeople(users) {
@@ -28,8 +29,8 @@ function showPeople(users) {
     ...p,
     profile: p.demo
       ? p.status === "Revoked"
-        ? "Revoked · demo"
-        : "Demo"
+        ? "Revoked · Fake"
+        : "Fake"
       : p.status || (p.mine ? "You" : "Uploaded"),
   }));
   main.className = "list directory";
@@ -38,7 +39,7 @@ function showPeople(users) {
     <p class="sub">Public keys for the experiment team. Uploading a key does not grant signing authority.</p>
     <div class="box">
       <div class="tools"><h2>Directory</h2><div class="actions">${search}
-        ${managed ? button("keyHistory", "History") + button("newPair", "Generate key pair") : ""}
+        ${managed ? button("keyHistory", "People history") + button("newPair", "Generate key pair") : ""}
         ${managed && administrator ? button("enroll", "Add person") : ""}
         ${preview ? "" : button("uploadKey", mine ? "Replace my key" : "Upload my public key", "primary")}
       </div></div>
@@ -85,7 +86,7 @@ async function personProfile(p) {
   panel(
     "Person details",
     `<section><h2>${escape(p.name)}</h2><p>${escape(p.title)}</p>
-      ${p.demo ? pill("neutral", p.status === "Revoked" ? "Fictional profile · revoked" : "Fictional profile") : sub((p.status || "Uploaded") + " · " + stamp(p.at))}
+      ${p.demo ? pill("neutral", p.status === "Revoked" ? "Fake person · revoked" : "Fake person") : sub((p.status || "Uploaded") + " · " + stamp(p.at))}
      ${managed ? '<div class="keyactions">' + button("editPerson", "Edit person") + button("replaceKey", "Replace key") + (p.status !== "Revoked" ? button("removeKey", "Revoke key", "danger") : "") + button("deletePerson", "Delete person", "danger") + "</div>" : ""}
      </section>
      ${managed && administrator && !p.demo && p.status === "Pending" ? button("approveKey", "Approve key", "primary") : ""}
@@ -117,7 +118,7 @@ async function personProfile(p) {
           " · " +
           escape(p.title) +
           "</h3>" +
-          "<p>Confirm the name, title and full key ID directly with the signer using a separate trusted channel. Approval lets this key sign for them.</p><code>" +
+          "<p>Confirm the name, titles and full key ID directly with the signer using a separate trusted channel. Approval lets this key sign for them.</p><code>" +
           escape(p.keyid) +
           "</code>" +
           input("confirmedId", "Key ID received from the signer") +
@@ -176,10 +177,10 @@ async function personProfile(p) {
 function uploadPublicKey(mine, enroll = false) {
   panel(
     enroll ? "Add person" : mine ? "Replace public key" : "Upload my public key",
-    `<p>Your name, title and public key are visible to everyone with dashboard access. A workspace administrator must verify the key ID before you can sign.</p>
-     ${mine?.demo ? "<p>Use a fictional key only. After replacing it, the original demo kit cannot sign for this person.</p>" : ""}
+    `<p>Your name, titles and public key are visible to everyone with dashboard access. A workspace administrator must verify the key ID before you can sign.</p>
+     ${mine?.demo ? "<p>Use a fictional key only. After replacing it, you will need the matching private key to sign.</p>" : ""}
      ${input("personName", "Full name", mine?.name)}
-     ${input("personTitle", "Job title", mine?.title)}
+     ${input("personTitle", "Titles · separate with commas", mine?.title)}
      <label for="publicFile">AsExec public key (.pub)</label>
      <input id="publicFile" type="file" accept=".pub">
      <p class="sub">Choose the .pub file created by AsExec. Keep your private key on your device.</p>
@@ -257,13 +258,21 @@ function uploadPublicKey(mine, enroll = false) {
 }
 
 function publicIdentityFields() {
-  choices(
-    "personTitle",
-    [...directoryUsers, ...demoPeople].map((p) => p.title),
-  );
+  if (!$("personTitle").readOnly)
+    tokens(
+      "personTitle",
+      [
+        ...new Set(
+          [...directoryUsers, ...demoPeople].flatMap((p) =>
+            p.title.split(",").map((x) => x.trim()),
+          ),
+        ),
+      ].map((t) => [t, ""]),
+      ",",
+    );
   choices(
     "personName",
-    runs.filter((r) => r.managed && !r.demo).flatMap((r) => allSigners(r).map((s) => s.name)),
+    runs.filter((r) => r.managed).flatMap((r) => allSigners(r).map((s) => s.name)),
   );
 }
 function directoryHistory() {
@@ -276,7 +285,7 @@ function directoryHistory() {
           "<section><h3>" +
           escape(e.name) +
           " · " +
-          escape(e.status) +
+          escape(e.status === "Demo" ? "Fake" : e.status) +
           "</h3>" +
           when(e.action, e.actor, e.at) +
           jsonBlock("Full record", e) +
@@ -303,7 +312,8 @@ async function manageProfile(p, kind) {
       note +
       "</p>" +
       (edit
-        ? input("personName", "Full name", p.name) + input("personTitle", "Job title", p.title)
+        ? input("personName", "Full name", p.name) +
+          input("personTitle", "Titles · separate with commas", p.title)
         : "<code>" + escape(p.keyid) + "</code>") +
       errors(),
     button("cancel", "Cancel") +

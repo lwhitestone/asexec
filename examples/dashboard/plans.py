@@ -42,7 +42,9 @@ def original(text, receipts):
 
 
 def snapshot(run):
-    title = "Demo · no experiment ran" if run["demo"] else "Team"
+    title = (
+        "Register" if run.get("unified") else "Demo · no experiment ran" if run["demo"] else "Team"
+    )
     lines = [
         "",
         "",
@@ -54,6 +56,12 @@ def snapshot(run):
         phase = {"before": "Pre-run", "post": "Post-run", "approval": "Pre-run approval"}[
             row["phase"]
         ]
+        if run.get("unified"):
+            phase = {
+                "before": "Before run",
+                "post": "After run",
+                "approval": "Before run · signatures only",
+            }[row["phase"]]
         names = ", ".join(s["name"] for s in row["signers"])
         labels = ", ".join(row["clauses"])
         lines.extend(["", f"{row['id']} · {phase} · {names}", row["text"]])

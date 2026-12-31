@@ -116,6 +116,30 @@ def demo_profiles(state):
     )
 
 
+def provision_fakes(root, directory, legacy=None):
+    """Only fictional profiles have workspace signing keys. Keep secrets outside the register."""
+    folder = root / "fake-signers"
+    folder.mkdir(mode=0o700, exist_ok=True)
+    require(not folder.stat().st_mode & 0o077, "Use a private key directory.")
+    for i, person in enumerate(directory, 1):
+        old = person["name"]
+        if legacy is None:
+            private, public = keys.generate()
+        else:
+            private = bytes.fromhex(legacy[old]["private_key"])
+            public = bytes.fromhex(person["public_key"])
+            require(keys.verify(public, b"pair", keys.sign(private, b"pair")), "Mismatched pair.")
+        kid = keys.derive_keyid(public)
+        path = folder / kid
+        if not path.exists():
+            keys.save(private, str(path))
+        require(keys.load_signing_key(str(path))[1] == public, "Wrong fictional key.")
+        person.update(name=f"Fake Person{i}", keyid=kid, public_key=public.hex())
+        if legacy is not None:
+            person["originalName"] = old
+    return directory
+
+
 def profiles(state, actor=None):
     users = {}
     for entry in state["keys"]:
@@ -140,10 +164,18 @@ def checked_key(file, state):
 
 
 def identity(a, state, current=None):
-    name, title = field(a["name"], 100), field(a["title"], 100)
+    name = field(a["name"], 100)
+    titles = [field(t, 100) for t in field(a["title"], 500).rstrip(",").split(",")]
+    require(len(set(t.casefold() for t in titles)) == len(titles), "List each title once.")
+    title = ", ".join(titles)
+    require(
+        title.isprintable() and len(title) <= 500, "Enter titles on one line, up to 500 characters."
+    )
     require(not re.search(r"[,\r\n]", name), "Use one name without commas.")
+    if not current or not current.get("demo"):
+        require(not re.fullmatch(r"fake\s*person\s*\d+", name, re.I), "Reserved fictional name.")
     for p in profiles(state) + demo_profiles(state):
-        if p["name"].casefold() == name.casefold():
+        if name.casefold() in (p["name"].casefold(), p.get("originalName", "").casefold()):
             require(current and p["keyid"] == current["keyid"], "Name already registered.")
     return name, title
 
@@ -221,12 +253,21 @@ def change_person(state, a, actor, at):
     return person, before["name"]
 
 
-def roster(state, demo):
-    return {
-        p["name"]: p
-        for p in (demo_profiles(state) if demo else profiles(state))
-        if p["status"] == ("Demo" if demo else "Approved")
-    }
+def roster(state):
+    people = {}
+    for p in demo_profiles(state) + profiles(state):
+        if p["status"] not in ("Demo", "Approved"):
+            continue
+        people[p["name"]] = p
+        # Pending packets from earlier registers bind the original signer name.
+        if p.get("originalName") and p["name"] != p["originalName"]:
+            old = p["originalName"]
+            people[old] = dict(p, name=old, displayName=p["name"])
+    return people
+
+
+def display_name(people, name):
+    return people.get(name, {}).get("displayName", name)
 
 
 def specification(row):
@@ -262,6 +303,9 @@ def packet(run, row, person, kind, register_hash):
         titleOfSigner=person["title"],
         keyid=keys.derive_keyid(bytes.fromhex(person["public_key"])),
     )
+    if run.get("unified"):
+        body.pop("demo")
+        body["fakeSigner"] = bool(person.get("demo"))
     if person.get("identityRevision"):
         body["identityRevision"] = person["identityRevision"]
     if kind == "evidence":
@@ -358,30 +402,32 @@ def evaluate(run, people):
                     before = False
                 else:
                     after = False
-                problems.append(f"{p['id']} · {s['name']} · {p['phase']} evidence incomplete")
+                timing = "before" if p["phase"] == "before" else "after"
+                problems.append(f"{p['id']} · {s['name']} · evidence needed {timing} the run")
     run["promisesSigned"] = promises
     run["pre"] = promises and before
     if run.get("sourceChanged") or (run.get("runRecord") and not run["pre"]):
         if run.get("runRecord"):
             problems.insert(
-                0, "Pre-run approval is no longer valid. It cannot be supplied after the run."
+                0,
+                "Approval before the run is no longer valid. It cannot be supplied after the run.",
             )
         for p in rows:
             p["request"] = None
             for signer in p["signers"]:
                 signer["packets"] = {}
-    run["post"] = bool(run["pre"] and after and run.get("finished") and not run["demo"])
-    run["simulationComplete"] = bool(run["demo"] and run["pre"] and after and run.get("runRecord"))
-    run["blockers"] = problems + [policy.NO_EXECUTION]
-    run["notice"] = (
-        (
-            "Simulation verified · no experiment ran"
-            if run["simulationComplete"]
-            else "Demo only · no experiment ran"
-        )
-        if run["demo"]
-        else "Team register · launch blocked"
+    run["post"] = bool(run["pre"] and after and run.get("finished"))
+    run["simulationComplete"] = bool(
+        run["demo"] and run["pre"] and after and run.get("runRecord") and not run.get("finished")
     )
+    run["blockers"] = problems
+    run["notice"] = "Promises and evidence"
+    if any(people.get(s["name"], {}).get("demo") for p in rows for s in p["signers"]):
+        run["notice"] = "Includes fake signers"
+    if any(
+        (p.get("record") or {}).get("simulated") or p["note"].startswith("SIMULATED") for p in rows
+    ):
+        run["notice"] = "Includes simulated evidence"
     if run.get("sourceChanged"):
         run["notice"] = "Source changed · start a new register"
     run["launchAllowed"] = False
@@ -428,7 +474,9 @@ def request_id(actor, at):
 def ask(run, a, actor, at, people):
     phase = a["phase"]
     require(phase in ("promise", "before", "post"), "Unknown signature phase.")
-    require(not run.get("runRecord") or phase == "post", "Pre-run decisions are frozen.")
+    require(
+        not run.get("runRecord") or phase == "post", "Decisions made before the run are frozen."
+    )
     rows = [p for p in run["rows"] if phase == "promise" or p["phase"] == phase]
     require(a.get("accept") is True and rows, "Review and accept the list first.")
     require(not any(p.get("deletion") for p in run["rows"]), "Resolve pending deletions first.")
@@ -440,7 +488,7 @@ def ask(run, a, actor, at, people):
             all(p["note"] and p.get("record") for p in rows),
             "Record all evidence for this stage first.",
         )
-        if not run["demo"]:
+        if any(not p["record"].get("simulated") for p in rows):
             claims = {
                 p["id"]: dict(
                     promise=p["text"],
@@ -450,6 +498,7 @@ def ask(run, a, actor, at, people):
                     note=p["note"],
                 )
                 for p in rows
+                if not p["record"].get("simulated")
             }
             instructions = (
                 "Review team evidence for relevance. Flag simulated or hypothetical outcomes. "
@@ -559,7 +608,7 @@ def decide(run, a, people, at, actor):
         )
 
 
-def record(run, p, a, actor, at):
+def record(run, p, a, actor, at, people):
     require(run["promisesSigned"], "Collect all promise signatures first.")
     require(
         p["phase"] != "approval" and (p["phase"] == "post") == bool(run.get("runRecord")),
@@ -571,16 +620,27 @@ def record(run, p, a, actor, at):
         a["outcome"] in ("fulfilled", "violated", "blocked", "not verified"), "Choose an outcome."
     )
     note = field(a["note"])
-    if run["demo"]:
-        note = "SIMULATED ONLY — no experiment ran. " + note.removeprefix(
-            "SIMULATED ONLY — no experiment ran. "
-        )
-    else:
-        require(
-            records.has_evidence(note), "Describe what happened. Include the required evidence."
-        )
-        require("simulated only" not in note.lower(), "Demo evidence belongs in a demo.")
-    p.update(outcome=a["outcome"], note=note, record=request_id(actor, at))
+    person = people.get(actor, {})
+    fake = bool(person.get("demo") and not person.get("displayName"))
+    require(
+        fake
+        or not (person.get("displayName") or re.fullmatch(r"fake\s*person\s*\d+", actor, re.I)),
+        "Only active fake people can record simulated evidence.",
+    )
+    marked = re.search(r"\bsimulat(?:ed|ion|ions)\b", note, re.I)
+    require(
+        fake or not (a.get("simulated") or marked),
+        "Only active fake people can record simulated evidence.",
+    )
+    prefix = "SIMULATED · "
+    if fake:
+        note = note.removeprefix(prefix)
+    require(records.has_evidence(note), "Describe what happened. Include the required evidence.")
+    p.update(
+        outcome=a["outcome"],
+        note=prefix + note if fake else note,
+        record=dict(request_id(actor, at), simulated=fake),
+    )
     p.pop("evidenceRequest", None)
     for signer in p["signers"]:
         signer.pop("evidenceReceipt", None)
@@ -644,7 +704,7 @@ def mutate(run, a, actor, at, people, published, *, admin=False):
                 r["id"],
                 r["commitment"],
                 policy.PHASES[r["applies"]],
-                r["actors"],
+                [display_name(people, name) for name in r["actors"]],
                 r["evidence"],
                 r["clauses"],
             )
@@ -667,60 +727,34 @@ def mutate(run, a, actor, at, people, published, *, admin=False):
         return "Verified signed decisions"
     if kind == "verifyPre":
         run["readyCheck"] = (run.get("readyCheck") or timestamp()) if run["pre"] else None
-        return ("Pre-run complete. " if run["pre"] else "Incomplete. ") + policy.NO_EXECUTION
+        return "Ready to run" if run["pre"] else "Work needed before run"
     if kind == "beginPost":
         require(
             run.get("readyCheck") and run["pre"] and not run.get("runRecord"),
-            "Complete pre-run verification first.",
+            "Verify readiness first.",
         )
-        ref = "SIMULATED ONLY — no experiment ran" if run["demo"] else field(a["reference"])
-        finished = None
-        if not run["demo"]:
-            try:
-                instant = datetime.fromisoformat(field(a.get("finished"), 40))
-            except ValueError:
-                raise policy.RuleError("Enter the actual finish time in UTC.") from None
-            require(
-                instant.tzinfo
-                and datetime.fromisoformat(run["readyCheck"])
-                <= instant
-                <= datetime.fromisoformat(at),
-                "The run must end after readiness verification and before recording.",
-            )
-            finished = instant.astimezone(UTC).isoformat()
+        ref = field(a.get("reference"))
+        try:
+            instant = datetime.fromisoformat(field(a.get("finished"), 40))
+        except ValueError:
+            raise policy.RuleError("Enter the actual finish time in UTC.") from None
+        require(
+            instant.tzinfo
+            and datetime.fromisoformat(run["readyCheck"]) <= instant <= datetime.fromisoformat(at),
+            "The run must end after readiness verification and before recording.",
+        )
+        finished = instant.astimezone(UTC).isoformat()
         run.update(
             runRecord=dict(actor=actor, at=at, reference=ref, finished=finished), finished=finished
         )
         return ref
     if kind == "verifyPost":
         require(run.get("runRecord"), "Record the run first.")
-        return (
-            "Demo complete"
-            if run["simulationComplete"]
-            else "Complete"
-            if run["post"]
-            else "Incomplete"
-        )
+        return "Fully complete" if run["post"] else "Work needed after run"
     if kind == "result":
         require(p, "Choose a promise.")
-        record(run, p, a, actor, at)
+        record(run, p, a, actor, at, people)
         return a.get("reason", "")
-    if kind == "simulate":
-        require(run["demo"] and a["phase"] in ("before", "post"), "Demo only.")
-        rows = [x for x in run["rows"] if x["phase"] == a["phase"] and not x["note"]]
-        require(rows, "No gaps for this stage.")
-        for row in rows:
-            record(
-                run,
-                row,
-                dict(
-                    outcome="fulfilled",
-                    note=f"Fixture {row['id']} · assumed pass for {row['need']}",
-                ),
-                actor,
-                at,
-            )
-        return "Created simulated evidence for " + ", ".join(x["id"] for x in rows)
     require(run["editable"], "The register is frozen after recording the run.")
     if kind == "withdrawDelete":
         require(
@@ -731,6 +765,14 @@ def mutate(run, a, actor, at, people, published, *, admin=False):
         return "Deletion withdrawn"
     require(not any(x.get("deletion") for x in run["rows"]), "Resolve the pending deletion first.")
     if kind == "delete":
+        if p:
+            a = dict(
+                a,
+                role=next(
+                    (n for n in specification(p)["names"] if display_name(people, n) == a["role"]),
+                    a["role"],
+                ),
+            )
         require(a["role"] in people, "Approve the reviewer’s key in People first.")
         require(p and a["role"] in specification(p)["names"], "Choose one of the assigned signers.")
         p["deleteRequest"] = dict(request_id(actor, at), role=a["role"], reason=field(a["reason"]))
@@ -742,7 +784,7 @@ def mutate(run, a, actor, at, people, published, *, admin=False):
         pid,
         a["text"],
         a["phase"],
-        [x.strip() for x in a["names"].split(",")],
+        [display_name(people, x.strip()) for x in a["names"].split(",")],
         a.get("need"),
         a.get("clauses", "").replace(",", " ").split(),
     )
@@ -842,14 +884,14 @@ def start_revision(run, a, published, actor, at):
         previousRegister=original,
     )
     # These historical fields must never confer readiness or completion on the new version.
-    demo = run["demo"] or bool(run.get("practice"))
+
     rows = [
         make_row(
             p["id"],
             p["text"],
             p["phase"],
             specification(p)["names"],
-            p["need"] or "Signed result",
+            p["need"] or "Signed evidence",
             p["clauses"],
         )
         for p in run["rows"]
@@ -874,7 +916,8 @@ def start_revision(run, a, published, actor, at):
         rows=rows,
         read=at,
         checked=at,
-        demo=demo,
+        demo=False,
+        unified=True,
         roles={},
         finished=None,
         review=["Check the imported promises and signers. Collect fresh signatures."],
@@ -914,7 +957,13 @@ class Board:
             state = (
                 records.load_json(self.file)
                 if self.file.exists()
-                else dict(keys=[], runs=[], revision=0, jobs={})
+                else dict(
+                    keys=[],
+                    runs=[],
+                    revision=0,
+                    jobs={},
+                    demoPeople=provision_fakes(self.file.parent, demo_profiles({})),
+                )
             )
             yield state
             if changed:
@@ -922,8 +971,11 @@ class Board:
             records.save(self.file, state)
 
     def view(self, actor=None):
-        raw = self.file.read_bytes() if self.file.exists() else None
-        state = json.loads(raw) if raw else dict(keys=[], runs=[], revision=0)
+        if not self.file.exists():
+            with self.transaction(changed=False):
+                pass
+        raw = self.file.read_bytes()
+        state = json.loads(raw)
         receipt = self.file.with_name("drive.json")
         archive = records.load_json(receipt) if receipt.exists() else None
         if archive:
@@ -943,12 +995,19 @@ class Board:
                         )
                     )
         for r in state["runs"]:
-            evaluate(r, roster(state, r["demo"]))
+            evaluate(r, roster(state))
         return dict(
             revision=state["revision"],
             runs=state["runs"],
             people=profiles(state, actor),
-            demoPeople=demo_profiles(state),
+            demoPeople=[
+                dict(
+                    p,
+                    automatic=(self.file.parent / "fake-signers" / p["keyid"]).is_file()
+                    and p["status"] == "Demo",
+                )
+                for p in demo_profiles(state)
+            ],
             directoryHistory=state.get("directoryHistory", []),
             activity=sorted(activity, key=lambda e: e.get("at") or ""),
             archive=archive,
@@ -1181,6 +1240,7 @@ class Board:
                         revision=run["revision"],
                         id=pid,
                         note=item["note"],
+                        simulated=item.get("simulated") or a.get("simulated"),
                         outcome=item["outcome"],
                         reason=item.get("reason", ""),
                     ),
@@ -1240,9 +1300,10 @@ class Board:
                 if (
                     r.get("managed")
                     and not r.get("imported")
-                    and r["demo"] == person.get("demo", False)
                     and any(
-                        {person["name"], old_name}.intersection(specification(p)["names"])
+                        {person["name"], old_name, person.get("originalName")}.intersection(
+                            specification(p)["names"]
+                        )
                         for p in r["rows"]
                     )
                 ):
@@ -1257,7 +1318,6 @@ class Board:
                     )
         elif kind == "document":
             rid = secrets.token_hex(12)
-            require(type(a.get("demo")) is bool, "Select team or demo.")
             run = dict(
                 id=rid,
                 title=field(a["title"], 160),
@@ -1266,7 +1326,8 @@ class Board:
                 checked=at,
                 version=1,
                 revision=1,
-                demo=a["demo"],
+                demo=False,
+                unified=True,
                 managed=True,
                 dashboardVersion=2,
                 history=[],
@@ -1286,7 +1347,6 @@ class Board:
                 kind,
                 "Added document · " + run["title"],
                 document=run["doc"],
-                demo=run["demo"],
             )
         else:
             run = lookup(state["runs"], rid)
@@ -1294,8 +1354,34 @@ class Board:
                 start_revision(run, a, state.setdefault("published", {}), actor, at)
             elif kind == "revise" or a.get("startRevision"):
                 raise policy.RuleError("Only a saved import can start a new revision.")
-            people = roster(state, run["demo"])
+            people = roster(state)
             evaluate(run, people)
+            if kind == "decide" and "fakeChoice" in a:
+                from .sign import sign
+
+                choice = a["fakeChoice"]
+                person = people.get(actor, {})
+                require(
+                    person.get("demo") and not person.get("displayName") and "decisions" not in a,
+                    "Choose the assigned fake person.",
+                )
+                row = lookup(run["rows"], choice["id"])
+                payload = next(
+                    (
+                        s["packets"].get(choice["kind"])
+                        for s in row["signers"]
+                        if display_name(people, s["name"]) == actor
+                    ),
+                    None,
+                )
+                require(
+                    payload and payload == choice["payload"],
+                    "Review the current request assigned to you first.",
+                )
+                require(choice["decision"] in ("approve", "decline"), "Choose approve or decline.")
+                path = self.file.parent / "fake-signers" / person["keyid"]
+                require(path.is_file(), "This key must be loaded locally.")
+                a = dict(a, decisions=[sign(payload, path, choice["decision"])])
             prior = snapshots(run)
             if kind == "withdrawDelete":
                 req = lookup(run["rows"], a["id"]).get("deleteRequest") or {}
@@ -1324,12 +1410,11 @@ class Board:
                 "withdrawDelete": "Withdrew deletion request",
                 "comment": "Commented",
                 "result": "Recorded evidence",
-                "simulate": "Prepared simulated evidence",
                 "extract": "Extracted promises",
                 "decide": "Verified decisions",
-                "beginPost": "Started simulation" if run["demo"] else "Recorded run finished",
-                "verifyPre": "Checked pre-run requirements",
-                "verifyPost": "Checked post-run requirements",
+                "beginPost": "Recorded run finished",
+                "verifyPre": "Checked readiness",
+                "verifyPost": "Checked completion",
                 "request": "Requested signatures",
             }[kind]
             if run.get("sourceChanged") and kind != "comment":
@@ -1337,8 +1422,8 @@ class Board:
             elif kind == "request":
                 what = {
                     "promise": "plan",
-                    "before": "pre-run evidence",
-                    "post": "post-run evidence",
+                    "before": "evidence before the run",
+                    "post": "evidence after the run",
                 }[a["phase"]]
                 event(
                     run,
@@ -1390,7 +1475,7 @@ class Board:
                         actor,
                         run["checked"],
                         "verifyPre",
-                        "Pre-run complete · launch blocked",
+                        "Ready to run",
                         automatic=True,
                         version=run["version"],
                         pre=True,
@@ -1402,7 +1487,7 @@ class Board:
                         actor,
                         run["checked"],
                         "verifyPost",
-                        "Simulation verified" if run["demo"] else "Post-run complete",
+                        "Fully complete" if run["post"] else "Simulation verified",
                         automatic=True,
                         version=run["version"],
                         post=run["post"],

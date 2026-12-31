@@ -6,17 +6,21 @@
 [dashboard agent](../dashboard/README.md#agent-commands) operate on the same
 workspace. Add plan triggers extraction. Anyone with access can approve
 and request signatures. Recording the end of an external run opens post-run
-reporting. The final required signatures trigger verification. Activity
+reporting. The final required signatures trigger verification. Workspace activity
 distinguishes the self-reported operator from each verified signer.
 An administrator can enroll people and verify keys. This role is recorded
 and never substitutes for an assigned signature. The agent reads the linked plan, proposes duties and checks team
 evidence. The operator checks the source passages and approves each request.
 Accepting a register appends its promises to the editable plan. A view-only
-plan uses a private copy. The dashboard keeps the live status and history. Signers first see their assigned requests and choose each decision. The full list below is read-only. They review exact requests
+plan uses a private copy. The dashboard keeps the live status and history. Signers see one assignment at a time. Approve & sign and Decline save individual decisions. Skip leaves an item pending. The full list below is read-only. They review exact requests
 on their own devices and return signed decisions. The server verifies the
 assigned public key, version and content before updating either completion
 indicator. Signed declines and signed failures remain visible. An edited
-promise starts a new register version. Demo evidence always stays simulated.
+promise starts a new register version. Evidence entered by a fake person is always marked simulated.
+Only active fake profiles can submit simulated evidence. The same checks apply
+to every register. Ready to run requires all promise signatures and verified
+evidence before the run. Fully complete adds a recorded finish and verified
+evidence after the run. Experiment history preserves each version and decision.
 
 ## The document CLI
 

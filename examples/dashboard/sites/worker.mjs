@@ -167,7 +167,6 @@ export default {
           "comment",
           "delete",
           "withdrawDelete",
-          "simulate",
           "result",
           "verifyPre",
           "beginPost",

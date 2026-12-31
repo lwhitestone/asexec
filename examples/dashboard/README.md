@@ -23,8 +23,7 @@ The dashboard removes it from the address bar and retains it in the current tab.
 Choose your name on first use. **Acting as** shows the current name and
 lets you switch. The name lasts for this tab. You can claim any name, so
 ordinary edits are self-reported. The server also records its OS account
-or the private site's account. Neither a typed name nor access to the
-dashboard is enough to sign for someone. Administrator commands require
+or the private site's account. Personal signatures require the matching private key. Anyone with access can act as a labeled fake person. Administrator commands require
 access to the private workspace. Keep that directory and the link private.
 
 ## Acting as Administrator
@@ -53,16 +52,20 @@ No email is sent. No button launches an experiment.
 
 | Stage | Organizer | Team |
 | --- | --- | --- |
-| Review plan | **Add plan** with a name, a single-tab Google Docs link and Team or Demo. The agent extracts promises and checks them until three consecutive reviews agree. Review the text, sources, signers, timing and warnings. Choose **Approve & request**. | Check every assigned promise, including duties after the run. Sign or decline it. |
+| Review plan | **Add plan** with a name, a single-tab Google Docs link. The agent extracts promises and checks them until three consecutive reviews agree. Review the text, sources, signers, timing and warnings. Choose **Approve & request**. | Check every assigned promise, including duties after the run. Sign or decline it. |
 | Before run | Check the status for missing decisions or evidence. | After all promises are signed, enter each required outcome and observation. **Save & request signatures** submits the report. The agent checks team evidence. Assigned signers review and sign. Readiness updates automatically. |
-| After run | For an externally authorized, completed run, choose **Record run finished** and enter the run reference and UTC finish time. This freezes pre-run inputs. In Demo choose **Simulate run** instead. | Submit the post-run report and sign it in the same way. Verification runs automatically. Simulated results never count as real post-run completion. |
+| After run | Choose **Record completed run** and enter the reference and UTC finish time. Earlier promises and evidence are locked. | Record the remaining evidence and request signatures. Verification runs automatically. |
 
-The highlighted action follows the current state. **More** opens individual
-tools and manual verification. If you also supply evidence or sign, those are
-additional tasks. **Your requests** lists your assigned items first. Open **All
-pending requests** below to see every signer in the current review. Only
-your own rows have decision controls. Each starts at Skip. Choose Approve
-or Decline and press **Sign selected**. Click any labeled register header
+The stage labels show progress. Follow the single highlighted action.
+**Requests** lists your assignments first. Choose **Approve & sign** or
+**Decline** on one item at a time. Each decision is saved and verified
+before the next item opens. **Skip** leaves the request pending. Use
+**View all** to jump between your assignments or expand **All pending
+requests** to see the team. Reopen your review to resume unfinished work.
+Each evidence item includes an **Outcome** and the observation and supporting
+material in **Observation and evidence**. For example, record that a siren
+reached 92 dB and include the meter log. The signer reviews both together.
+Click any labeled register header
 to sort, then click again to reverse it. ID order is numeric.
 A signature-only promise needs no separate evidence.
 
@@ -73,13 +76,13 @@ to choose another signer. Source labels also match words in the plan.
 Accepting the register with **Approve & request** appends a versioned snapshot
 of duties, signer names, timing and evidence requirements to the linked Doc.
 Anyone who can read it can see these details. Check its sharing settings first.
-With view-only access, the agent uses a private copy in My Drive. Open **More** then **Plan**
+With view-only access, the agent uses a private copy in My Drive. Open **Check details** and select **Plan and working copy**
 to see the original and the copy. A failed or conflicting write stops the
 request. The original plan remains the source for signature verification.
 Each accepted version is published once. Live decisions, evidence and edits
 stay in the dashboard.
 
-Green means complete. Amber means work is due. Gray means a real run has
+Green means complete. Amber means work is due. Gray means the run has
 yet to finish. Both status buttons open the detailed checks.
 **Auto-sync on** checks for saved changes every three seconds while the
 page is visible, pausing during edits. Reloading fetches the current saved
@@ -89,35 +92,38 @@ at workflow actions, independently of this automatic refresh.
 During an action the panel shows the current task and elapsed time. Wait for
 the completion message or review the error before continuing.
 
-Press 0 to view the plan or 1–9 to open a step. Hover a button for help.
+Press 0 to view the plan or 1–9 to open a step. Select either status card to review evidence or rerun the checks.
 On an editable register press **+** (Shift and = on a US keyboard), keypad
 **+** or **N** to add a promise. These shortcuts pause while typing in fields.
-Use D on Experiments to add a plan, P for People, arrow keys to move,
-Enter to open, and ? for all shortcuts. Dialogs underline their shortcuts.
+Use D on Experiments to add a plan, X for Experiments, P for People & keys, arrow keys to move,
+Enter to open, and ? for all shortcuts. Click AsExec to return home. Dialogs underline their shortcuts.
 To correct a pending decision, finish or decline the request, then request
 again after review. A re-request after a decline reopens that row for all
 its signers. Signed negative outcomes need corrected evidence and new signatures.
 
-**Pre-run complete** requires all current promise approvals, passing pre-run
-checks and every required evidence signature. **Post-run complete** also
-requires a recorded real run and passing signed post-run evidence.
-The dashboard verifies signed claims. Operators and signers are responsible
-for checking that the event actually happened, that linked material is genuine
-and that any external execution policy has been followed. Nothing here
-authorizes or starts a real experiment.
+**Ready to run** requires every promise signature and all required passing,
+signed evidence before the run. **Fully complete** also requires a recorded
+finish and all required passing, signed evidence after the run. The labels
+**Work needed before run** and **Work needed after run** show which stage
+still needs attention. The recorded finish moves work to **After run**.
+These checks cover the register. People must check the underlying facts.
 
-### Demo
+### Fictional people
 
-Choose Demo in **Add plan**. Use the ten fictional names in People or edit the
-assignments. At the first signing step choose the separate
-`asexec-demo-keys.json` file supplied with this preview. It stays in this
-browser tab until reload or a change of person. Select one fictional signer at a time.
-Choose individual decisions and click **Sign selected**. Only the demo
-has a shortcut under **Demo tools**. It requires explicit confirmation
-and applies to the current fictional signer alone. The browser signs with Ed25519 and sends decisions
-and signatures. Use **Fill simulated evidence** for missing entries only.
-These shared demo keys can represent any fictional signer. They confer no
-team authority. Do not use them as personal keys.
+A new workspace has ten profiles labeled Fake, named Fake Person1 through
+Fake Person10. They use the same controls as everyone else. Their Ed25519
+keys are generated in the private workspace under `fake-signers`.
+Choosing a fake person lets the agent sign an individually confirmed request
+with that profile's key. Anyone with workspace access can do this. These
+signatures cannot establish a human identity. Replacing a fake key requires
+the matching local signing file. Private keys stay out of exports and Drive.
+Keep a secure local copy if you need to restore fictional signing capability.
+
+Only active fake profiles may submit simulated evidence. The agent marks
+all evidence they record as simulated. The same completion rules apply,
+and the register identifies simulated evidence. Remove the fake profiles
+and reassign outstanding promises before relying on personal signatures.
+Previous requests retain their original names in the signed data and history.
 
 ### Team
 
@@ -127,7 +133,7 @@ team authority. Do not use them as personal keys.
    Protect the unencrypted private file. Use its filename in place of `my-key`.
    Only the public file belongs in the directory.
    Keep `my-key` private. Share only `my-key.pub` with the operator.
-2. The operator can upload their own public file, name and job title in
+2. The operator can upload their own public file, name and titles in
    **People & keys**. To stage each teammate's file use
    `uv run python -m examples.dashboard.agent --workspace "$BOARD" enroll "Morgan Lee" "Safety lead" Morgan.pub`.
    A name or key upload alone grants no authority.
@@ -137,7 +143,7 @@ team authority. Do not use them as personal keys.
    Use `revokeKey` with the same arguments to revoke. A replacement suspends
    the previous key immediately and needs fresh approval. Historical decisions
    remain available. Before recording a run, collect fresh signatures for affected decisions.
-   After that point pre-run approvals cannot be replaced. An invalidated
+   After that point earlier approvals cannot be replaced. An invalidated
    prerequisite leaves the gates closed and its history available.
 4. On a trusted device, select your enrolled name, open your pending requests
    and choose your AsExec private file locally. The browser imports a signing
@@ -155,7 +161,7 @@ team authority. Do not use them as personal keys.
 
    Type `approve` or `decline` after review. Use a distinct output filename
    per request. Return only the decision files. The operator selects them in
-   the corresponding signing step and clicks **Verify & submit**.
+   **Import signed decisions** and clicks **Verify & submit**.
 5. A wrong key, altered decision or stale request fails verification. The
    signature establishes use of the enrolled key. Identity depends on the
    administrator verifying who controls it. The signed time is the signer's
@@ -163,7 +169,8 @@ team authority. Do not use them as personal keys.
 
 ### People and keys
 
-Open a person to change their name or title, replace or revoke a public key,
+Enter one or more comma-separated **Titles**. Each title supports autocomplete. The signed request includes the full list.
+Open a person to change their name or titles, replace or revoke a public key,
 or delete their profile. A changed approved profile or replacement team key
 requires fresh administrator approval. Renaming does not transfer existing
 promise assignments. Review those promises before reassigning them.
@@ -181,7 +188,7 @@ or deleting a promise creates a new register version. All promise signatures
 and evidence must be collected again. A corrected evidence entry invalidates
 that row's evidence signatures. A comment changes no approvals.
 
-Use **History** to filter events or export the complete experiment JSON.
+Use **Experiment history** to filter events or export the complete experiment JSON.
 **Edited & deleted** shows prior text and reasons. The record contains signer
 decisions, requests and timestamps. The workspace owner can change local files.
 Use access controls, backups and a separate append-only archive for independent
@@ -194,19 +201,18 @@ Use `uv run python -m examples.dashboard.agent --workspace "$BOARD" upgrade`
 to bring saved experiments into the current layout. This reads the source
 and preserves the historical decisions, times, evidence and completion flags.
 Compare imported labels with the current document before revising.
-The three stage buttons review the saved plan and evidence. Use **Start
+Select either status card to review saved promises and evidence. Use **Start
 new revision** to collect fresh signatures. Saving an addition, edit or
 deletion request on an imported register also starts a fresh revision.
 Canceling leaves the old register intact. The previous register stays in
-History and its decisions never authorize a new version. A completed
-practice run continues as a demo. A signed deletion still requires review.
+**Experiment history**. Each revision needs fresh signatures. A signed deletion still requires review.
 
 ## Storage and audit
 
-**Activity** searches and exports actions across experiments. Each managed
+**Workspace activity** searches and exports actions across experiments. Each managed
 change saves server UTC time, account, operator, channel and action together
 with the new state. Approval to request signatures and each signed decision
-are separate events. Open History for before and after values, signature
+are separate events. Open Experiment history for before and after values, signature
 receipts, the assigned key, signing time and receipt time. Automatic checks
 identify their initiator. Older records retain their original metadata.
 The agent records rejected actions without saving the submitted payload.
@@ -249,7 +255,7 @@ uv run python -m examples.dashboard.agent --workspace "$BOARD" packet "$RUN" P1 
 Use `--operator "Morgan Lee"` before the command to identify who directed
 the agent. Otherwise the CLI records the workstation account. For reliable
 retries include an `operationId` (one UUID per intended action) in the JSON.
-For **Add plan** supply `{"kind":"addPlan","url":"<Google Docs URL>","title":"Alarm test","demo":false}`.
+For **Add plan** supply `{"kind":"addPlan","url":"<Google Docs URL>","title":"Alarm test"}`.
 Use `document` followed by `extract` only to split the two actions.
 For subsequent actions include the current `run` ID and **run** `revision` from
 `view`, for example `{"kind":"extract","run":"<id>","revision":1}`.
@@ -259,13 +265,12 @@ review at each acceptance or decision.
 | kind | Additional fields |
 | --- | --- |
 | extract, verifyPre, verifyPost | None |
-| report | phase (before or post), accept true, entries with id, outcome and note for each missing result. Saves and requests signatures together. |
+| report | phase (before or post), accept true, entries with id, outcome and note for each missing evidence item. Saves and requests signatures together. |
 | activity | description, optional run ID. Records a client-reported interaction without changing the register. |
 | request | phase of promise, before or post, and accept set to true after review |
-| decide | decisions array of the returned signed decision objects |
+| decide | decisions array of signed decision objects, or one fakeChoice with id, kind, exact pending payload and explicit decision for the active fake operator |
 | result | id, outcome (fulfilled, violated, blocked or not verified), note, and reason for corrections |
-| beginPost | reference and finished (ISO 8601 timestamp with time zone) for an external run, omitted for Demo |
-| simulate | phase of before or post in Demo only |
+| beginPost | reference and finished (ISO 8601 timestamp with time zone) |
 | add, edit | text, names separated by commas, phase of approval, before or post, need, clauses separated by spaces, plus id and reason for edits |
 | delete | id, role (assigned name), reason |
 | withdrawDelete | id |
@@ -318,8 +323,7 @@ environment with Playwright and Chromium installed. Run
 `python tests/google_docs_demo/dashboard_browser.py` from the repository root.
 The test uses an isolated workspace, deterministic document and model fixtures,
 the actual HTTP server, browser signing, the offline signer and command-line
-key approval and revocation. It creates temporary demo keys unless you pass
-the matching fictional kit path as its only argument.
+key approval and revocation. Each test creates temporary fictional keys.
 
 ## Private Google Drive backup
 
@@ -330,7 +334,7 @@ Run this alongside the agent in a persistent user service on the same machine.
 uv run python -m examples.dashboard.archive --workspace "$BOARD" --folder "$FOLDER_ID" --watch
 ```
 
-The watcher checks once a minute and retries failures. **Activity** shows
+The watcher checks once a minute and retries failures. **Workspace activity** shows
 the last read-back verification time and links to the folder. A pending
 change remains on the agent until the next successful backup. Keep the
 agent disk protected. If the host is lost between backups, changes since

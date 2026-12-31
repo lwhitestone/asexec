@@ -602,3 +602,79 @@ def test_admin_requires_owner_and_explicit_role(case):
     t.do("delete", id="P1", role=t.person, reason="Duplicate")
     admin(dict(kind="withdrawDelete", run=t.rid, revision=t.r["revision"], id="P1"))
     assert not t.r["rows"][0]["deletion"] and t.r["events"][-1]["administrator"]
+
+
+def test_individual_fake_assignment_is_bound_to_operator_and_packet(case):
+    t = case
+    t.person = "Fake Person1"
+    t.doc = t.doc.replace("Morgan Tester", t.person)
+    t.rid = t.app.execute(dict(kind="addPlan", title="Review", url=LINK), t.actor)
+    t.ask()
+    view = t.app.view()
+    assert all(p["automatic"] for p in view["demoPeople"])
+    assert "private_key" not in json.dumps(view)
+    payload = t.r["rows"][0]["signers"][0]["packets"]["promise"]
+    assert json.loads(payload)["fakeSigner"]
+    choice = dict(kind="promise", id="P1", payload=payload, decision="approve")
+    for name in ("Somebody", "Fake Person2", "Pat Example"):
+        with pytest.raises(ValueError):
+            t.do("decide", fakeChoice=choice, operator=name)
+    with pytest.raises(ValueError):
+        t.do("decide", fakeChoice=dict(choice, payload=payload + " "), operator=t.person)
+    action = dict(
+        kind="decide",
+        run=t.rid,
+        revision=t.r["revision"],
+        operator=t.person,
+        fakeChoice=choice,
+        operationId="retry_fake",
+    )
+    t.app.execute(action, t.actor)
+    t.app.execute(action, t.actor)
+    assert [e["verifiedSigner"] for e in t.r["events"] if e["kind"] == "decision"] == [t.person]
+    assert t.r["rows"][0]["signers"][0]["status"] == "approved"
+    assert not t.r["promisesSigned"]
+    with pytest.raises(ValueError):
+        t.do("decide", fakeChoice=choice, operator=t.person)
+
+
+def test_only_active_fake_can_supply_simulated_evidence(case):
+    t = case
+    t.approve()
+    fields = dict(id="P2", note="Alarm raised in 3 seconds", outcome="fulfilled")
+    with pytest.raises(ValueError, match="Only active fake"):
+        t.do("result", **fields, simulated=True)
+    with pytest.raises(ValueError, match="Only active fake"):
+        t.do("report", phase="before", accept=True, entries=[dict(fields, note="Simulated alarm")])
+    person = t.app.view()["demoPeople"][0]
+    t.do("result", operator=person["name"], **fields)
+    t.ask("before")
+    p = t.r["rows"][1]
+    assert p["note"].startswith("SIMULATED · ") and p["record"]["simulated"]
+    d = json.loads(p["signers"][0]["packets"]["evidence"])
+    assert not d["fakeSigner"] and d["record"]["simulated"]
+    t.do("removeKey", **{k: person[k] for k in ("keyid", "revision", "status")})
+    with pytest.raises(ValueError, match="Only active fake"):
+        t.do("result", operator=person["name"], **fields, simulated=True, reason="Corrected")
+    assert "Includes simulated evidence" == t.r["notice"]
+
+
+def test_multiple_titles_are_part_of_the_verified_request(case):
+    t = case
+    t.do("upload", name=t.person, title="Lead, Reviewer", file=t.pub, revision=0)
+    t.grant()
+    t.ask()
+    payload = t.r["rows"][0]["signers"][0]["packets"]["promise"]
+    assert json.loads(payload)["titleOfSigner"] == "Lead, Reviewer"
+    receipt = t.decision("P1")
+    t.do(
+        "editPerson",
+        name=t.person,
+        title="Lead, Auditor",
+        keyid=t.kid,
+        revision=1,
+        status="Approved",
+    )
+    t.grant()
+    with pytest.raises(ValueError, match="Signature failed"):
+        t.do("decide", decisions=[receipt])

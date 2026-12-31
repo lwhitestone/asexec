@@ -6,7 +6,7 @@ The [dashboard workflow](../dashboard/README.md#workflow) and its
 [agent API](../dashboard/README.md#agent-commands) share a private board.
 The stages are Review plan, Before run and After run. Adding a plan includes
 extraction. Accepting a report records each observation and requests signatures
-atomically. Verify automatically after the last required decision. Show the signer’s own requests first with no decision selected. Keep the full list below for review. Only Demo allows explicitly confirmed bulk approval for one fictional signer. Record
+atomically. Verify automatically after the last required decision. Show the signer’s own requests first with no decision selected. Keep the full list below for review. Show one item at a time. Approve & sign and Decline each save one signed decision. Skip leaves the item pending. Record
 approval, requests, decisions, rejected attempts and automatic checks with
 server UTC time, operator, account and channel. Administrator mode requires the owner session and explicit selection.
 Record the role with the account and never bypass signature verification.
@@ -33,7 +33,7 @@ followed by LF, the decision (approve or decline), LF and the exact UTC signing
 timestamp. The verifier reconstructs the expected payload from trusted state.
 It binds the register digest, original plan digest, document and run IDs,
 version, exact promise, assigned signer, key ID, request nonce, requester,
-request time, purpose, simulation mode and, where applicable, evidence and
+request time, purpose, all signer titles, fictional signer status (legacy packets retain their original fields) and, where applicable, evidence and
 external run reference. Accept one decision per outstanding request and
 signer. Reject a signing clock more than five minutes before the request
 or ahead of receipt. Save both timestamps. The dashboard format is separate
@@ -46,11 +46,15 @@ that row's evidence signatures. An unapproved, rotated or revoked key cannot
 satisfy current requests. Freeze pre-run decisions once a run is recorded.
 Never allow a later signature to supply a missing prerequisite. Recompute
 gates from the current records.
-All promise approvals and all required passing, signed pre-run checks are due
-before the run. Only an independently completed external run with every
-required passing, signed post-run check can also pass the post-run gate.
-Simulations have a separate completion flag. No dashboard operation permits
-execution. Dashboard history is an operator-controlled audit record.
+Ready to run requires every promise approval and passing, signed evidence
+for each duty due before the run. Fully complete also requires the recorded
+finish time, reference and every passing, signed evidence item due after the run.
+Use one workflow. Only an active fake profile may submit simulated evidence.
+Mark its evidence as simulated and bind that marker into the request.
+The agent may sign one explicitly confirmed, current assignment using the
+matching workspace fake key. Personal keys remain with their owners.
+No dashboard action starts a run. Experiment history records changes to one
+register. Workspace activity covers all registers and directory changes.
 
 ## Document CLI and practice registers
 

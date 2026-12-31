@@ -106,6 +106,9 @@ header {
   font-size: 13px;
 }
 .brand {
+  border: 0;
+  padding: 0;
+  color: inherit;
   font-size: 21px;
   letter-spacing: -0.8px;
   font-weight: 750;
@@ -1409,10 +1412,6 @@ header [hidden],
   min-width: 175px;
   padding-inline: 12px;
 }
-.workflow #allTools {
-  flex: 0 0 72px;
-  min-width: 72px;
-}
 .workflow button:hover {
   border-color: var(--blue);
 }
@@ -1484,4 +1483,62 @@ table.sortable.register th:first-child button {
   background: #273655;
   color: white;
   max-width: 350px;
+}
+
+header nav u {
+  text-underline-offset: 3px;
+  text-decoration-thickness: 2px;
+}
+.workflow {
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.milestone {
+  white-space: nowrap;
+}
+.milestone[aria-current] {
+  font-weight: 700;
+  color: #242d51;
+}
+.workflow-hint {
+  margin-left: auto;
+}
+.workflow #nextTask {
+  flex: 0 0 auto;
+}
+.review-list button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  white-space: normal;
+  height: auto;
+  margin-block: 4px;
+}
+.review-card h2 {
+  font-size: 19px;
+  line-height: 1.35;
+}
+@media (max-width: 900px) {
+  .workflow {
+    flex-wrap: wrap;
+  }
+  .workflow-hint {
+    display: none;
+  }
+  .workflow #nextTask {
+    margin-left: auto;
+  }
+}
+
+#mode:empty {
+  display: none;
+}
+header nav button {
+  display: inline-block;
+  white-space: nowrap;
+}
+.gate {
+  height: auto;
 }
