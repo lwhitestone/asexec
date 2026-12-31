@@ -1,0 +1,83 @@
+1
+00:00:00,000 --> 00:00:02,500
+I’m leading this test.
+
+2
+00:00:02,500 --> 00:00:06,300
+Here’s my part of the risk plan.
+
+3
+00:00:06,300 --> 00:00:08,800
+First I sign a promise.
+
+4
+00:00:08,800 --> 00:00:12,200
+After the run, I sign the evidence.
+
+5
+00:00:12,200 --> 00:00:14,800
+I can do any step in the dashboard
+
+6
+00:00:14,800 --> 00:00:18,000
+or ask my agent through MCP.
+
+7
+00:00:18,000 --> 00:00:21,400
+I’ll ask Codex to turn the plan into a promise
+
+8
+00:00:21,400 --> 00:00:24,200
+and send it to me to sign.
+
+9
+00:00:24,200 --> 00:00:26,800
+There’s my experiment.
+
+10
+00:00:26,800 --> 00:00:29,600
+I have one promise to review.
+
+11
+00:00:29,600 --> 00:00:33,000
+I check the plan and choose my private key.
+
+12
+00:00:33,000 --> 00:00:36,400
+I promise to stop the worker within 10 seconds.
+
+13
+00:00:36,400 --> 00:00:39,700
+We’re ready to run. I’ll save the shutdown log.
+
+14
+00:00:39,700 --> 00:00:41,500
+I send the stop command.
+
+15
+00:00:41,500 --> 00:00:43,800
+The worker exits in 24 milliseconds.
+
+16
+00:00:43,800 --> 00:00:46,400
+I ask Codex to attach the log
+
+17
+00:00:46,400 --> 00:00:49,300
+and request my signature.
+
+18
+00:00:49,300 --> 00:00:52,000
+The log appears on my dashboard.
+
+19
+00:00:52,000 --> 00:00:54,600
+24 milliseconds is under the 10-second limit.
+
+20
+00:00:54,600 --> 00:00:56,200
+I sign the log.
+
+21
+00:00:56,200 --> 00:01:00,000
+My team can now see both signed records.

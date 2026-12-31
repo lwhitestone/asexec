@@ -1,6 +1,6 @@
 # AI Evaluator walkthrough
 
-[Watch the 60-second video](AsExec.mp4) · [Try the practice exercise](../../google_docs_demo/QUICKSTART.md)
+[Watch the 60-second video](AsExec.mp4) · [Download the subtitles](AsExec.srt) · [Try the practice exercise](../../google_docs_demo/QUICKSTART.md)
 
 Who's responsible for each step of the risk plan? How do you know it was done?
 Each person signs a promise, then signs the evidence that shows they kept it.
@@ -62,9 +62,9 @@ the signed limit and signed the evidence. Both statuses turned green.
 
 The video shows one Codex session and one browser session. Codex sent requests
 through MCP. The browser picked up each change automatically. The video
-shortens waits. An illustrated experiment lead explains each step in a speech
-bubble. The portrait, commentary, pointer highlights and soft click sounds
-were added to the recording. The walkthrough works with the sound off.
+shortens waits and adds subtitles, pointer highlights and soft clicks. The
+subtitles follow the experiment lead through each step and stay visible
+with the sound off.
 
 A local worker scored batches of answers. We timed the interval from sending
 STOP until the worker exited successfully. The shutdown log recorded 24 ms,
