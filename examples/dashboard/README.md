@@ -28,7 +28,7 @@ access to the private workspace. Keep that directory and the link private.
 
 ## Acting as Administrator
 
-Click **Acting as**, keep your own name, check **Act as Administrator** and
+Choose your name first. Click **Acting as**, keep your own name, check **Act as Administrator** and
 apply. The role is visible in the header, dialogs and audit history. Switching
 names clears the checkbox. Reloading returns to standard mode. The private site
 checks the workspace owner's account. The local server trusts anyone holding
@@ -52,11 +52,20 @@ No email is sent. No button launches an experiment.
 
 | Stage | Organizer | Team |
 | --- | --- | --- |
-| Review plan | **Add plan** with a name, a single-tab Google Docs link. The agent extracts promises and checks them until three consecutive reviews agree. Review the text, sources, signers, timing and warnings. Choose **Approve & request**. | Check every assigned promise, including duties after the run. Sign or decline it. |
+| Review plan | **Add plan** with a name, a single-tab Google Docs link. The agent extracts promises and checks them until three consecutive reviews agree. Choose **Review promises** if you closed the review. Check the text, sources, signers, timing and warnings. Choose **Approve & request signatures**. | Check every assigned promise, including duties after the run. Sign or decline it. |
 | Before run | Check the status for missing decisions or evidence. | After all promises are signed, enter each required outcome and observation. **Save & request signatures** submits the report. The agent checks team evidence. Assigned signers review and sign. Readiness updates automatically. |
 | After run | Choose **Record completed run** and enter the reference and UTC finish time. Earlier promises and evidence are locked. | Record the remaining evidence and request signatures. Verification runs automatically. |
 
-The stage labels show progress. Follow the single highlighted action.
+Open an experiment. Read **Status** on the left and follow **Next** on the right.
+The blue button opens your next task. Press **W** on the register or the completed
+review summary to follow it. In a window, the primary action stays at the bottom
+right. **Review & sign** opens your first assignment. If prompted, use **Choose
+private key** on your device. Signing always takes a separate decision.
+If you have nothing to sign, **See who’s pending** lists each person and count.
+Once the work is complete, **View final report** shows both sets of checks
+and links to **Experiment history**. Imported records open for review. Start a
+new revision only when you need new signatures.
+
 **Requests** lists your assignments first. Choose **Approve & sign** or
 **Decline** on one item at a time. Each decision is saved and verified
 before the next item opens. **Skip** leaves the request pending. Use
@@ -73,7 +82,7 @@ Expand **Source** to compare a promise with the original line or clause.
 When editing a promise, type a name or title, press Enter, and type a comma
 to choose another signer. Source labels also match words in the plan.
 
-Accepting the register with **Approve & request** appends a versioned snapshot
+Accepting the register with **Approve & request signatures** appends a versioned snapshot
 of duties, signer names, timing and evidence requirements to the linked Doc.
 Anyone who can read it can see these details. Check its sharing settings first.
 With view-only access, the agent uses a private copy in My Drive. Open **Check details** and select **Plan and working copy**
@@ -82,8 +91,12 @@ request. The original plan remains the source for signature verification.
 Each accepted version is published once. Live decisions, evidence and edits
 stay in the dashboard.
 
-Green means complete. Amber means work is due. Gray means the run has
-yet to finish. Both status buttons open the detailed checks.
+Green means verified or complete. Pale blue **No** means work remains.
+Gray marks waiting or **Later**. Amber flags a blocker such as a missing key.
+Red marks failed checks, declines and destructive controls. Select either
+status card to inspect the counts. Only the next action uses a solid blue button.
+In a promise, **Review & sign** stays in the footer beside **Edit** and **Delete**.
+Read the full promise before signing. Its short title helps you find it in the table.
 **Auto-sync on** checks for saved changes every three seconds while the
 page is visible, pausing during edits. Reloading fetches the current saved
 data. Use **Retry sync** after a connection error. The source Doc is checked
@@ -244,6 +257,23 @@ helps recover mistakes. Export events separately under a company-approved
 [retention policy](https://docs.cloud.google.com/storage/docs/bucket-lock).
 These are deployment recommendations. The pilot uses a local register, optional Drive backups and
 self-reported names. Do not share a writable board through a sync folder.
+
+## Draft promises and evidence
+
+Select **Preview draft** beside the experiment name to see proposed wording,
+required evidence and simulated examples. Expand **Compare with original**
+for the current record. Each promise also has an expandable draft in its
+details. The live register shows the new titles. The original wording,
+evidence, signed decisions and outstanding requests stay in force.
+
+To regenerate an existing draft, the workspace operator runs
+`uv run python -m examples.dashboard.agent --workspace "$BOARD" draft "$RUN"`.
+The agent checks the linked plan and reads the register, including existing
+observations. It uses the [title guidelines](titles.md) and reviews its draft
+until three consecutive passes agree. Experiment history keeps the prior titles,
+the draft and its review record. Previewing makes no change to the source Doc.
+A new register version retires the preview. Use **Edit** to change an actual
+promise and request fresh signatures.
 
 ## Agent commands
 

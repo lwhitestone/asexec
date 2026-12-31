@@ -9,16 +9,25 @@ The name is self-reported. The agent independently checks signed decisions.
 Choose your enrolled name for personal signing. Profiles labeled Fake use workspace keys and record simulated evidence.
 For key approval, the private workspace owner can [act as Administrator](../dashboard/README.md#acting-as-administrator).
 
+For an existing experiment, open its row and follow the blue button under
+**Next**. **Status** shows what is complete. **Review & sign** opens your
+assignments. **See who’s pending** shows who still needs to sign. The main
+action stays at the bottom right of each window.
+
 1. **Review plan** — **Add plan** reads a Google Doc and extracts promises.
-   Review the source, assignments and sharing settings. **Approve & request**
+   Review the source, assignments and sharing settings. **Approve & request signatures**
    adds the register and signer names to the Doc or a private copy if view-only.
 2. **Before run** — review each assignment. Choose **Approve & sign**,
    **Decline** or **Skip**. Expand **All pending requests** to see the team.
    Record the required outcomes and evidence, then request signatures.
    **Ready to run** updates automatically. The dashboard never starts a run.
 3. **After run** — use **Record completed run** with a reference and finish time.
-   Collect the remaining signed evidence. Check **Fully complete** and open
+   Collect the remaining signed evidence. Choose **View final report** when **Fully complete** says Yes. Open
    **Experiment history** to see decisions or **Workspace activity** for actions across experiments.
+
+**Preview draft** shows proposed promises with simulated examples when available.
+Open a promise to see its exact text. **Review & sign** stays beside **Edit**
+and **Delete** at the bottom while you scroll.
 
 Press **X** for Experiments and **P** for People & keys. Click AsExec to go home.
 Enter multiple titles separated by commas. Select a status card to inspect missing items.

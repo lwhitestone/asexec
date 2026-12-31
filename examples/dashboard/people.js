@@ -49,7 +49,7 @@ function showPeople(users) {
         <tbody id="body"></tbody>
       </table></div>
     </div>
-    <div class="caption">Select a person to view the key ID, download their .pub file or review previous keys. Demo profiles use fictional public keys.</div>`;
+    <div class="caption">Select a person to view the key ID, download their .pub file or review previous keys. Fake profiles use fictional public keys.</div>`;
   $("search").placeholder = "Find a person, title or key";
   const update = bindTable(
     (q) =>
@@ -83,13 +83,13 @@ function showPeople(users) {
 
 async function personProfile(p) {
   const file = await publicFile(p.public_key);
+  const canApprove = managed && administrator && !p.demo && p.status === "Pending";
   panel(
     "Person details",
     `<section><h2>${escape(p.name)}</h2><p>${escape(p.title)}</p>
       ${p.demo ? pill("neutral", p.status === "Revoked" ? "Fake person · revoked" : "Fake person") : sub((p.status || "Uploaded") + " · " + stamp(p.at))}
      ${managed ? '<div class="keyactions">' + button("editPerson", "Edit person") + button("replaceKey", "Replace key") + (p.status !== "Revoked" ? button("removeKey", "Revoke key", "danger") : "") + button("deletePerson", "Delete person", "danger") + "</div>" : ""}
      </section>
-     ${managed && administrator && !p.demo && p.status === "Pending" ? button("approveKey", "Approve key", "primary") : ""}
      <section><h3>Ed25519 public key</h3><code>${p.public_key}</code>
        <h3>Key ID</h3><code>${file.keyid}</code>${p.status ? jsonBlock("Key approval history", p.reviews) : ""}<span id="copyStatus" role="status"></span>
      </section>
@@ -106,8 +106,9 @@ async function personProfile(p) {
          : ""
      }`,
     button("copyPublic", "Copy public key") +
-      button("downloadPublic", "Download .pub", "primary") +
-      (p.mine && !managed ? button("replaceKey", "Replace my key") : ""),
+      (p.mine && !managed ? button("replaceKey", "Replace my key") : "") +
+      button("downloadPublic", "Download .pub", canApprove ? "" : "primary") +
+      (canApprove ? button("approveKey", "Approve key", "primary") : ""),
   );
   if ($("approveKey"))
     $("approveKey").onclick = () => {
@@ -372,14 +373,24 @@ function generatePair() {
         "Save your key pair",
         "<p>The key pair was generated on this device. Save the private file first. You cannot recover it here after closing.</p><h3>Key ID</h3><code>" +
           pub.keyid +
-          "</code><div class='keyactions'>" +
-          button("privateDownload", "Save private key", "primary") +
+          "</code><p>Upload only the .pub file to People &amp; keys. Your administrator must verify it before use.</p>",
+        button("done", "Done") +
           button("publicDownload", "Save public .pub") +
-          "</div><p>Upload only the .pub file to People &amp; keys. Your administrator must verify it before use.</p>",
-        button("done", "Done"),
+          button("privateDownload", "Save private key", "primary"),
       );
-      $("privateDownload").onclick = () => exportJson(name, { ...pub, private_key: hex(jwk.d) });
-      $("publicDownload").onclick = () => exportJson(name, pub, ".pub");
+      const saved = new Set();
+      function saveKey(id, data, extension) {
+        exportJson(name, data, extension);
+        saved.add(id);
+        const next = ["privateDownload", "publicDownload"].find((k) => !saved.has(k)) || "done";
+        const footer = drawer.querySelector(".panelend");
+        footer.querySelector(".primary").classList.remove("primary");
+        $(next).classList.add("primary");
+        footer.append($(next));
+      }
+      $("privateDownload").onclick = () =>
+        saveKey("privateDownload", { ...pub, private_key: hex(jwk.d) });
+      $("publicDownload").onclick = () => saveKey("publicDownload", pub, ".pub");
       $("done").onclick = () => drawer.close();
       drawer.addEventListener(
         "close",

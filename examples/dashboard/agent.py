@@ -3,10 +3,12 @@
 import argparse
 import json
 import sys
+import tempfile
 from getpass import getuser
 from pathlib import Path
 
-from .board import Board, lookup
+from . import drafts
+from .board import Board, digest, lookup, plans, read_plan, require
 
 
 def main():
@@ -17,6 +19,10 @@ def main():
     commands.add_parser("view")
     commands.add_parser("do")
     commands.add_parser("upgrade")
+    regenerate = commands.add_parser(
+        "draft", help="Refresh titles and prepare unsigned simulated examples"
+    )
+    regenerate.add_argument("run")
     for name in ("approveKey", "revokeKey"):
         commands.add_parser(name).add_argument("keyid")
     enroll = commands.add_parser(
@@ -40,6 +46,24 @@ def main():
     if args.command == "view":
         execute(dict(kind="activity", description="Viewed dashboard via CLI"))
         result = board.view(actor)
+    elif args.command == "draft":
+        with board.transaction(changed=False) as state:
+            run = lookup(state["runs"], args.run)
+            published = state.get("published", {}).get(run["doc"], [])
+        require(
+            digest(plans.original(read_plan(run["doc"]), published)) == run["plan"], "Plan changed."
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            proposal = drafts.generate(run, Path(folder))
+        action = dict(
+            kind="wording",
+            run=run["id"],
+            revision=run["revision"],
+            original=digest(drafts.inputs(run)),
+            **proposal,
+        )
+        execute(dict(action, operationId=digest(action)), admin=True)
+        result = proposal
     elif args.command == "upgrade":
         execute(dict(kind="upgrade"), admin=True)
         result = [

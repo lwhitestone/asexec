@@ -15,6 +15,24 @@ self-reported. Only the appropriate key can sign. A retried operation ID in
 the same account and channel must match the original payload and must never
 repeat a committed change. See [storage and audit](../dashboard/README.md#storage-and-audit).
 
+On each managed experiment, separate **Status** from **Next**. Keep both
+completion indicators visible and give the next action one prominent button.
+The selected person and the verified register determine that action for all roles.
+Explain blocking conditions, open the relevant item, and preserve explicit
+decisions. Show pending counts by person without allowing anyone to sign on
+their behalf. After the last assignment, offer the next task in the summary.
+Keep primary actions on the right of the page or in the window footer. Use
+text along with color. Imported experiments open for inspection. Never start
+a new revision just by opening a report.
+
+Generate a short, concrete action title separately from each complete promise.
+Keep titles outside the signed specification. Display the full text before any
+decision. Keep **Review & sign** in the fixed footer with Edit and Delete.
+For existing registers, check the revision and original content before saving
+a draft. Include one item per ID. Each evidence example is simulated and unsigned.
+Only real register decisions can affect either status. Keep previous titles and
+the complete draft in history. Hide stale previews on a new register version.
+
 A register is a separate experiment even when it uses a previously read Doc.
 Extraction reads the source without modifying it. At the first accepted
 promise request for each version, append the register snapshot using the

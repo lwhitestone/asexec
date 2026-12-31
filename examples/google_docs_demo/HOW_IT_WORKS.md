@@ -4,9 +4,15 @@
 
 [Review plan, Before run and After run](../dashboard/README.md#workflow) and the
 [dashboard agent](../dashboard/README.md#agent-commands) operate on the same
-workspace. Add plan triggers extraction. Anyone with access can approve
-and request signatures. Recording the end of an external run opens post-run
-reporting. The final required signatures trigger verification. Workspace activity
+workspace. Each title names an action and the object or trigger that matters.
+Open the row for the full promise. **Preview draft** compares alternative
+wording and simulated evidence with the original record. Decisions stay with
+the exact text reviewed by each signer. The dashboard derives **Next** from that register and the selected
+person. A blocker opens the step to resolve it. Otherwise, review your own
+assignments or see who still needs to sign. After each decision, the next
+assignment opens automatically. The summary links directly to the next task.
+Administrators use the same flow. Add plan triggers extraction. Anyone with access can approve
+and request signatures. Recording the end of an external run opens evidence collection after the run. The final required signatures trigger verification. Workspace activity
 distinguishes the self-reported operator from each verified signer.
 An administrator can enroll people and verify keys. This role is recorded
 and never substitutes for an assigned signature. The agent reads the linked plan, proposes duties and checks team

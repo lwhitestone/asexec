@@ -129,7 +129,7 @@ def missing_evidence(work, claims):
     return _loop(work, "evidence", [], review)
 
 
-def revise(candidate, verdict):
+def revise(candidate, verdict, *, proposal_type=policy.Proposal):
     delta = verdict.model_dump(exclude_none=True, exclude={"unchanged", "problem"})
     rows = {r["id"]: r for r in candidate["promises"]}
     updates = delta.pop("upsert")
@@ -139,7 +139,7 @@ def revise(candidate, verdict):
     for pid in remove:
         del rows[pid]
     rows.update((row["id"], row) for row in updates)
-    return policy.Proposal.model_validate(
+    return proposal_type.model_validate(
         dict(candidate, promises=list(rows.values()), **delta)
     ).model_dump()
 

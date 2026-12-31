@@ -23,6 +23,7 @@ def proposal(name):
             dict(
                 id=f"P{i}",
                 commitment=f"{name} must {duty}.",
+                title=duty.capitalize(),
                 actors=[name],
                 clauses=[f"C{i}"],
                 evidence=need,
@@ -41,9 +42,13 @@ def proposal(name):
 
 
 def model_response(prompt, job, schema):
+    if schema is board.DashboardProposal:
+        assert "standalone dashboard title" in prompt
+        name = "Fake Person1" if "Fake Person1" in str(job["plan"]) else "Morgan Tester"
+        return schema.model_validate(proposal(name))
     if schema is reviews.EvidenceReview:
         return reviews.EvidenceReview(missing=[])
-    return reviews.Revision(
+    return board.DashboardRevision(
         unchanged=True,
         problem="",
         upsert=[],
@@ -67,7 +72,6 @@ class Case:
         self.doc = "C1 Morgan Tester signs.\nC2 Check alarm.\nC3 Report anomalies."
         monkeypatch.setattr(board, "read_plan", lambda doc: self.doc)
         monkeypatch.setattr(board.plans, "publish", lambda run, published: None)
-        monkeypatch.setattr(policy, "agent", lambda plan, commitments: proposal(self.person))
         monkeypatch.setattr(policy, "ask", model_response)
         self.rid = self.app.execute(
             dict(kind="document", title="Isolated test", url=LINK, demo=False), self.actor
@@ -111,6 +115,7 @@ def case(tmp_path, monkeypatch):
 def test_team_and_receipts(case):
     t = case
     assert t.r["agentReview"]["passes"] == 3
+    assert t.r["rows"][1]["summary"] == "Check the alarm"
     t.approve()
     assert t.r["promisesSigned"] and not t.r["pre"]
     for kind, args in [
@@ -312,13 +317,13 @@ def test_cross_experiment_and_changed_document(case):
 
 
 def test_agent_review_streak_restarts(monkeypatch):
-    name = "Morgan Tester"
-    monkeypatch.setattr(policy, "agent", lambda plan, commitments: proposal(name))
     attempts = []
 
     def inspect(prompt, job, schema):
-        attempts.append(job)
         verdict = model_response(prompt, job, schema)
+        if schema is board.DashboardProposal:
+            return verdict
+        attempts.append(job)
         if len(attempts) == 3:
             verdict.unchanged = False
             verdict.summary = "Review alarm location."
@@ -678,3 +683,52 @@ def test_multiple_titles_are_part_of_the_verified_request(case):
     t.grant()
     with pytest.raises(ValueError, match="Signature failed"):
         t.do("decide", decisions=[receipt])
+
+
+def test_unsigned_wording_cannot_change_requests_or_evidence(case, monkeypatch):
+    t = case
+    t.upload()
+    t.grant()
+    t.ask()
+    original = deepcopy(t.r)
+    items = [
+        dict(
+            id=p["id"],
+            title="Review " + p["id"],
+            promise=p["text"],
+            need="" if p["phase"] == "approval" else "Meter log",
+            example="" if p["phase"] == "approval" else "Log 14 recorded 92 dB",
+        )
+        for p in original["rows"]
+    ]
+    calls = []
+
+    def review(prompt, job, schema):
+        calls.append(prompt)
+        return schema(items=items if len(calls) == 1 else [])
+
+    monkeypatch.setattr(policy, "ask", review)
+    draft = board.drafts.generate(original, t.app.file.parent)
+    assert len(calls) == 4
+    action = dict(
+        kind="wording",
+        run=t.rid,
+        revision=original["revision"],
+        original=policy.digest(board.drafts.inputs(original)),
+        **draft,
+    )
+    with pytest.raises(ValueError, match="administrator"):
+        t.app.execute(action, t.actor)
+    altered = deepcopy(action)
+    altered["items"][1]["example"] = "secret replacement"
+    with pytest.raises(ValueError, match="three times"):
+        t.app.execute(altered, t.actor, admin=True)
+    t.app.execute(action, t.actor, admin=True)
+    after = board.lookup(t.app.view()["runs"], t.rid)
+    assert board.register(after) == board.register(original)
+    assert after["events"][-1]["items"] == items
+    for new, old in zip(after["rows"], original["rows"], strict=True):
+        assert new["signers"] == old["signers"] and new["note"] == old["note"]
+        assert new["summary"] == "Review " + old["id"]
+    with pytest.raises(ValueError, match="Regenerate"):
+        t.app.execute(action, t.actor, admin=True)

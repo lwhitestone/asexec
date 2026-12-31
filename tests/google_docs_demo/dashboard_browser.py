@@ -10,7 +10,7 @@ from pathlib import Path
 
 def fixture(base):
     """The actual HTTP API with temporary fictional keys and a deterministic plan."""
-    from test_board import model_response, proposal
+    from test_board import model_response
 
     from examples.dashboard import __main__ as server
     from examples.dashboard import board
@@ -22,9 +22,6 @@ def fixture(base):
 
     board.read_plan = read
     board.plans.publish = lambda run, published: None
-    policy.agent = lambda plan, commitments: proposal(
-        "Fake Person1" if "Fake Person1" in plan else "Morgan Tester"
-    )
     policy.ask = model_response
     sys.argv = [sys.argv[0], "--workspace", str(base / "register"), "--port", "0"]
     server.main()
@@ -91,6 +88,16 @@ def check(base, url):
             }""")
             assert not problems, problems
 
+        def next_action(label):
+            assert p.inner_text("#nextTask") == label
+            assert p.locator(".workflow button.primary").count() == 1
+            assert p.get_attribute("#nextTask", "data-hint") == "W"
+            assert p.evaluate("""() => {
+                const status = document.querySelector('.gates').getBoundingClientRect();
+                const action = document.querySelector('#nextTask').getBoundingClientRect();
+                return status.right <= action.left || status.bottom <= action.top;
+            }""")
+
         def c(s):
             shortcuts()
             p.click(s)
@@ -120,13 +127,17 @@ def check(base, url):
             c("#doneReview")
             hidden()
 
-        def review_each(n):
+        def review_each(n, forward=None):
             for i in range(n):
                 w("#approveOne")
                 assert str(i + 1) + " of " + str(n) in p.inner_text("#panelTitle")
                 c("#approveOne")
                 w("#reviewSummary" if i == n - 1 else f'#panelTitle:has-text("{i + 2} of {n}")')
             assert f"{n} of {n}" in p.inner_text("#reviewSummary")
+            if forward:
+                assert p.inner_text("#continueTask") == forward
+                c("#continueTask")
+                return
             c("#doneReview")
             hidden()
 
@@ -141,7 +152,7 @@ def check(base, url):
             c("#save")
             w("#requestBatch")
             close()
-            assert p.locator(".milestone").count() == 3
+            next_action("Review promises")
             assert not p.locator("[data-stage]").count()
             step(2)
             w("#requestBatch")
@@ -210,6 +221,7 @@ def check(base, url):
 
         try:
             w("#operator")
+            assert not p.locator("#adminMode").count()
             c("#operator-toggle")
             w("#operator-option-0")
             key("ArrowDown")
@@ -252,6 +264,37 @@ def check(base, url):
             c("#identify")
             hidden()
             doc("demo")
+            # Exercise edge states on a copy, without fabricating any decisions on disk.
+            assert p.evaluate("""() => {
+                const run = structuredClone(active);
+                const actions = [];
+                const add = () => actions.push(nextTask(run).label);
+                run.rows = [];
+                add();
+                run.rows = structuredClone(active.rows);
+                const row = run.rows.find(p=>p.phase==="before");
+                row.signers = [];
+                add();
+                row.signers = [{name:"No public key"}];
+                add();
+                row.signers = [{name:operator,resultAt:"now",result:""}];
+                run.promisesSigned=true;
+                add();
+                row.signers[0].result="violated";
+                row.note="Failed test";
+                row.outcome="violated";
+                add();
+                run.sourceChanged=true;
+                add();
+                return actions;
+            }""") == [
+                "Add promise",
+                "Assign signer",
+                "Resolve missing key",
+                "Review declined evidence",
+                "Correct evidence",
+                "Review changed plan",
+            ]
             assert p.locator(".register [data-sort]").count() == 7
             for column in [
                 "promise",
@@ -337,8 +380,7 @@ def check(base, url):
             for i in (0, 1):
                 c('[data-check="' + str(i) + '"]')
                 close()
-            c("#queue")
-            close()
+            assert not p.locator("#queue").count()
             row(1)
             c("#request")
             w("#requestBatch")
@@ -367,14 +409,17 @@ def check(base, url):
             c("#withdrawDelete")
             w("#remove")
             remove()
-            c("#decideDelete")
+            close()
+            next_action("Review deletion")
+            c("#nextTask")
             decide("decline")
             row(4)
             remove()
             c("#decideDelete")
             decide()
             assert p.locator(".removed").count() == 1
-            step(2)
+            next_action("Review changes")
+            c("#nextTask")
             c("#requestBatch")
             w("#approveOne")
             close()
@@ -391,7 +436,8 @@ def check(base, url):
                 key(letter)
             w("#rowHistory")
             close()
-            step(3)
+            next_action("Review & sign")
+            key("w")
             w("#approveOne")
             for _ in range(3):
                 c("#skipOne")
@@ -409,16 +455,40 @@ def check(base, url):
             c("#declineOne")
             w('#panelTitle:has-text("2 of 3")')
             close()
-            step(2)
+            next_action("Review declined promise")
+            c("#nextTask")
+            assert "Promise declined" in p.inner_text("dialog")
+            c("#request")
             c("#requestBatch")
             w("#approveOne")
             close()
             row(1)
+            for width, height in [(1280, 720), (390, 680), (320, 560), (740, 360)]:
+                p.set_viewport_size(dict(width=width, height=height))
+                assert p.evaluate("""() => {
+                    const row = drawer.querySelector('.panelend');
+                    const action = row.querySelector('#reviewDecision');
+                    if (!action || !row.querySelector('#edit') ||
+                        !row.querySelector('#remove')) return false;
+                    const body=drawer.querySelector('.panelbody');
+                    const extra=document.createElement('p');
+                    extra.textContent='Long promise and evidence '.repeat(500);
+                    body.append(extra);
+                    const y=action.getBoundingClientRect().top;
+                    body.scrollTop=body.scrollHeight;
+                    const rect=action.getBoundingClientRect();
+                    const ok=body.scrollTop>0 && rect.top===y && y>0 && rect.bottom<=innerHeight &&
+                       rect.right<=innerWidth && rect.left>=0 &&
+                       action.classList.contains('primary');
+                    extra.remove();
+                    body.scrollTop=0;
+                    return ok;
+                }"""), (width, height)
+            p.set_viewport_size(dict(width=1280, height=720))
             c("#reviewDecision")
             decide()
             step(3)
-            review_each(2)
-            step(4)
+            review_each(2, "Record evidence")
             c('[data-open="P2"]')
             fill("#note", "Alarm.log raised in two seconds")
             c("#save")
@@ -438,6 +508,7 @@ def check(base, url):
             step(5)
             review_each(1)
             assert p.evaluate("active.pre")
+            next_action("Record completed run")
             step(6)
             assert p.is_hidden("#toast")
             c("#verify")
@@ -447,7 +518,7 @@ def check(base, url):
             assert "0 of 1 evidence signatures" in p.inner_text("#drawer")
             assert "Ready to run" in p.inner_text(".agent-complete")
             close()
-            step(7)
+            c("#nextTask")
             fill("#reference", "Alarm test 80")
             c("#finishNow")
             c("#beginPost")
@@ -468,6 +539,12 @@ def check(base, url):
             assert "1 of 1 evidence signatures" in p.inner_text("#drawer")
             close()
             assert p.evaluate("active.post && active.rows[2].record.simulated")
+            next_action("View final report")
+            c("#nextTask")
+            assert p.inner_text("#panelTitle") == "Final report"
+            c("#reportHistory")
+            w("#download")
+            close()
             print("demo buttons OK", flush=True)
             c("#home")
             sort()
@@ -514,7 +591,10 @@ def check(base, url):
             step(2)
             c("#requestBatch")
             w("#receipt", state="attached")
-            p.set_input_files("#localKey", base / "first")
+            assert p.is_visible("#chooseKey.primary") and not p.is_visible("#approveOne")
+            with p.expect_file_chooser() as choose:
+                c("#chooseKey")
+            choose.value.set_files(base / "first")
             w("text=This key does not match")
             p.set_input_files("#localKey", base / "second")
             w("text=Key ready for this tab")
@@ -544,10 +624,13 @@ def check(base, url):
                 c("#requestBatch")
                 w("#receipt", state="attached")
                 close()
-                assert p.inner_text("#nextTask") == "Requests (1)"
-                assert not p.locator("#queue,.workflow button.primary").count()
+                next_action("See who’s pending")
+                assert not p.locator("#queue").count()
                 key("q")
                 w("#receipt", state="attached")
+                assert "Morgan Tester" in p.inner_text("#pendingPeople")
+                assert p.locator(".pending-person").count() == 1
+                assert not p.locator("#approveOne").count()
                 team_sign(1)
                 if i == 2:
                     step(6)
@@ -611,6 +694,7 @@ def check(base, url):
             close()
             assert not p.locator("#enroll").count()
             c("#who")
+            assert "Alex must sign" in p.inner_text("#roleGuide")
             c("#adminMode")
             c("#identify")
             hidden()
