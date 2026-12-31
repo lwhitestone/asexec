@@ -2,11 +2,15 @@
 
 ## Try the dashboard and MCP on one computer
 
+Start with a risk plan. Sign what you agree to do, then check and sign the
+evidence that you did it. In this example, the team must test an emergency
+stop and show that a simulated agent stopped within 10 seconds.
+
 Use this exercise with a local **OpenAI Codex** or **Claude Code** terminal client,
 or just a browser. It uses SQLite and fictional signers. No Google account, cloud
 database or public URL is needed. The [60-second walkthrough](../dashboard/demo/AsExec.mp4)
 and [recorded conversation](../dashboard/demo/README.md) show a variation with two signers
-and a change from 30 to 10 seconds. This shorter exercise starts at 10 seconds.
+and a change from 30 to 10 seconds. This shorter AI Evaluator exercise starts at 10 seconds.
 
 ### Set up once
 
@@ -57,7 +61,7 @@ Paste each message separately. Use only a fresh practice experiment. Keep the br
 open with its panels closed to see each saved change in about three seconds.
 
 1. “Read the practice instructions in examples/google_docs_demo/HOW_IT_WORKS.md.
-   Use asexec MCP to list experiments and people. Create Stop test MCP from the
+   Use asexec MCP to list experiments and people. Create AI Evaluator MCP from the
    two source lines below. Assign both to Fake Experiment Lead. Show me the draft and stop.”
 
    ```text
@@ -75,7 +79,7 @@ open with its panels closed to see each saved change in about three seconds.
 
 ### Test with the browser
 
-1. Choose **Add plan**, name it **Stop test UI**, paste both source lines above
+1. Choose **Add plan**, name it **AI Evaluator UI**, paste both source lines above
    and click **Save plan**. The first promise form opens.
 2. Fill in each row below. Use **Fake Experiment Lead** for both. Click **Add promise**
    each time. Close the first detail view and click **+ Promise** to add the second.

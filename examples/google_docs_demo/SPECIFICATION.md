@@ -279,7 +279,7 @@ for independently ordered signatures needs a different workflow.
   Verify and refresh to restore a link. Clearing the whole evidence cell
   removes its timing rule and blocks current verification until repaired.
   Removing or changing a signed file invalidates the record set.
-- The fixed Epoch example uses one shared observations field. Its text and
+- The fixed AI Evaluator example uses one shared observations field. Its text and
   link destinations belong to the signed report. Editing either marks all
   results for that report stale. Keep the original accounting and approvals.
 - Pin the reviewed record fingerprint privately before signing. Keep the signed
@@ -350,7 +350,7 @@ external consent applies. John and Jane separately compare the actual setup
 with the approved one. Unknown isolation blocks launch. No signature by a
 fictional contact can grant real consent.
 
-The fixed Epoch replay has its own policy. It bundles synthetic preflight
+The fixed AI Evaluator replay has its own policy. It bundles synthetic preflight
 evidence with commitments and requires per-promise signed outcomes at closeout.
 P3 and P4 are conditional on P2 for the live site. For the clone, Jane and
 Alex must both sign the evidence-backed P2 exception. Show both review names

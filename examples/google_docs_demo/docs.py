@@ -16,7 +16,7 @@ RECORDS = "Decisions and outcomes"
 NOTES = "Personal notes"
 NOTICE = (
     "WORKFLOW DEMO. Participants and experiment assertions are fictional. "
-    "AsExec records are real. No Gemini experiment runs and nobody contacts Epoch. "
+    "AsExec records are real. No live experiment runs and nobody contacts a partner site. "
     "Only a harmless local fixture runs."
 )
 
@@ -1000,7 +1000,7 @@ def register(rows, *, custom=False):
 def parse_register(text, *, custom=False):
     actors = {} if custom else {v: k for k, v in NAMES.items()}
     if not custom:
-        actors["Authorized Epoch AI representative"] = "external"
+        actors["Authorized partner representative"] = "external"
     lines = text.splitlines()
     require(
         len(lines) % 2 == 0 and all(line.count("|") == i % 2 + 1 for i, line in enumerate(lines)),

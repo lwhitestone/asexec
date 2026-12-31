@@ -544,7 +544,7 @@ class Workflow:
             else (2 if scope == "clone" else 1)
         )
         label = scope if scope in ("live", "clone") else "review"
-        version = f"plan-review-v{number}" if flexible else f"epoch-{label}-v{number}"
+        version = f"plan-review-v{number}" if flexible else f"evaluator-{label}-v{number}"
         if people:
             version = f"practice-v{number}"
         old = baseline["plan"] + "\n" + baseline["text"] if baseline else ""

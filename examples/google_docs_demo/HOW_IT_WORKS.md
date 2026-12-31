@@ -1,6 +1,6 @@
 # How Risk Plan Signing works
 
-## Practice instructions for Codex and Claude Code
+## AI Evaluator practice instructions for Codex and Claude Code
 
 Use the [quickstart](QUICKSTART.md#try-the-dashboard-and-mcp-on-one-computer) to
 connect a local agent. The data lives on the gateway host. Your choice of model is

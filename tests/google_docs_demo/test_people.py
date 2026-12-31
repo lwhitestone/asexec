@@ -145,7 +145,7 @@ def test_change_recheck_and_new_check_signed_by_both(ready):
     )
     changed = edit(app, rows)
     assert changed["content"] != old["content"] and changed["setup"] == old["setup"]
-    assert changed["version"] == "epoch-clone-v3" and not changed["issues"]
+    assert changed["version"] == "evaluator-clone-v3" and not changed["issues"]
     assert changed["previous"] == policy.digest(old)
     assert docs.badge(changed) in app.read().part(docs.UPDATE)
     with pytest.raises(ValueError):

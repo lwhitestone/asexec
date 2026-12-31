@@ -97,7 +97,7 @@ def view(app, step, decision, page):
             else "Awaiting results"
         )
         parts[docs.EVIDENCE] = f"{plan}   •   {tests}" + (
-            "" if practice else "   •   No Epoch consent granted."
+            "" if practice else "   •   No site owner consent granted."
         )
     prior_votes = {}
     if s["previous"]:

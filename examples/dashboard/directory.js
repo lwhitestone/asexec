@@ -44,7 +44,7 @@ const samplePeople = [
   },
   {
     name: "Jamie Example",
-    title: "Epoch AI Representative",
+    title: "Partner Representative",
     public_key: "97e93d1b2aa536f0011b19a6e3d3627a57cbf8322a4011d7f03cf7d132303c58",
     demo: true,
   },

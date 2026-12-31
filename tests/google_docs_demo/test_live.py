@@ -113,9 +113,9 @@ def check_link_change(app):
     g, d, work = app.google, app.state, app.work
     first = app.read()
     # The target's characters are unchanged. Reading succeeds but Pat signed the old version.
-    pos = first.text.index("Epoch", first.regions()[docs.PLAN][0])
+    pos = first.text.index("AI Evaluator", first.regions()[docs.PLAN][0])
     start = 1 + docs.units(first.text[:pos])
-    span = dict(tabId=first.tab, startIndex=start, endIndex=start + len("Epoch"))
+    span = dict(tabId=first.tab, startIndex=start, endIndex=start + len("AI Evaluator"))
     change = dict(range=span, fields="link", textStyle={"link": {"url": d["doc_url"]}})
     g.batch(d["doc"], first.rev, [{"updateTextStyle": change}])
     linked_draft = app.read()

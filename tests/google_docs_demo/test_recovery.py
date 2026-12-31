@@ -361,8 +361,8 @@ def test_link_only_author_change_survives_sync_and_render(app, before_clone):
     replay(app, until=4)
     page = app.read()
     parts, links = view(app, 4, app.state["events"][-1]["decision"], page)
-    start = page.text.index("Epoch", page.regions()[docs.PLAN][0])
-    link = (start, start + len("Epoch"), "https://example.org/changed")
+    start = page.text.index("AI Evaluator", page.regions()[docs.PLAN][0])
+    link = (start, start + len("AI Evaluator"), "https://example.org/changed")
     app.google.links.append(link)
     app.google.revision += 1
     assert app.read().inputs() == page.inputs()
