@@ -57,8 +57,8 @@ function evidenceNotice() {
     ? '<p class="alert">Evidence recorded by a fake person is labeled simulated.</p>'
     : "";
 }
-async function loadBoard() {
-  const data = await api(null, "/board");
+async function loadBoard(view) {
+  const data = view || (await api(null, "/board"));
   runs = data.runs;
   directoryUsers = data.people;
   demoPeople = data.demoPeople || samplePeople;
@@ -118,7 +118,7 @@ async function sendBoard(action) {
   }
   if (response.job) {
     for (let attempt = 0; attempt < 1510; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, attempt < 12 ? 300 : 1300));
+      if (attempt) await new Promise((resolve) => setTimeout(resolve, attempt < 12 ? 65 : 900));
       const job = await api(null, "/job?id=" + response.job);
       if (job.error) throw Error(job.error);
       if (job.done) return job;
@@ -130,8 +130,8 @@ async function sendBoard(action) {
 async function submitKey(data) {
   const stop = agentProgress({ kind: data.kind || "upload" });
   try {
-    await sendBoard({ kind: "upload", ...data });
-    await loadBoard();
+    const { view } = await sendBoard({ kind: "upload", ...data });
+    await loadBoard(view);
     return directoryUsers;
   } finally {
     stop();
@@ -234,34 +234,19 @@ function completeAction(action) {
     drawer.querySelector(".panelhead").after(status);
   } else toast(label);
 }
-async function dispatch(action, afterSave, upcoming) {
+async function dispatch(action, afterSave) {
   if (busy) return;
   busy = true;
   if ($("error")) $("error").textContent = "";
   const stop = agentProgress(action);
-  const body = drawer.querySelector(".panelbody");
-  const preview = upcoming && document.createElement("section");
-  if (preview) {
-    preview.className = "panelbody review-card";
-    preview.innerHTML =
-      "<h3>Up next · " +
-      escape(upcoming.promise.id) +
-      "</h3><h2>" +
-      escape(describe(upcoming.promise.text)) +
-      "</h2>" +
-      (upcoming.note ? "<p>" + escape(displayText(upcoming.note)) + "</p>" : "") +
-      "<p>Read ahead while we verify your previous signature.</p>";
-    body.hidden = true;
-    body.before(preview);
-  }
   let saved = false;
   try {
-    const { run } = await sendBoard(
+    const { run, view } = await sendBoard(
       ["document", "addPlan"].includes(action.kind)
         ? action
         : { ...action, run: active.id, revision: active.revision },
     );
-    await loadBoard();
+    await loadBoard(view);
     drawer.close();
     openRun(run);
     saved = true;
@@ -288,16 +273,13 @@ async function dispatch(action, afterSave, upcoming) {
         true,
       );
       inspect(p);
+      if (action.kind === "comment" && $("reviewDetails")) $("reviewDetails").open = true;
     }
   } catch (e) {
     fail(e);
   } finally {
     stop();
     busy = false;
-    if (preview) {
-      preview.remove();
-      body.hidden = false;
-    }
     if (saved) completeAction(action);
   }
 }
@@ -910,16 +892,6 @@ async function signLocal(item, decision, key) {
     signature: Array.from(new Uint8Array(sig), (x) => x.toString(16).padStart(2, "0")).join(""),
   };
 }
-const reminders = new Set();
-function reminderStatus(text, working = false) {
-  const note = $("reminderStatus") || document.createElement("div");
-  note.id = "reminderStatus";
-  note.setAttribute("role", "status");
-  note.textContent = text;
-  document.body.append(note);
-  clearTimeout(note.timer);
-  if (!working) note.timer = setTimeout(() => note.remove(), 6500);
-}
 function pendingPeople(pending) {
   const groups = new Map();
   for (const { name, id, payload } of pending) {
@@ -964,7 +936,36 @@ function administratorPacket(item, person) {
     titleOfSigner: person.title,
   });
 }
-function decisions(kind, rows, session, cover) {
+function promiseCard(p, heading, context = "", before = "") {
+  return (
+    '<section class="review-card">' +
+    before +
+    (heading
+      ? "<h2>" + escape(heading) + "</h2><p>" + escape(describe(p.text)) + "</p>"
+      : "<h2>" + escape(describe(p.text)) + "</h2>") +
+    context +
+    (sourceText(p) || sub("No source passage linked.")) +
+    "</section>"
+  );
+}
+function fitSource() {
+  // Show the source in place when it fits, otherwise keep an excerpt visible.
+  const source = drawer.querySelector(".review-card .source");
+  if (source) {
+    source.open = true;
+    const body = drawer.querySelector(".panelbody");
+    if (source.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom - 60) {
+      source.open = false;
+      const excerpt = source.querySelector("blockquote").textContent.trim();
+      const brief = document.createElement("p");
+      brief.className = "source-preview";
+      brief.textContent =
+        excerpt.length > 185 ? excerpt.slice(0, 182).replace(/\s+\S*$/, "") + "…" : excerpt;
+      source.after(brief);
+    }
+  }
+}
+function decisions(kind, rows, session, cover, fromRow = false) {
   const pending = rows.flatMap((p) =>
     p.signers
       .filter((s) => s.packets?.[kind])
@@ -994,6 +995,7 @@ function decisions(kind, rows, session, cover) {
     return;
   }
   const review = session || {
+    fromRow,
     ids: rows.map((p) => p.id),
     list: items.map((x) => x.payload),
     cursor: 0,
@@ -1007,7 +1009,7 @@ function decisions(kind, rows, session, cover) {
     teamKey.name === operator &&
     items.every((x) => JSON.parse(x.signedPayload || x.payload).keyid === teamKey.id);
   const d = current && JSON.parse(current.payload);
-  const heading = current && active.rows.find((p) => p.id === current.id)?.summary;
+  const row = current && active.rows.find((p) => p.id === current.id);
   const signed = [...review.choices.values()].filter((v) => v === "approve").length;
   const declined = [...review.choices.values()].filter((v) => v === "decline").length;
   const finished = total > 0 && !current;
@@ -1029,6 +1031,7 @@ function decisions(kind, rows, session, cover) {
       const promise = JSON.parse(payload).promise;
       const text = promise.id + " · " + displayText(promise.text);
       const choice = review.choices.get(payload);
+
       return choice && choice !== "skip"
         ? "<p>" + escape(text) + " · " + (choice === "approve" ? "Signed" : "Declined") + "</p>"
         : '<button data-review="' +
@@ -1043,27 +1046,24 @@ function decisions(kind, rows, session, cover) {
   panel(
     current ? title + " · " + current.id : title,
     (current
-      ? '<section class="review-card">' +
-        (cover
-          ? sub(operator + ", as Administrator, will sign for " + personLabel(cover.name) + ".")
-          : "") +
-        (kind === "delete"
-          ? "<h3>Delete this promise?</h3><p>" + escape(describe(d.request.reason)) + "</p>"
-          : "") +
-        (heading
-          ? "<h2>" + escape(heading) + "</h2><p>" + escape(describe(d.promise.text)) + "</p>"
-          : "<h2>" + escape(describe(d.promise.text)) + "</h2>") +
-        (kind === "evidence"
-          ? "<h3>Evidence to sign</h3><p><strong>" +
-            escape(d.outcome) +
-            "</strong> · " +
-            escape(describe(d.note)) +
-            "</p>" +
-            (d.runRecord ? sub(d.runRecord.reference) : "")
-          : "") +
-        (sourceText(d.promise) ||
-          sub("Added directly to the register. No source passage linked.")) +
-        "</section>" +
+      ? promiseCard(
+          d.promise,
+          row?.summary,
+          kind === "evidence"
+            ? "<h3>Evidence to sign</h3><p><strong>" +
+                escape(d.outcome) +
+                "</strong> · " +
+                escape(describe(d.note)) +
+                "</p>" +
+                (d.runRecord ? sub(d.runRecord.reference) : "")
+            : "",
+          (cover
+            ? sub(operator + ", as Administrator, will sign for " + personLabel(cover.name) + ".")
+            : "") +
+            (kind === "delete"
+              ? "<h3>Delete this promise?</h3><p>" + escape(describe(d.request.reason)) + "</p>"
+              : ""),
+        ) +
         (!automatic
           ? '<input id="localKey" type="file" aria-label="AsExec private key" hidden><p id="keyStatus">' +
             (selectedKey()
@@ -1082,6 +1082,7 @@ function decisions(kind, rows, session, cover) {
           : sub("Evidence required · " + describe(d.promise.need))) +
         when("Requested", d.request.actor, d.request.at) +
         jsonBlock("Exact request", d) +
+        (review.fromRow ? recordDetails(row) : "") +
         (cover
           ? jsonBlock("Administrator signature details", JSON.parse(current.signedPayload))
           : "")
@@ -1153,7 +1154,10 @@ function decisions(kind, rows, session, cover) {
       (current ? "</details>" : "") +
       errors(),
     current
-      ? (cover ? button("backPending", "Back") : button("skipOne", "Skip")) +
+      ? (review.fromRow
+          ? editControls(row) + (kind === "evidence" ? button("result", "Edit evidence") : "")
+          : "") +
+          (cover ? button("backPending", "Back") : button("skipOne", "Skip")) +
           (automatic ? "" : button("chooseKey", "Choose private key")) +
           (cover ? "" : button("declineOne", "Decline", "danger")) +
           button(
@@ -1176,21 +1180,8 @@ function decisions(kind, rows, session, cover) {
       (b) => (b.onclick = () => decisions(kind, rows, null, pending[Number(b.dataset.cover)])),
     );
   if ($("backPending")) $("backPending").onclick = () => decisions(kind, rows);
-  // Show the source in place when it fits, otherwise keep an excerpt visible.
-  const source = drawer.querySelector(".review-card .source");
-  if (source) {
-    source.open = true;
-    const body = drawer.querySelector(".panelbody");
-    if (source.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom - 60) {
-      source.open = false;
-      const excerpt = source.querySelector("blockquote").textContent.trim();
-      const brief = document.createElement("p");
-      brief.className = "source-preview";
-      brief.textContent =
-        excerpt.length > 185 ? excerpt.slice(0, 182).replace(/\s+\S*$/, "") + "…" : excerpt;
-      source.after(brief);
-    }
-  }
+  fitSource();
+  if (current && review.fromRow) bindRecord(row);
   const scoped = () => active.rows.filter((p) => review.ids.includes(p.id));
   function show(i) {
     review.cursor = i;
@@ -1201,28 +1192,13 @@ function decisions(kind, rows, session, cover) {
     .forEach((b) => (b.onclick = () => show(+b.dataset.review)));
   if ($("continueTask")) $("continueTask").onclick = doNext;
   if ($("remind")) {
-    const rid = active.id;
-    $("remind").disabled = reminders.has(rid);
-    $("remind").onclick = async () => {
+    $("remind").onclick = () => {
       const action = {
         kind: "remind",
         requestKind: kind,
         ids: [...new Set(pending.map((x) => x.id))],
       };
-      if (!hosted) return dispatch(action);
-      if (reminders.has(rid)) return;
-      reminders.add(rid);
-      drawer.close();
-      reminderStatus("Sending reminders…", true);
-      try {
-        await sendBoard({ ...action, run: rid, revision: active.revision });
-        reminderStatus("Reminders sent in the dashboard");
-      } catch (error) {
-        reminderStatus("Reminders not confirmed. " + error.message);
-      } finally {
-        reminders.delete(rid);
-        if ($("remind") && active?.id === rid) $("remind").disabled = false;
-      }
+      return dispatch(action);
     };
   }
   if ($("reviewRemaining")) $("reviewRemaining").onclick = () => decisions(kind, scoped());
@@ -1256,17 +1232,8 @@ function decisions(kind, rows, session, cover) {
             }
           : { decisions: [await signLocal(current, decision, teamKey.key)] };
         if (cover) action.forSigner = d.signer;
-        const remaining = review.list.filter(
-          (v) => v !== current.payload && !review.choices.has(v),
-        );
-        const upcoming =
-          review.list.slice(review.cursor + 1).find((v) => remaining.includes(v)) || remaining[0];
-        if (origin.isConnected && drawer.open)
-          await dispatch(
-            { kind: "decide", ...action },
-            () => advance(decision),
-            upcoming && JSON.parse(upcoming),
-          );
+        if (!origin.isConnected || !drawer.open) return;
+        await dispatch({ kind: "decide", ...action }, () => advance(decision));
       } catch (e) {
         fail(e);
       }
@@ -1843,7 +1810,7 @@ async function activityLog() {
     fail(e);
   }
 }
-function noteInteraction(description) {
+function noteInteraction(description, run = active?.id) {
   if (!managed || !operator || busy) return;
   api(
     {
@@ -1851,7 +1818,7 @@ function noteInteraction(description) {
       administrator,
       operationId: crypto.randomUUID(),
       operator,
-      run: active?.id,
+      run,
       description: description.slice(0, 200),
     },
     "/board",
@@ -1873,7 +1840,10 @@ if (managed) {
           : active
             ? "Register"
             : "Experiments";
-      noteInteraction(context + " · " + label + (t.dataset.open ? " " + t.dataset.open : ""));
+      noteInteraction(
+        context + " · " + label + (t.dataset.open ? " " + t.dataset.open : ""),
+        !active && !showingPeople() && t.matches("tr") ? t.dataset.id : active?.id,
+      );
     },
     true,
   );

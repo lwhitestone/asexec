@@ -33,7 +33,8 @@ to every register. Ready to run requires all promise signatures and verified
 evidence before the run. Fully complete adds a recorded finish and verified
 evidence after the run. Experiment history preserves each version and decision.
 
-**Review & sign** shows the promise and its source. Evidence decisions
+Opening your highlighted row or choosing **Review & sign** shows the same
+promise and source. Evidence decisions
 also show the recorded outcome and observation. **More details** contains
 request information, other assignments and the exact signing record.
 Use **Approve & sign** or press **A** to sign one item.

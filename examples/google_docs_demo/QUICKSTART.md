@@ -18,7 +18,8 @@ assignments. **Review pending signatures** shows who still needs to sign.
 Use **Send reminders** to notify them inside the dashboard. The main
 action stays at the bottom right of each window.
 
-**Review & sign** shows the promise and its source. Evidence decisions
+Opening your highlighted row or choosing **Review & sign** shows the same
+promise and source. Evidence decisions
 also show the recorded outcome and observation. **More details** contains
 request information, other assignments and the exact signing record.
 Use **Approve & sign** or press **A** to sign one item.
@@ -35,7 +36,7 @@ Use **Approve & sign** or press **A** to sign one item.
    **Experiment history** to see decisions or **Workspace activity** for actions across experiments.
 
 **Preview draft** shows proposed promises with simulated examples when available.
-Open a promise to see its exact text. **Review & sign** stays beside **Edit**
+Open a promise to see its exact text. **Approve & sign** stays beside **Edit**
 and **Delete** at the bottom while you scroll.
 
 Press **X** for Experiments and **P** for People & keys. Click AsExec to go home.

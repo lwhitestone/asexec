@@ -1901,18 +1901,6 @@ u.hot {
 }
 
 .network-progress,
-#reminderStatus {
-  position: fixed;
-  top: 52px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 9px 15px;
-  border-radius: 8px;
-  color: white;
-  background: #233971;
-  z-index: 30;
-  pointer-events: none;
-}
 .panelbody[hidden] {
   display: none;
 }

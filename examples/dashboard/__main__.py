@@ -193,7 +193,11 @@ class Handler(BaseHTTPRequestHandler):
             if getattr(self.server, "managed", False):
                 if edit:
                     rid = app.execute(edit, getuser(), channel="local browser", owner_session=True)
-                    return self.reply(200, json.dumps(dict(run=rid)).encode())
+                    result = dict(run=rid)
+                    if edit["kind"] != "activity":
+                        result["view"] = app.view(getuser())
+                        result["view"].pop("activity")
+                    return self.reply(200, json.dumps(result).encode())
                 view = app.view(getuser())
                 if self.path == "/status":
                     view = dict(revision=view["revision"])
@@ -234,6 +238,7 @@ def main():
         if args.work or args.snapshot:
             parser.error("Choose the shared workspace or legacy snapshots")
         app = Board(args.workspace)
+        app.prepare_reviews()
     else:
         paths = [p.resolve(strict=True) for p in args.snapshot + args.work]
         if not paths or any(not (p / "session.json").is_file() for p in args.work):

@@ -87,12 +87,20 @@ async function sync(request, env) {
     writes.push(put(env, "meta", JSON.stringify(prev)));
     await env.DB.batch(writes);
   }
-  const { results } = await env.DB.prepare(
+  // Keep a signed receive request open so new work doesn't wait for a relay timer.
+  const inbox = env.DB.prepare(
     "SELECT * FROM workflow_jobs WHERE result IS NULL ORDER BY at,rowid LIMIT 6",
-  ).all();
+  );
+  let { results } = await inbox.all();
+  if (data.listen && !data.view && !Object.keys(data.ack || {}).length) {
+    for (let i = 0; !results.length && i < 24; i++) {
+      await new Promise((resolve) => setTimeout(resolve, data.active ? 40 : 210));
+      ({ results } = await inbox.all());
+    }
+  }
   return respond({ jobs: results, revision: prev.revision });
 }
-async function board(env, actor) {
+async function board(env, actor, result) {
   const { results } = await env.DB.prepare(
     "SELECT value FROM workflow_sync WHERE id LIKE 'part%' ORDER BY id",
   ).all();
@@ -103,6 +111,10 @@ async function board(env, actor) {
     new Blob([data]).stream().pipeThrough(new DecompressionStream("gzip")),
   ).json();
   for (const p of view.people) p.mine = p.owner === actor;
+  if (result) {
+    delete view.activity;
+    return respond({ ...result, view });
+  }
   return respond(view);
 }
 export default {
@@ -122,13 +134,19 @@ export default {
         });
       if (path === "/board") return board(env, actor);
       if (path === "/job") {
-        const result = await env.DB.prepare(
-          "SELECT result FROM workflow_jobs WHERE id=? AND actor=?",
-        )
-          .bind(url.searchParams.get("id") || "", actor)
-          .first();
+        const query = env.DB.prepare(
+          "SELECT result,action FROM workflow_jobs WHERE id=? AND actor=?",
+        ).bind(url.searchParams.get("id") || "", actor);
+        let result = await query.first();
+        for (let i = 0; result && !result.result && i < 20; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 40));
+          result = await query.first();
+        }
         if (!result) return respond({}, 404);
-        return respond(result.result ? JSON.parse(result.result) : { done: false });
+        if (!result.result) return respond({ done: false });
+        const saved = JSON.parse(result.result);
+        if (saved.error || JSON.parse(result.action).kind === "activity") return respond(saved);
+        return board(env, actor, saved);
       }
       if (path === "/status") {
         return respond({ revision: m.revision, offline: Date.now() - m.at > 45000 });

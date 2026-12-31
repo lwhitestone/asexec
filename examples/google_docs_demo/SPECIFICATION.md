@@ -20,7 +20,7 @@ completion indicators visible and give the next action one prominent button.
 The selected person and the verified register determine that action for all roles.
 Explain blocking conditions, open the relevant item, and preserve explicit
 decisions. Highlight personal requests and list pending counts by person. Open the
-source when it fits. Let reviewers read ahead while verification runs.
+source when it fits. Keep the current item open until verification and saving finish.
 Never report an approval before verification succeeds. The entire **Next** area opens the same action as its button.
 Advance after each approval. After the last approval, open any required
 evidence form or show the updated register. Record who sent an in-app reminder,
@@ -31,7 +31,8 @@ Keep primary actions on the right of the page or in the window footer. Use
 text along with color. Imported experiments open for inspection. Never start
 a new revision just by opening a report.
 
-**Review & sign** shows the promise and its source. Evidence decisions
+Opening your highlighted row or choosing **Review & sign** shows the same
+promise and source. Evidence decisions
 also show the recorded outcome and observation. **More details** contains
 request information, other assignments and the exact signing record.
 Use **Approve & sign** or press **A** to sign one item.
@@ -44,7 +45,7 @@ original requests, signatures, source text and audit exports.
 
 Generate a short, concrete action title separately from each complete promise.
 Keep titles outside the signed specification. Display the full text before any
-decision. Keep **Review & sign** in the fixed footer with Edit and Delete.
+decision. Keep **Approve & sign** in the fixed footer with Edit and Delete.
 For existing registers, check the revision and original content before saving
 a draft. Include one item per ID. Each evidence example is simulated and unsigned.
 Only real register decisions can affect either status. Keep previous titles and

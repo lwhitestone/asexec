@@ -903,3 +903,50 @@ def test_fake_administrator_deletion_and_migration(case):
     t.app.execute(dict(kind="upgrade"), "admin", admin=True)
     assert t.app.view()["demoPeople"][0]["name"] == "Fake CEO"
     assert t.r["displayAliases"]["Fake Person1"] == "Fake CEO"
+
+
+def test_review_checks_live_revision_every_time(monkeypatch):
+    from types import SimpleNamespace
+
+    reads = []
+    current = {"documentId": "doc", "revisionId": "A"}
+
+    class Client:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+        def call(self, method, **kwargs):
+            assert method == "get_document" and kwargs["document_id"] == "doc"
+            reads.append("revision")
+            if current.get("offline"):
+                raise OSError("offline")
+            return current.copy()
+
+    def full(client, doc):
+        reads.append("full")
+        return SimpleNamespace(
+            rev=current["revisionId"], unmarked_plan=lambda: current.get("text", "original")
+        )
+
+    monkeypatch.setattr(board.google, "Google", Client)
+    monkeypatch.setattr(board.plans, "page", full)
+    cache = board.LivePlans()
+    cache.prepare("doc")
+    cache.warming["doc"].result()
+    assert cache.read("doc") == "original"
+    assert reads == ["full", "revision"]
+    current.update(revisionId="B", text="changed")
+    assert cache.read("doc") == "changed"
+    assert reads[-2:] == ["revision", "full"]
+    current["offline"] = True
+    with pytest.raises(OSError):
+        cache.read("doc")
+    current.update(offline=False, revisionId=None, text="no revision")
+    assert cache.read("doc") == "no revision"
+    current.update(text="new edit")
+    assert cache.read("doc") == "new edit"
+    assert reads[-2:] == ["full", "full"]
+    cache.close()

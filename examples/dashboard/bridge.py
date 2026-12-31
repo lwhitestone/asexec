@@ -122,6 +122,7 @@ def perform(board, job, owner):
 
 
 def serve(board, relay, owner):
+    board.prepare_reviews()
     previous = None
     pending = {}
     active_until = 0.0
@@ -141,7 +142,13 @@ def serve(board, relay, owner):
                         json.dumps(view, separators=(",", ":")).encode(), compresslevel=2
                     )
                     update = dict(revision=view["revision"], view=base64.b64encode(data).decode())
-                response = relay.call(ack=ack, owner=owner, **update)
+                response = relay.call(
+                    ack=ack,
+                    owner=owner,
+                    listen=not pending,
+                    active=time.monotonic() < active_until,
+                    **update,
+                )
                 previous = changed
                 for k in ack:
                     pending.pop(k)
@@ -153,10 +160,7 @@ def serve(board, relay, owner):
                 if pending:
                     active_until = time.monotonic() + 60
                     wait(pending.values(), timeout=3, return_when=FIRST_COMPLETED)
-                elif time.monotonic() < active_until:
-                    time.sleep(0.25)
-                else:
-                    time.sleep(4)
+
             except Exception as exc:
                 print("Relay unavailable", type(exc).__name__, getattr(exc, "code", ""), flush=True)
                 time.sleep(12)

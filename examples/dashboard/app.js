@@ -1041,7 +1041,7 @@ drawer.onclick = (e) => {
     e.detail > 0 &&
     e.clientX < drawer.getBoundingClientRect().left
   )
-    drawer.close();
+    $("close").click();
 };
 function lastChange(c) {
   return c.id + (c.new === null ? " deleted" : " edited") + " · " + c.reason;
@@ -1252,34 +1252,16 @@ function queue() {
     .forEach((b) => (b.onclick = () => inspect(rows.find((p) => p.id === b.dataset.pick))));
 }
 
-function inspect(p) {
+function recordDetails(p) {
   const draft = latestDraft(active)?.items.find((item) => item.id === p.id);
-  const editable = (active.editable || active.imported) && !p.deletion;
-  const report = active.managed
-    ? p.phase === "post"
-      ? active.canReport
-      : editable && active.promisesSigned
-    : editable || (active.canReport && p.phase === "post");
   const d = p.deletion,
     req = p.request;
-  const declined =
-    active.managed && p.signers.some((s) => s.status === "rejected" || (s.resultAt && !s.result));
-  const pending = d
-    ? `<section><h3>Deletion pending · ${escape(personLabel(d.role, p))}</h3><p>${escape(d.reason)}</p>${when("Requested", d.actor, d.at)}
-    ${active.demo && !active.managed ? '<p class="sub">Review as ' + escape(personLabel(d.role, p)) + ' in this simulation.</p><div class="actions">' + button("approveDelete", "Approve deletion", "danger") + button("declineDelete", "Decline") + "</div>" : active.managed ? "" : "<p>Waiting for the assigned signer’s local approval.</p>"}
-    ${button("withdrawDelete", "Withdraw request")}</section>`
-    : "";
-  panel(
-    "Promise " + p.id,
-    `<section><span class="tag ${due(p)}">${phases[p.phase]}</span>
-    <h2>${escape(p.summary || p.text)}</h2>
-    ${p.summary ? "<p>" + escape(describe(draft?.promise || p.text)) + "</p>" : ""}
-    ${draft ? '<details class="original"><summary>Original promise for signatures</summary><p>' + escape(p.text) + "</p></details>" : ""}
-    ${outcome(p)}${sourceText(p, true)}
+  const editable = (active.editable || active.imported) && !d;
+  return `<section>
     <p class="sub">${phaseHelp[p.phase]}</p>
+    ${draft ? '<details class="original"><summary>Original promise for signatures</summary><p>' + escape(p.text) + "</p></details>" : ""}
     ${p.promiseRequest ? when("Promise signatures requested", p.promiseRequest.actor, p.promiseRequest.at) : ""}</section>
     ${draft ? '<details class="draft-comparison"><summary>Unsigned draft and simulated example</summary>' + draftText(draft) + "</details>" : ""}
-    ${pending}
     ${p.phase !== "approval" ? "<section><h3>Evidence required</h3><p>" + escape(describe(draft?.need || p.need || "Signed evidence")) + "</p></section>" + record(p) : ""}
     <section><h3>Signatures</h3>${signatures(p)}
     ${req ? `<div class="alert">${escape(requestLabel(req.type))} signatures requested from ${escape(req.names.map((n) => personLabel(n, p)).join(", "))}${when("Requested", req.actor, req.at)}</div>` : ""}
@@ -1301,12 +1283,83 @@ function inspect(p) {
     ${active.events
       .filter((e) => e.id === p.id && e.kind === "comment")
       .map((e) => when("Comment", e.actor, e.at) + "<p>" + escape(displayText(e.reason)) + "</p>")
-      .join("")}${jsonBlock("All record fields", p)}</section>
-    <div class="alert" id="error"></div>`,
+      .join(
+        "",
+      )}${jsonBlock("All record fields", originalRegisters.get(active)?.rows.find((row) => row.id === p.id) || p)}</section>
+`;
+}
+function bindRecord(p) {
+  $("rowHistory").onclick = () => timeline(p.id);
+  if ($("comment"))
+    $("comment").onclick = () =>
+      form(
+        p,
+        "Comment on " + p.id,
+        "<p>" +
+          escape(p.text) +
+          "</p>" +
+          area("note", "Comment") +
+          '<p class="sub">Saved to this promise and History. No signatures change.</p>',
+        "Save comment",
+        () => ({ kind: "comment", note: $("note").value }),
+      );
+  if ($("edit")) $("edit").onclick = () => promiseForm(p);
+  if ($("remove")) $("remove").onclick = () => deleteForm(p);
+  if ($("result")) $("result").onclick = () => resultForm(p);
+}
+function editControls(p) {
+  return (active.editable || active.imported) && !p.deletion
+    ? button("remove", "Delete…", "danger") + button("edit", "Edit")
+    : "";
+}
+function inspect(p) {
+  const draft = latestDraft(active)?.items.find((item) => item.id === p.id);
+  const editable = (active.editable || active.imported) && !p.deletion;
+  const report = active.managed
+    ? p.phase === "post"
+      ? active.canReport
+      : editable && active.promisesSigned
+    : editable || (active.canReport && p.phase === "post");
+  const d = p.deletion,
+    req = p.request;
+  const declined =
+    active.managed && p.signers.some((s) => s.status === "rejected" || (s.resultAt && !s.result));
+  if (req && !d && !declined && needsMySignature(p) && req.names.includes(operator)) {
+    const rest = active.rows.filter(
+      (other) => other !== p && (req.type === "promise" || p.phase === other.phase),
+    );
+    return decisions(req.type, [p, ...rest], null, null, true);
+  }
+  const pending = d
+    ? `<section><h3>Deletion pending · ${escape(personLabel(d.role, p))}</h3><p>${escape(d.reason)}</p>${when("Requested", d.actor, d.at)}
+    ${active.demo && !active.managed ? '<p class="sub">Review as ' + escape(personLabel(d.role, p)) + ' in this simulation.</p><div class="actions">' + button("approveDelete", "Approve deletion", "danger") + button("declineDelete", "Decline") + "</div>" : active.managed ? "" : "<p>Waiting for the assigned signer’s local approval.</p>"}
+    ${button("withdrawDelete", "Withdraw request")}</section>`
+    : "";
+  const extra = active.managed
+    ? '<details id="reviewDetails"><summary>More details</summary>' +
+      recordDetails(p) +
+      "</details>"
+    : recordDetails(p);
+  panel(
+    "Promise " + p.id,
+    promiseCard(
+      { ...p, text: draft?.promise || p.text },
+      p.summary,
+      (declined
+        ? '<p class="alert">' +
+          (p.signers.some((s) => s.status === "rejected")
+            ? "Promise declined"
+            : "Evidence declined") +
+          "</p>"
+        : "") + (p.note ? "<h3>Evidence</h3><p>" + escape(describe(p.note)) + "</p>" : ""),
+    ) +
+      pending +
+      extra +
+      errors(),
     (d && active.managed
       ? button("decideDelete", d.role === operator ? "Review deletion" : "View request", "primary")
       : "") +
-      (editable ? button("remove", "Delete…", "danger") + button("edit", "Edit") : "") +
+      editControls(p) +
       (report && !d && p.phase !== "approval"
         ? button(
             "result",
@@ -1326,8 +1379,9 @@ function inspect(p) {
             requestType(p)
           ? button("request", "Request signatures", "primary")
           : ""),
+    false,
   );
-
+  fitSource();
   if ($("reviewDecision"))
     $("reviewDecision").onclick = () => {
       const rest = active.rows.filter(
@@ -1336,23 +1390,7 @@ function inspect(p) {
       decisions(req.type, req.names.includes(operator) ? [p, ...rest] : [p]);
     };
   if ($("decideDelete")) $("decideDelete").onclick = () => decisions("delete", [p]);
-  $("rowHistory").onclick = () => timeline(p.id);
-  if ($("comment"))
-    $("comment").onclick = () =>
-      form(
-        p,
-        "Comment on " + p.id,
-        "<p>" +
-          escape(p.text) +
-          "</p>" +
-          area("note", "Comment") +
-          '<p class="sub">Saved to this promise and History. No signatures change.</p>',
-        "Save comment",
-        () => ({ kind: "comment", note: $("note").value }),
-      );
-  if ($("edit")) $("edit").onclick = () => promiseForm(p);
-  if ($("remove")) $("remove").onclick = () => deleteForm(p);
-  if ($("result")) $("result").onclick = () => resultForm(p);
+  bindRecord(p);
   if ($("request"))
     $("request").onclick = () =>
       active.managed

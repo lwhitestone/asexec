@@ -74,14 +74,14 @@ Once the work is complete, **View final report** shows both sets of checks
 and links to **Experiment history**. Imported records open for review. Start a
 new revision only when you need new signatures.
 
-**Review & sign** shows the promise and its source. Evidence decisions
+Opening your highlighted row or choosing **Review & sign** shows the same
+promise and source. Evidence decisions
 also show the recorded outcome and observation. **More details** contains
 request information, other assignments and the exact signing record.
 Use **Approve & sign** or press **A** to sign one item.
 
 **Review & sign** lists your assignments first. Press **Q** to see requests. Your assignments appear first with a blue stripe and **Yours**. After sorting, choose **All promises** to return to that order. The
-source opens automatically when it fits. You can read the next item while
-verification runs. A progress message means the decision is still pending.
+source opens automatically when it fits. A progress message means the decision is still pending.
 Choose **Approve & sign** or
 **Decline** on one item at a time. Each decision is saved and verified
 before the next item opens. **Skip** leaves the request pending. Use
@@ -112,12 +112,16 @@ Green means verified or complete. Amber **No** means work remains.
 Gray marks waiting or **Later**. Amber flags a blocker such as a missing key.
 Red marks failed checks, declines and destructive controls. Select either
 status card to inspect the counts. Only the next action uses a solid blue button.
-In a promise, **Review & sign** stays in the footer beside **Edit** and **Delete**.
+In a promise, **Approve & sign** stays in the footer beside **Edit** and **Delete**.
 Read the full promise before signing. Its short title helps you find it in the table.
 **Auto-sync on** checks for saved changes every three seconds while the
 page is visible, pausing during edits. Reloading fetches the current saved
 data. Use **Retry sync** after a connection error. The source Doc is checked
-at workflow actions, independently of this automatic refresh.
+at workflow actions, independently of this automatic refresh. The server
+can pre-load a plan with outstanding requests. Each signature still checks
+the live Google Doc revision after the click. A different or unavailable
+revision ID requires a full read. If the check fails, the review stops.
+The next assignment opens only after verification and saving finish.
 
 During an action the panel shows the current task and elapsed time. Wait for
 the completion message or review the error before continuing.

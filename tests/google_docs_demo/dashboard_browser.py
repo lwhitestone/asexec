@@ -21,6 +21,7 @@ def fixture(base):
         return "C1 " + name + " signs.\nC2 Check the alarm.\nC3 Report anomalies."
 
     board.read_plan = read
+    board._live_plans.prepare = lambda doc: None
     board.plans.publish = lambda run, published: None
     policy.ask = model_response
     sys.argv = [sys.argv[0], "--workspace", str(base / "register"), "--port", "0"]
@@ -60,6 +61,10 @@ def check(base, url):
             ),
         )
         p.set_default_timeout(9000)
+        p.add_init_script(
+            """addEventListener('click', () => {window.clickedAt=performance.now()},true)"""
+        )
+        timings = []
         p.goto(url)
         w = p.wait_for_selector
         fill = p.fill
@@ -115,6 +120,18 @@ def check(base, url):
         def c(s):
             shortcuts()
             p.click(s)
+            # Time the click through completion of the UI action, including managed
+            # saves and the following render. Never count a spinner as success.
+            ms = p.evaluate("""async () => {
+              const start=window.clickedAt;
+              do {await new Promise(requestAnimationFrame);}
+              while ((busy || document.querySelector('[aria-busy=true]'))
+                     && performance.now()-start<9000);
+              await new Promise(requestAnimationFrame);
+              return Math.ceil(performance.now()-start);
+            }""")
+            assert ms is not None and ms < 1000, (s, ms)
+            timings.append((s, ms))
             clicked.add(s)
 
         def close():
@@ -377,6 +394,7 @@ def check(base, url):
             key("e")
             w("#text")
             c("#back")
+            c("#reviewDetails > summary")
             c("#comment")
             fill("#note", "Please check the pressure reading")
             c("#save")
@@ -450,6 +468,8 @@ def check(base, url):
             assert code.startswith("j")
             for letter in code:
                 key(letter)
+            w("#approveOne")
+            c("#reviewDetails > summary")
             w("#rowHistory")
             close()
             next_action("Review & sign")
@@ -486,7 +506,7 @@ def check(base, url):
                 p.set_viewport_size(dict(width=width, height=height))
                 assert p.evaluate("""() => {
                     const row = drawer.querySelector('.panelend');
-                    const action = row.querySelector('#reviewDecision');
+                    const action = row.querySelector('#approveOne');
                     if (!action || !row.querySelector('#edit') ||
                         !row.querySelector('#remove')) return false;
                     const body=drawer.querySelector('.panelbody');
@@ -504,7 +524,7 @@ def check(base, url):
                     return ok;
                 }"""), (width, height)
             p.set_viewport_size(dict(width=1280, height=720))
-            c("#reviewDecision")
+            assert p.is_visible("#approveOne")
             review_each(3, True)
             c('[data-open="P2"]')
             fill("#note", "Alarm.log raised in two seconds")
@@ -749,6 +769,20 @@ def check(base, url):
             c("#identify")
             hidden()
             assert not p.locator("#enroll").count()
+            print(
+                "button timings",
+                len(timings),
+                "slowest",
+                max(timings, key=lambda t: t[1]),
+                flush=True,
+            )
+            if path := os.environ.get("ASEXEC_BUTTON_TIMINGS"):
+                import csv
+
+                with open(path, "w", newline="") as f:
+                    out = csv.writer(f)
+                    out.writerow(["control", "milliseconds"])
+                    out.writerows(timings)
             print("team controls OK", len(clicked), sorted(clicked), flush=True)
             assert not errors
         except:

@@ -1,10 +1,13 @@
 """One private register for the browser, operator CLI and Google Docs agent."""
 
+import atexit
 import fcntl
 import json
 import re
 import secrets
 import tempfile
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -48,9 +51,60 @@ def field(value, size=3000):
     return value.strip()
 
 
+class LivePlans:
+    """Reuse one serialized connector session. Check the Google revision on every read."""
+
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.client = None
+        self.last = {}
+        self.pool = ThreadPoolExecutor(max_workers=1)
+        self.warming = {}
+        atexit.register(self.close)
+
+    def close(self):
+        if self.client:
+            client, self.client = self.client, None
+            client.__exit__()
+        self.last.clear()
+
+    def prepare(self, doc):
+        # Optional warm-up on opening an assigned experiment. An approval always
+        # submits a separate, fresh read after the click, even on a warm hit.
+        warm = self.warming.get(doc)
+        if doc not in self.last and (not warm or warm.done()):
+            self.warming[doc] = self.pool.submit(self.read, doc)
+
+    def read(self, doc):
+        with self.lock:
+            try:
+                if not self.client:
+                    self.client = google.Google().__enter__()
+                if doc in self.last:
+                    token, text = self.last[doc]
+                    info = self.client.call(
+                        "get_document",
+                        document_id=google.identifier(doc),
+                        fields="documentId,revisionId",
+                    )
+                    if info.get("documentId") == doc and info.get("revisionId") == token:
+                        return text
+                page = plans.page(self.client, doc)
+                text = page.unmarked_plan()
+                self.last.pop(doc, None)
+                if page.rev:
+                    self.last[doc] = (page.rev, text)
+                return text
+            except BaseException:
+                self.close()
+                raise
+
+
+_live_plans = LivePlans()
+
+
 def read_plan(doc):
-    with google.Google() as client:
-        return plans.page(client, doc).unmarked_plan()
+    return _live_plans.read(doc)
 
 
 class TitledPromise(policy.Promise):
@@ -766,9 +820,9 @@ def record(run, p, a, actor, at, people):
         run["readyCheck"] = None
 
 
-def mutate(run, a, actor, at, people, published, *, admin=False):
+def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
     def source():
-        raw = read_plan(run["doc"])
+        raw = check[1].result() if check and check[0] == run["doc"] else read_plan(run["doc"])
         # Reconcile a successful insert followed by a lost Google response.
         if (
             a["kind"] == "request"
@@ -1081,6 +1135,15 @@ class Board:
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         require(not root.stat().st_mode & 0o077, "Use a private workspace (chmod 700).")
         self.file = root / "board.json"
+        self.pending_docs = {}
+
+    def prepare_reviews(self):
+        """Prime the first outstanding review at server startup."""
+        if self.file.exists():
+            self.view()
+            for doc, _ in self.pending_docs.values():
+                _live_plans.prepare(doc)
+                break
 
     @contextmanager
     def transaction(self, *, changed=True):
@@ -1128,6 +1191,14 @@ class Board:
                     )
         for r in state["runs"]:
             evaluate(r, roster(state))
+        self.pending_docs = {
+            r["id"]: (r["doc"], r["revision"])
+            for r in state["runs"]
+            if r.get("managed")
+            and not r.get("imported")
+            and r.get("doc")
+            and any(p.get("request") for p in r["rows"])
+        }
         return dict(
             revision=state["revision"],
             runs=state["runs"],
@@ -1183,6 +1254,15 @@ class Board:
                 actor = field(a.get("operator"), 100)
                 require(actor.isprintable(), "Enter your name on one line.")
                 identity = "self-reported"
+            check = None
+            pending = self.pending_docs.get(a.get("run")) if isinstance(a.get("run"), str) else None
+            if pending and channel in ("private site", "local browser"):
+                doc, rev = pending
+                if kind == "activity":
+                    _live_plans.prepare(doc)
+                elif kind == "decide" and rev == a.get("revision"):
+                    # Overlap the live check with the audit file read and signature validation.
+                    check = (doc, _live_plans.pool.submit(read_plan, doc))
             with self.transaction(changed=False) as state:
                 cached = state.get("operations", {}).get(key)
                 if cached:
@@ -1236,7 +1316,7 @@ class Board:
                                 "Administrator enrollment required.",
                             )
                             profile_owner = "enrolled:" + field(a["name"], 100)
-                    rid = self._apply(state, a, actor, account, admin, profile_owner)
+                    rid = self._apply(state, a, actor, account, admin, profile_owner, check=check)
                     description = kind
                 activity = state.setdefault("activity", [])
                 for r in state["runs"]:
@@ -1327,7 +1407,18 @@ class Board:
                 )
             raise
 
-    def _apply(self, state, a, actor, account, admin=False, profile_owner=None, *, automatic=False):
+    def _apply(
+        self,
+        state,
+        a,
+        actor,
+        account,
+        admin=False,
+        profile_owner=None,
+        *,
+        automatic=False,
+        check=None,
+    ):
         kind = a["kind"]
         at = timestamp()
         rid = a.get("run")
@@ -1649,7 +1740,14 @@ class Board:
                 "Collect fresh signatures."
                 if kind == "revise"
                 else mutate(
-                    run, a, actor, at, people, state.setdefault("published", {}), admin=admin
+                    run,
+                    a,
+                    actor,
+                    at,
+                    people,
+                    state.setdefault("published", {}),
+                    admin=admin,
+                    check=check,
                 )
             )
             if kind == "delete":
