@@ -18,7 +18,12 @@ const date = (t) =>
         minute: "2-digit",
       })
     : "—";
-const phases = { before: "Pre-run", post: "Post-run", approval: "Approval" };
+const phases = { before: "Pre-run", post: "Post-run", approval: "Sign only" };
+const phaseHelp = {
+  approval: "Promise signatures alone complete this row before the run.",
+  before: "Record the result and any required evidence, then get the result signed before the run.",
+  post: "Sign the promise before the run. Record the result and get it signed after the run.",
+};
 const count = (rows, predicate) => rows.filter(predicate).length;
 const approved = signatureComplete;
 const allSigners = (r) => r.rows.flatMap((row) => row.signers);
@@ -247,7 +252,7 @@ function signerDecision(row, s, result) {
   return { time, signed, declined, label, simulated };
 }
 function rowSignatures(row, result, day) {
-  if (result && row.phase === "approval") return '<span class="muted">Not required</span>';
+  if (result && row.phase === "approval") return '<span class="muted">N/A</span>';
   if (!row.signers.length) return '<span class="muted">Unassigned</span>';
   return (
     '<div class="signatures">' +
@@ -269,7 +274,7 @@ function rowSignatures(row, result, day) {
           .join(" · ");
         const kind = declined ? "bad" : !signed ? "wait" : simulated ? "before" : "good";
         return `<span class="receipt ${kind}" title="${escape(details)}" aria-label="${escape(details)}">
-      <span class="signature-name">${signed ? "✓ " : ""}${escape(s.name)}</span>
+      <span class="signature-name">${escape(s.name)}</span>
       ${signed ? "" : "<span>" + label + "</span>"}
       ${clock ? '<time datetime="' + escape(time) + '">' + escape(clock) + "</time>" : signed ? "<span>Time unavailable</span>" : ""}
     </span>`;
@@ -282,12 +287,12 @@ function registerRow(row, day) {
   return `<tr tabindex="0" data-id="${escape(row.id)}">
         <td class="id">${escape(row.id)}</td>
         <td title="${escape(row.text)}">${row.edited ? '<span class="tag wait">Edited</span> ' : ""}${escape(row.summary || row.text)}</td>
-        <td><span class="tag ${escape(row.phase)}">${phases[row.phase]}</span></td>
+        <td title="${phaseHelp[row.phase]}"><span class="tag ${escape(row.phase)}">${phases[row.phase]}</span></td>
         <td>${rowSignatures(row, false, day)}</td>
         <td>${outcome(row)}</td>
         <td>${
           row.phase === "approval"
-            ? '<span class="muted">—</span>'
+            ? '<span class="muted">Not required</span>'
             : row.note
               ? '<button class="snippet" data-note="' +
                 escape(row.id) +
@@ -347,8 +352,8 @@ function detail() {
           )
           .join("")}</div>
         <div class="actions">${search}<button id="history">History</button>${link}<button id="queue">Requests (${r.rows.filter((p) => p.deletion || p.request).length})</button>${r.editable ? '<button id="add" class="primary">+ Promise</button>' : ""}</div></div>
-        <div class="scroll"><table><colgroup><col style="width:47px"><col><col style="width:79px"><col class="signed-col"><col style="width:129px"><col style="width:13%"><col class="signed-col"><col style="width:23px"></colgroup>
-        <thead><tr><th>ID</th><th>${r.demo ? "Promise summary" : "Promise"}</th><th>Due</th><th>Promise signatures · ${dateLabel}</th><th>Fulfillment</th><th>Evidence</th><th>Fulfillment signatures · ${dateLabel}</th><th></th></tr></thead>
+        <div class="scroll"><table><colgroup><col class="id-col"><col><col style="width:86px"><col class="signed-col"><col style="width:129px"><col style="width:14%"><col class="signed-col"><col style="width:23px"></colgroup>
+        <thead><tr><th>ID</th><th>${r.demo ? "Promise summary" : "Promise"}</th><th>Result due</th><th>Promise signatures · ${dateLabel}</th><th>Fulfillment</th><th>Evidence</th><th>Fulfillment signatures · ${dateLabel}</th><th></th></tr></thead>
         <tbody id="body"></tbody></table></div>
         <div class="historyline"><button id="changes">Edited &amp; deleted (${r.history.length})</button>
         <span class="clip">${escape(r.history.length ? lastChange(r.history.at(-1)) : "No changes to this register")}</span><span class="space"></span>
@@ -564,6 +569,7 @@ function inspect(p) {
     "Promise " + p.id,
     `<section><span class="tag ${p.phase}">${phases[p.phase]}</span>
     <h2>${escape(p.text)}</h2>${outcome(p)}
+    <p class="sub">${phaseHelp[p.phase]}</p>
     ${p.promiseRequest ? when("Promise signatures requested", p.promiseRequest.actor, p.promiseRequest.at) : ""}</section>
     ${pending}
     ${p.phase !== "approval" ? "<section><h3>Evidence required</h3><p>" + escape(p.need || "Signed result") + "</p></section>" + record(p) : ""}
@@ -641,7 +647,8 @@ function promiseForm(p) {
       (p
         ? area("reason", "Why is it changing?") +
           '<p class="sub">Changing the wording requires fresh signatures.</p>'
-        : options("phase", "Due", Object.entries(phases), "before") +
+        : options("phase", "Result due", Object.entries(phases), "before") +
+          '<p class="sub" id="phaseHelp">' + phaseHelp.before + "</p>" +
           input("names", "Required signers, separated by commas") +
           '<div id="requirement">' +
           input("need", "Evidence required") +
@@ -658,7 +665,12 @@ function promiseForm(p) {
       clauses: $("clauses")?.value,
     }),
   );
-  if (!p) $("phase").onchange = () => ($("requirement").hidden = $("phase").value === "approval");
+  if (!p) {
+    $("phase").onchange = () => {
+      $("requirement").hidden = $("phase").value === "approval";
+      $("phaseHelp").textContent = phaseHelp[$("phase").value];
+    };
+  }
 }
 function resultForm(p) {
   form(

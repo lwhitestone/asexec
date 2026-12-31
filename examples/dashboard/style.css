@@ -1,4 +1,5 @@
 :root {
+  --gutter: clamp(8px, 0.75vw, 12px);
   --ink: #17243b;
   --muted: #58677c;
   --line: #dde3ed;
@@ -96,7 +97,7 @@ nav,
 }
 header {
   height: 52px;
-  padding: 0 2.4vw;
+  padding: 0 var(--gutter);
   background: #fff;
   border-bottom: 1px solid var(--line);
   gap: 20px;
@@ -157,11 +158,9 @@ time,
 }
 main {
   margin: 0 auto;
-  padding: 0 2.4vw 12px;
-  max-width: 2000px;
+  padding: 0 var(--gutter) 12px;
 }
 main.list {
-  max-width: 1400px;
   padding-top: 34px;
 }
 h1,
@@ -437,10 +436,26 @@ tbody tr[data-id]:focus {
   font-weight: 700;
 }
 .scroll table {
-  min-width: 1170px;
+  min-width: 1110px;
+}
+.scroll .id-col {
+  width: 54px;
+}
+.scroll th:first-child,
+.scroll td:first-child {
+  position: sticky;
+  left: 0;
+  padding-inline: 10px 4px;
+  background: inherit;
+}
+.scroll thead tr {
+  background: inherit;
+}
+.scroll tbody tr {
+  background: white;
 }
 .scroll .signed-col {
-  width: 306px;
+  width: 270px;
 }
 .scroll td:not(:first-child),
 .scroll th:not(:first-child) {
@@ -450,7 +465,7 @@ tbody tr[data-id]:focus {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 1px 9px;
+  gap: 1px 7px;
   font-size: 12px;
   line-height: 16px;
   white-space: normal;
@@ -459,7 +474,7 @@ tbody tr[data-id]:focus {
   display: inline-flex;
   align-items: baseline;
   flex-wrap: wrap;
-  gap: 0 4px;
+  gap: 0 3px;
   background: transparent;
   max-width: 100%;
   overflow-wrap: anywhere;
@@ -470,7 +485,7 @@ tbody tr[data-id]:focus {
 .receipt time {
   color: #475771;
   white-space: nowrap;
-  font-size: 11.5px;
+  font-size: 11px;
 }
 .arrow {
   text-align: right;
@@ -982,10 +997,5 @@ tr.picked td:first-child {
   }
   .tools input[type="search"] {
     width: 104px;
-  }
-}
-@media (min-width: 1101px) and (max-width: 1320px) {
-  main:not(.list) {
-    padding-inline: 1vw;
   }
 }
