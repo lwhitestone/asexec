@@ -115,6 +115,10 @@ to extract promises. Open the experiment and follow **Next**. Sign with
 your own key. Check **Ready to run** before running anything outside AsExec,
 then record the completed run and check **Fully complete**.
 
+If a linked document changes before the run, choose **Plan → Update from source**
+or ask your agent to [update from the link](../dashboard/TEAM.md#update-a-changed-plan).
+Review the new promises and collect fresh signatures. For pasted text, use **Plan → Edit plan**.
+
 The following instructions cover the separate Google Docs preview.
 
 ## Use the dashboard

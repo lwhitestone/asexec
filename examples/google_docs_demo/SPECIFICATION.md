@@ -76,7 +76,13 @@ a draft. Include one item per ID. Each evidence example is simulated and unsigne
 Only real register decisions can affect either status. Keep previous titles and
 the complete draft in history. Hide stale previews on a new register version.
 
-A register is a separate experiment even when it uses a previously read Doc.
+Creating a register starts an experiment. Updating a linked source resolves the
+Google document ID inside the write transaction. Exactly one open, extracted,
+unarchived experiment must match. Exclude imports and recorded runs. Reject a
+stale browser version, a supplied run ID or an ambiguous match. Recheck the
+source after extraction. Commit the new unsigned draft, prior source and row
+history together. Preserve the experiment ID. Pasted plans can instead match
+the prior content hash and retain their promises for manual review.
 Extraction reads the source without modifying it. At the first accepted
 promise request for each version, append the register snapshot using the
 current Docs revision and verify readback. A full readable Doc without an

@@ -77,7 +77,8 @@ async function loadBoard(view) {
   // Display current names without rewriting the signed packets or historical events.
   for (const r of runs) {
     originalRegisters.set(r, structuredClone(r));
-    for (const key of Object.keys(r.sources || {})) r.sources[key] = displayText(r.sources[key], r);
+    for (const key of Object.keys(r.sources || {}))
+      r.sources[key] = displayText(r.sources[key], r);
     r.roles = Object.fromEntries(
       Object.entries(r.roles || {}).map(([name, title]) => [displayActor(name, r), title]),
     );
@@ -153,6 +154,7 @@ function agentProgress(action) {
       revise: "Checking the original document and preparing a new revision",
       identity: "Recording your name",
       snapshot: "Saving the source plan",
+      updateSource: "Reading the revised plan and rebuilding promises",
       addPlan: "Reading the plan and extracting promises",
       report: "Reviewing evidence and requesting signatures",
       remind: "Posting reminders in the dashboard",
@@ -207,6 +209,9 @@ function completeAction(action) {
     ? "Source changed · review required"
     : {
         snapshot: "Plan saved",
+        updateSource: r.events.at(-1)?.kind === "restoreSource"
+          ? "Original source restored · signatures checked"
+          : r.title + " updated · review the new promises",
         addPlan: r.rows.length + " promises extracted · ready for review",
         revise: "New revision ready for review",
         report: "Evidence recorded · signatures requested",
@@ -252,7 +257,7 @@ async function dispatch(action, afterSave) {
   let saved = false;
   try {
     const { run, view } = await sendBoard(
-      ["document", "addPlan", "snapshot"].includes(action.kind)
+      ["document", "addPlan", "snapshot", "updateSource"].includes(action.kind)
         ? action
         : { ...action, run: active.id, revision: active.revision },
     );
@@ -261,9 +266,11 @@ async function dispatch(action, afterSave) {
     openRun(run);
     saved = true;
     if (active.sourceChanged || action.kind.startsWith("verify")) return checks();
+    if (action.kind === "updateSource" && active.events.at(-1)?.kind === "restoreSource") return checks();
     if (afterSave) return afterSave();
     if (action.kind === "snapshot") return doNext();
-    if (["extract", "addPlan", "revise"].includes(action.kind)) return reviewBatch("promise");
+    if (["extract", "addPlan", "updateSource", "revise"].includes(action.kind))
+      return reviewBatch("promise");
     if (action.kind === "beginPost" && !active.rows.some((p) => p.phase === "post"))
       return checks();
     if (action.kind === "beginPost") return reviewBatch(action.phase || "post");
@@ -294,18 +301,70 @@ async function dispatch(action, afterSave) {
     if (saved) completeAction(action);
   }
 }
+const updateNotice =
+  "If the source changed, this replaces the current promises with a new draft. Review it and collect fresh signatures and evidence. Previous versions stay in history.";
+function canUpdateSource(r) {
+  return (
+    r.managed &&
+    r.plan &&
+    r.sourceType !== "snapshot" &&
+    !r.imported &&
+    !r.archived &&
+    !r.runRecord &&
+    !r.finished
+  );
+}
+function matchDocument() {
+  const field = $("docURL");
+  if (!field) return;
+  const save = $("save");
+  const notice = document.createElement("p");
+  (field.closest(".picker") || field).after(notice);
+  field.addEventListener("input", () => {
+    const url = field.value.trim();
+    const doc = /^https:\/\/docs\.google\.com\/document\/d\/([\w-]+)(?=[/?#]|$)/.exec(url)?.[1];
+    const matches = runs.filter((r) => doc && r.doc === doc && canUpdateSource(r));
+    const match = matches.length === 1 ? matches[0] : null;
+    notice.textContent = match
+      ? "Linked to " + match.title + ". " + updateNotice
+      : matches.length > 1
+        ? "Multiple open experiments use this source. No changes made."
+        : "";
+    notice.hidden = !matches.length;
+    $("addHelp").hidden = !!matches.length;
+    $("error").textContent = "";
+    for (const id of ["docName", "sourcePlan"]) {
+      const el = $(id);
+      if (el) {
+        (el.closest(".picker") || el).hidden = !!matches.length;
+        drawer.querySelector('label[for="' + id + '"]').hidden = !!matches.length;
+      }
+    }
+    save.hidden = !!matches.length;
+    $("updateSource").hidden = !match;
+    $("updateSource").onclick = match
+      ? () => dispatch({ kind: "updateSource", url, sourceToken: match.sourceToken })
+      : null;
+    setPanelKeys();
+  });
+  notice.hidden = true;
+}
 function addDocument() {
   if (teamGateway) {
     panel(
       "Add plan",
-      input("docName", "Experiment name") +
-        (linkedDocsEnabled
-          ? input("docURL", "Authorized Google Doc link · or paste the plan below")
-          : "") +
+      (linkedDocsEnabled
+        ? input("docURL", "Authorized Google Doc link · or paste the plan below")
+        : "") +
+        input("docName", "Experiment name") +
         area("sourcePlan", "Plan text", "", 10) +
-        "<p>Save the original wording. Add promises here or ask your connected agent to add them. Each request is tied to this version.</p>" +
+        "<p id=addHelp>Save the original wording. Add promises here or ask your connected agent to add them. Each request is tied to this version.</p>" +
         errors(),
-      button("cancel", "Cancel") + button("save", "Save plan", "primary"),
+      button("cancel", "Cancel") +
+        button("save", "Save plan", "primary") +
+        (linkedDocsEnabled
+          ? '<button id="updateSource" class="primary" hidden>Update from source</button>'
+          : ""),
     );
     $("cancel").onclick = () => drawer.close();
     $("save").onclick = () => {
@@ -314,18 +373,23 @@ function addDocument() {
         source = $("sourcePlan").value;
       if (url && source.trim())
         return fail(Error("Use a Google Doc link or paste the source text."));
-      return dispatch(url ? { kind: "addPlan", title, url } : { kind: "snapshot", title, source });
+      return dispatch(
+        url ? { kind: "addPlan", title, url } : { kind: "snapshot", title, source },
+      );
     };
-    $("docName").focus();
+    matchDocument();
+    ($("docURL") || $("docName")).focus();
     return;
   }
   panel(
     "Add plan",
-    input("docName", "Experiment name") +
-      input("docURL", "Google Docs link · single-tab plan") +
-      "<p>Adding a plan sends it to Codex to extract promises. When you accept the promises, the agent adds them to this Doc. If you only have view access, it creates a private copy instead.</p>" +
+    input("docURL", "Google Docs link · single-tab plan") +
+      input("docName", "Experiment name") +
+      "<p id=addHelp>Adding a plan sends it to the agent to extract promises. When you accept the promises, the agent adds them to this Doc. If you only have view access, it creates a private copy instead.</p>" +
       errors(),
-    button("cancel", "Cancel") + button("save", "Add plan", "primary"),
+    button("cancel", "Cancel") +
+      button("save", "Add plan", "primary") +
+      '<button id="updateSource" class="primary" hidden>Update from source</button>',
   );
   $("cancel").onclick = () => drawer.close();
   $("save").onclick = () =>
@@ -340,9 +404,12 @@ function addDocument() {
   );
   choices(
     "docURL",
-    runs.filter((r) => r.doc).map((r) => "https://docs.google.com/document/d/" + r.doc + "/edit"),
+    runs
+      .filter((r) => r.doc && r.sourceType !== "snapshot")
+      .map((r) => "https://docs.google.com/document/d/" + r.doc + "/edit"),
   );
-  $("docName").focus();
+  matchDocument();
+  $("docURL").focus();
 }
 function managedPromise(p) {
   form(
@@ -380,7 +447,7 @@ function managedPromise(p) {
   $("phase").onchange();
 }
 const workflow = [
-  ["Plan", "View the linked plan or add a new experiment."],
+  ["Plan", "View the plan or update it from its source."],
   ["Extract", "Ask the agent to identify promises, timing, signers and evidence."],
   ["Request", "Review the register and request all promise signatures."],
   ["Sign promises", "Approve or decline individual promises as the assigned signer."],
@@ -447,7 +514,9 @@ function nextTask(r) {
   if (r.sourceChanged)
     return task(
       "The source plan changed",
-      "Add the revised plan as a new experiment.",
+      r.runRecord
+        ? "Restore the original document, then check it again."
+        : "Update the promises from the linked document.",
       "Review changed plan",
       0,
       null,
@@ -490,7 +559,9 @@ function nextTask(r) {
     const mine = deletion.deletion.role === operator;
     if (deletion.signers.some((s) => s.packets?.delete))
       return task(
-        mine ? "Decide whether to delete " + deletion.id : "Deletion requested for " + deletion.id,
+        mine
+          ? "Decide whether to delete " + deletion.id
+          : "Deletion requested for " + deletion.id,
         mine
           ? "Read the reason before you approve or decline."
           : "Waiting for " + deletion.deletion.role + " to decide.",
@@ -736,6 +807,7 @@ function workflowStep(i) {
   const r = active,
     phase = i < 6 ? "before" : "post";
   if (i === 0) {
+    const update = canUpdateSource(r);
     panel(
       "Plan",
       r.sourceType === "snapshot"
@@ -746,25 +818,31 @@ function workflowStep(i) {
             "</p>" +
             jsonBlock("Plan SHA-256", r.plan) +
             "</section>"
-        : `<section><h2>${escape(r.title)}</h2><a href="https://docs.google.com/document/d/${escape(r.doc)}/edit" rel="noreferrer" target="_blank">Open source plan ↗</a>${r.publication ? "<p>Accepted promises · v" + r.publishedVersion + " · " + r.publication.mode + "</p>" + (r.publication.mode === "private copy" ? '<a target="_blank" rel="noreferrer" href="https://docs.google.com/document/d/' + escape(r.publication.document) + '/edit">Open working copy ↗</a>' : "") : ""}${r.plan ? jsonBlock("Plan SHA-256", r.plan) : ""}</section>`,
+        : `<section><h2>${escape(r.title)}</h2><a href="https://docs.google.com/document/d/${escape(r.doc)}/edit" rel="noreferrer" target="_blank">Open source plan ↗</a>${r.publication ? "<p>Accepted promises · v" + r.publishedVersion + " · " + r.publication.mode + "</p>" + (r.publication.mode === "private copy" ? '<a target="_blank" rel="noreferrer" href="https://docs.google.com/document/d/' + escape(r.publication.document) + '/edit">Open working copy ↗</a>' : "") : ""}${r.plan ? jsonBlock("Plan SHA-256", r.plan) : ""}</section>` +
+            (update ? "<p>" + updateNotice + "</p>" : "") +
+            errors(),
       (teamGateway
         ? button("archivePlan", r.archived ? "Restore…" : "Archive…") +
           (r.sourceType === "snapshot" && r.editable ? button("editPlan", "Edit plan…") : "")
         : "") +
-        button(
-          "newDoc",
-          r.sourceChanged ? "Add revised plan" : "Add plan",
-          r.sourceChanged ? "primary" : "",
-        ),
+        (r.sourceChanged ? "" : button("newDoc", "Add plan")) +
+        (update ? button("updateSource", "Update from source", "primary") : "") +
+        (r.runRecord && r.sourceChanged
+          ? button("verifySource", "Check original source", "primary")
+          : ""),
     );
     if ($("archivePlan"))
       $("archivePlan").onclick = () => managePlan(r.archived ? "restore" : "archive");
     if ($("editPlan")) $("editPlan").onclick = () => managePlan("updatePlan");
-    $("newDoc").onclick = () => {
-      addDocument();
-      if (r.sourceChanged && $("docURL"))
-        $("docURL").value = "https://docs.google.com/document/d/" + r.doc + "/edit";
-    };
+    if ($("newDoc")) $("newDoc").onclick = addDocument;
+    if (update)
+      $("updateSource").onclick = () =>
+        dispatch({
+          kind: "updateSource",
+          url: "https://docs.google.com/document/d/" + r.doc + "/edit",
+          sourceToken: r.sourceToken,
+        });
+    if ($("verifySource")) $("verifySource").onclick = () => dispatch({ kind: "verifyPost" });
     return;
   }
   if (r.imported) {
@@ -1413,7 +1491,8 @@ function decisions(kind, rows, session, cover, fromRow = false) {
     .querySelectorAll("[data-download]")
     .forEach(
       (b) =>
-        (b.onclick = () => exportJson("request", { payload: pending[b.dataset.download].payload })),
+        (b.onclick = () =>
+          exportJson("request", { payload: pending[b.dataset.download].payload })),
     );
   if ($("submitDecisions"))
     $("submitDecisions").onclick = async () => {

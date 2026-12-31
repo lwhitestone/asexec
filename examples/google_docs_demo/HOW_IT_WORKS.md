@@ -86,6 +86,12 @@ assignment opens automatically. After the last approval, the dashboard opens
 the evidence form if needed or shows the next action. Click anywhere in
 **Next** to continue. While waiting, use **Review pending signatures** to
 see who owes which signature and send an in-app reminder.
+When a linked plan changes before the run, choose **Plan → Update from source**
+or give your agent the link. Both update the same experiment. AsExec matches
+the document ID and stops if it cannot identify exactly one open experiment.
+Review the replacement promises. Earlier signatures and evidence stay in history.
+Recorded runs keep their original plans.
+
 Administrators use the same flow. **Add plan** extracts the duties using the current directory.
 Check names and titles in **People & keys**. Resolve missing people or keys before signing. Anyone with access can approve
 and request signatures. Recording the end of an external run opens evidence collection after the run. The final required signatures trigger verification. Workspace activity

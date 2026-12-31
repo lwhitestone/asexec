@@ -18,6 +18,20 @@ from playwright.async_api import async_playwright
 from asexec import keys
 from examples.dashboard import board, team
 
+LINK = "https://docs.google.com/document/d/test-document-1234567890/edit"
+
+
+def serve_fixture():
+    """Use the normal authenticated gateway with isolated document and model reads."""
+    from test_board import model_response
+
+    from examples.google_docs_demo import policy
+
+    source = Path(sys.argv.pop(1))
+    board.read_plan = lambda doc: source.read_text()
+    policy.ask = model_response
+    team.main()
+
 
 async def check(root, command, url, account):
     errors = []
@@ -256,6 +270,38 @@ async def check(root, command, url, account):
         assert (await call("get_screen", screen="experiments", query="Browser revision"))[
             "total"
         ] == 1
+        # Exercise the URL-only action through real MCP and watch the open browser.
+        source = root / "source.txt"
+        text = "C1 Fake CEO signs.\nC2 Check the alarm.\nC3 Report anomalies."
+        source.write_text(text)
+        await page.click("#home")
+        await page.click("#newDoc")
+        await page.fill("#docURL", LINK)
+        await page.fill("#docName", "Linked plan")
+        await page.click("#save")
+        await page.wait_for_selector("#requestBatch")
+        await page.click("#close")
+        linked = await page.evaluate("active.id")
+        source.write_text(text + "\nC4 Changed in the document.")
+        updated = await call(
+            "manage_experiment",
+            action=dict(kind="updateSource", url=LINK, operationId=uuid.uuid4().hex),
+        )
+        assert updated["run"] == linked
+        await page.locator(".heading .title", has_text="Register v2").wait_for()
+        assert await page.evaluate("active.sources.C4") == "C4 Changed in the document."
+        source.write_text(text + "\nC4 Updated from the browser.")
+        await page.click("#home")
+        await page.click("#newDoc")
+        await page.fill("#docURL", LINK + "?tab=t.0")
+        assert not await page.is_visible("#docName")
+        await page.keyboard.press("Control+Enter")
+        await page.wait_for_selector("#requestBatch")
+        await page.click("#close")
+        assert await page.evaluate("active.id") == linked
+        saved = await call("get_experiment", run=linked)
+        assert saved["sources"]["C4"] == "C4 Updated from the browser."
+        assert saved["version"] == 3
         await page.click("#who")
         await page.wait_for_selector("input[name=token]")
         assert (await page.request.get(url + "/board")).status == 401
@@ -293,7 +339,18 @@ def main():
             sock.bind(("127.0.0.1", 0))
             port = sock.getsockname()[1]
         url = f"http://127.0.0.1:{port}"
-        with subprocess.Popen([*command, "serve", "--port", str(port)]) as server:
+        fixture = [
+            sys.executable,
+            __file__,
+            str(root / "source.txt"),
+            *command[3:],
+            "serve",
+            "--port",
+            str(port),
+            "--allow-doc",
+            board.doc_id(LINK),
+        ]
+        with subprocess.Popen(fixture) as server:
             try:
                 for _ in range(160):
                     try:
@@ -307,4 +364,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if len(sys.argv) > 1:
+        serve_fixture()
+    else:
+        main()

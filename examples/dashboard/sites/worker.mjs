@@ -208,6 +208,7 @@ export default {
         ![
           "revise",
           "addPlan",
+          "updateSource",
           "report",
           "remind",
           "activity",

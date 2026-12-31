@@ -950,3 +950,89 @@ def test_review_checks_live_revision_every_time(monkeypatch):
     assert cache.read("doc") == "new edit"
     assert reads[-2:] == ["full", "full"]
     cache.close()
+
+
+def test_refresh_linked_doc_in_place(case):
+    t = case
+    t.approve()
+    t.do("result", id="P2", note="Alarm raised in 2s", outcome="fulfilled")
+    t.ask("before")
+    t.do("decide", decisions=[t.decision("P2", "evidence")])
+    t.do("comment", id="P1", note="About the old version")
+    old = t.r
+    assert old["pre"]
+    action = dict(kind="updateSource", url=LINK.replace("edit?tab=t.0", "view#heading=h.x"))
+    with pytest.raises(ValueError, match="already up to date"):
+        t.app.execute(action, t.actor)
+    assert t.r == old
+    t.doc += "\nC4 New condition."
+    t.do("verifyPre")
+    assert t.r["sourceChanged"]
+    with pytest.raises(ValueError, match="Reopen"):
+        t.app.execute(dict(action, sourceToken=old["sourceToken"]), t.actor)
+    retry = dict(action, operationId="refresh")
+    assert t.app.execute(retry, t.actor) == t.rid
+    assert t.app.execute(retry, t.actor) == t.rid
+    current = t.r
+    assert len(t.app.view()["runs"]) == 1 and current["version"] == old["version"] + 1
+    assert not current.get("sourceChanged") and not current["currentComments"]
+    assert not current["pre"] and not current["promisesSigned"] and not current["readyCheck"]
+    assert not any(p.get("promiseRequest") or p.get("record") for p in current["rows"])
+    event = current["events"][-1]
+    assert event["kind"] == "updateSource" and event["actor"] == t.actor
+    assert event["previousSource"] == old["sourceText"] and event["source"] == t.doc
+    assert event["before"]["P2"]["signers"][0]["evidenceReceipt"]
+    assert current["sources"]["C4"] == "C4 New condition."
+    t.ask()
+    assert t.decision("P1")
+
+
+def test_refresh_never_guesses_or_commits_a_moving_source(case, monkeypatch):
+    t = case
+    a = dict(kind="updateSource", url=LINK)
+    old = t.r
+    with pytest.raises(ValueError, match="without an experiment"):
+        t.app.execute(dict(a, run=t.rid), t.actor)
+    with pytest.raises(ValueError, match="No open"):
+        t.app.execute(dict(a, url=LINK.replace("test-document", "other-document")), t.actor)
+    versions = iter([t.doc + "\nC4 Change.", t.doc])
+    monkeypatch.setattr(board, "read_plan", lambda doc: next(versions))
+    with pytest.raises(ValueError, match="during extraction"):
+        t.app.execute(a, t.actor)
+    assert t.r == old
+    monkeypatch.setattr(board, "read_plan", lambda doc: t.doc)
+    t.app.execute(dict(kind="addPlan", url=LINK, title="Second"), t.actor)
+    with pytest.raises(ValueError, match="Multiple open"):
+        t.app.execute(a, t.actor)
+    assert t.app.view()["runs"][0] == old
+
+
+def test_refresh_preserves_recorded_run(case):
+    t = case
+    t.approve()
+    t.do("result", id="P2", note="Alarm raised in 2s", outcome="fulfilled")
+    t.ask("before")
+    t.do("decide", decisions=[t.decision("P2", "evidence")])
+    t.do("beginPost", reference="Run 9", finished=board.timestamp())
+    old = t.r
+    t.doc += "\nC4 Later edit."
+    t.do("verifyPost")
+    with pytest.raises(ValueError, match="No open"):
+        t.app.execute(dict(kind="updateSource", url=LINK), t.actor)
+    t.doc = old["sourceText"]
+    t.do("verifyPost")
+    assert t.r["pre"] and t.r["runRecord"] == old["runRecord"]
+
+
+def test_restoring_original_doc_does_not_rewrite_the_draft(case):
+    t = case
+    t.approve()
+    old = t.r
+    t.doc += "\nC4 Temporary change."
+    t.do("verifyPre")
+    assert t.r["sourceChanged"]
+    t.doc = old["sourceText"]
+    t.app.execute(dict(kind="updateSource", url=LINK), t.actor)
+    assert t.r["promisesSigned"] and t.r["version"] == old["version"]
+    assert t.r["events"][-1]["kind"] == "restoreSource"
+    assert t.r["rows"] == old["rows"]

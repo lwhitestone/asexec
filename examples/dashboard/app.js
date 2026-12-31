@@ -695,7 +695,7 @@ function detail() {
     ? `<a target="_blank" rel="noreferrer" href="https://docs.google.com/document/d/${r.doc}/edit">Google Doc ↗</a>`
     : "";
   main.innerHTML = `<div class="heading"><div class="title"><h1 class="clip" title="${escape(r.title)}">${escape(r.title)}</h1>
-        ${sub("Register v" + r.version + " · " + notice)}${draft ? button("previewDraft", "Preview draft") : ""}${teamGateway ? button("planInfo", "Plan") : ""}</div>
+        ${sub("Register v" + r.version + " · " + notice)}${draft ? button("previewDraft", "Preview draft") : ""}${r.managed ? button("planInfo", "Plan") : ""}</div>
         <div class="gates" role="group" aria-label="Status"><span class="status-label">Status</span>${gates.map(([title, yes, info], i) => `<button title="${i ? "See evidence and signatures required after the run" : "See evidence and signatures required before the run"}" class="gate ${yes ? "passed" : i && !r.finished ? "later" : "incomplete"}" data-check="${i}"><div style="text-align:left"><b>${title}</b><small>${info}</small></div>${flag(yes, i && !r.finished)}</button>`).join("")}</div>
         ${next ? workflowBar(next) : ""}</div><div class="box"><div class="tools"><div class="filters">${Object.entries(
           {
@@ -1705,9 +1705,12 @@ document.addEventListener("keydown", (e) => {
   if (busy || e.defaultPrevented || e.altKey || e.isComposing) return;
   const key = e.key.toLowerCase();
   if (e.ctrlKey || e.metaKey) {
-    if (!e.repeat && key === "enter" && drawer.open && $("save")) {
-      e.preventDefault();
-      $("save").click();
+    if (!e.repeat && key === "enter" && drawer.open) {
+      const save = drawer.querySelector("#save:not([hidden]), #updateSource:not([hidden])");
+      if (shortcutVisible(save)) {
+        e.preventDefault();
+        save.click();
+      }
     }
     return;
   }

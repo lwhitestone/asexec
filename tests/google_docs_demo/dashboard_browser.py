@@ -18,7 +18,13 @@ def fixture(base):
 
     def read(doc):
         name = "Morgan Tester" if doc.startswith("team") else "Fake CEO"
-        return "C1 " + name + " signs.\nC2 Check the alarm.\nC3 Report anomalies."
+        update = base / (doc + ".txt")
+        return (
+            "C1 "
+            + name
+            + " signs.\nC2 Check the alarm.\nC3 Report anomalies."
+            + (update.read_text() if update.exists() else "")
+        )
 
     board.read_plan = read
     board._live_plans.prepare = lambda doc: None
@@ -297,6 +303,26 @@ def check(base, url):
             c("#identify")
             hidden()
             doc("demo")
+            original = p.evaluate("active.id")
+            doc_name = "demo-document-1234567890"
+            update = base / (doc_name + ".txt")
+            update.write_text("\nC4 Check revised plan.")
+            step(0)
+            c("#updateSource")
+            w("#requestBatch")
+            close()
+            assert p.evaluate("active.sources.C4") == "C4 Check revised plan."
+            update.write_text("\nC4 Review once more.")
+            step(0)
+            c("#newDoc")
+            fill("#docURL", "https://docs.google.com/document/d/" + doc_name + "/view#heading=h.a")
+            assert not p.is_visible("#save") and not p.is_visible("#docName")
+            c("#updateSource")
+            w("#requestBatch")
+            close()
+            assert p.evaluate("active.id") == original
+            assert p.evaluate("active.sources.C4") == "C4 Review once more."
+            assert p.evaluate("active.version") == 3
             # Exercise edge states on a copy, without fabricating any decisions on disk.
             assert p.evaluate("""() => {
                 const run = structuredClone(active);

@@ -176,6 +176,40 @@ def doc_id(url):
     return found[1]
 
 
+def source_token(run):
+    return digest([run["id"], run["revision"], run["plan"]])
+
+
+def resolve_source(runs, action):
+    """Resolve inside the write transaction. A displayed version can veto, never select."""
+    require("run" not in action, "Supply the source only, without an experiment ID.")
+    linked = action["kind"] == "updateSource"
+    source = doc_id(action["url"]) if linked else field(action["previousPlan"], 64)
+    matches = [
+        r
+        for r in runs
+        if r.get("managed")
+        and r.get("plan")
+        and not r.get("imported")
+        and not r.get("archived")
+        and not r.get("runRecord")
+        and not r.get("finished")
+        and (
+            (r.get("sourceType") != "snapshot" and r["doc"] == source)
+            if linked
+            else (r.get("sourceType") == "snapshot" and r["plan"] == source)
+        )
+    ]
+    require(matches, "No open experiment matches this source. Check the source or add a new plan.")
+    require(len(matches) == 1, "Multiple open experiments use this source. No changes made.")
+    run = matches[0]
+    require(
+        "sourceToken" not in action or action["sourceToken"] == source_token(run),
+        "The linked experiment changed. Reopen the plan and try again.",
+    )
+    return dict(action, run=run["id"], revision=action.get("revision", run["revision"]))
+
+
 def event(run, actor, at, kind, message, **extra):
     run["events"].append(
         dict(
@@ -479,7 +513,11 @@ def evaluate(run, people):
     if not rows:
         problems.append("Review at least one promise before requesting signatures.")
     if run.get("sourceChanged"):
-        problems.append("The source changed. Add the new version as a separate experiment.")
+        problems.append(
+            "Restore the source used for the recorded run."
+            if run.get("runRecord")
+            else "The source changed. Open Plan and update from source."
+        )
     before = after = True
     register_hash = register(run)
     for p in rows:
@@ -563,7 +601,7 @@ def evaluate(run, people):
     ):
         run["notice"] = "Includes simulated evidence"
     if run.get("sourceChanged"):
-        run["notice"] = "Source changed · start a new register"
+        run["notice"] = "Source changed · review the plan"
     run["launchAllowed"] = False
     run["draft"] = False
     run["editable"] = (
@@ -854,14 +892,30 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
     if kind == "comment":
         require(p, "Choose a promise.")
         return field(a["note"])
-    require(not run.get("sourceChanged"), "Start a new register for the revised document.")
-    if kind == "extract":
-        require(
-            not run.get("plan") and not run["rows"],
-            "Already extracted. Add a new document to compare versions.",
-        )
+    if kind in ("extract", "updateSource"):
+        updating = kind == "updateSource"
+        if not updating:
+            require(
+                not run.get("plan") and not run["rows"],
+                "Already extracted. Use Update from source.",
+            )
         plan = source()
         require(plan.strip(), "Empty document.")
+        if updating:
+            if digest(plan) == run["plan"]:
+                require(run.get("sourceChanged"), "Source already up to date. No changes made.")
+                run.pop("sourceChanged")
+                evaluate(run, people)
+                run["readyCheck"] = at if run["pre"] else None
+                return "Original source restored. Verified the existing signatures."
+            require(
+                not any(p.get("deleteRequest") for p in run["rows"]),
+                "Withdraw the pending deletion first.",
+            )
+            run["version"] += 1
+            run["readyCheck"] = None
+            for key in ("sourceChanged", "publication", "publishedVersion", "copyDoc"):
+                run.pop(key, None)
         aliases = drafts.name_map(
             plan, {n: p["displayName"] for n, p in people.items() if p.get("displayName")}
         )
@@ -907,10 +961,17 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
         run["nextId"] = max(int(r["id"][1:]) for r in rows) + 1
         return "Review the extracted promises, timing and signer assignments."
     require(run.get("plan"), "Extract promises first.")
+    if run.get("sourceChanged") and kind != "withdrawDelete":
+        require(
+            run.get("runRecord") and kind == "verifyPost", "Review the changed source plan first."
+        )
+        require(digest(source()) == run["plan"], "Restore the source used for the recorded run.")
+        run.pop("sourceChanged")
+        evaluate(run, people)
     if kind in ("request", "verifyPre", "beginPost", "verifyPost", "decide"):
         if digest(source()) != run["plan"]:
             run.update(sourceChanged=True, readyCheck=None)
-            return "Source changed. Signatures no longer count. Start a new experiment."
+            return "Source changed. Signatures no longer count. Review the source plan."
     if kind == "request":
         ids = ask(run, a, actor, at, people)
         if a["phase"] == "promise" and run.get("sourceType") != "snapshot":
@@ -961,7 +1022,10 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
         require(p, "Choose a promise.")
         record(run, p, a, actor, at, people)
         return a.get("reason", "")
-    require(run["editable"], "The register is frozen after recording the run.")
+    require(
+        run["editable"] or (kind == "withdrawDelete" and not run.get("runRecord")),
+        "The register is frozen after recording the run.",
+    )
     if kind == "withdrawDelete":
         require(
             p and p.get("deletion") and (admin or p["deletion"]["actor"] == actor),
@@ -1159,7 +1223,9 @@ def snapshots(run):
 def current_comments(run):
     items = {}
     for e in run["events"]:
-        if e["kind"] == "comment":
+        if e["kind"] == "updateSource":
+            items.clear()
+        elif e["kind"] == "comment":
             items[e["seq"]] = {k: e.get(k) for k in ("seq", "actor", "at", "id", "reason")}
         elif e["kind"] == "editComment":
             items[e["commentSeq"]].update(reason=e["note"], editedBy=e["actor"], editedAt=e["at"])
@@ -1311,8 +1377,10 @@ class Board:
                     )
         for r in state["runs"]:
             evaluate(r, roster(state))
-            if self.storage:
+            if self.storage or any(e["kind"] == "updateSource" for e in r["events"]):
                 r["currentComments"] = current_comments(r)
+            if r.get("managed") and r.get("plan"):
+                r["sourceToken"] = source_token(r)
         self.pending_docs = {
             r["id"]: (r["doc"], r["revision"])
             for r in state["runs"]
@@ -1402,6 +1470,8 @@ class Board:
                     return cached["run"]
                 if job and job in state["jobs"]:
                     return state["jobs"][job]
+                if kind == "updateSource" or (kind == "updatePlan" and "previousPlan" in a):
+                    a = resolve_source(state["runs"], a)
                 if (
                     self.allowed_docs is not None
                     and a.get("run")
@@ -1910,6 +1980,14 @@ class Board:
                 require(path.is_file(), "This key must be loaded locally.")
                 a = dict(a, decisions=[sign(payload, path, choice["decision"])])
             prior = snapshots(run)
+            source_history = {}
+            if kind == "updateSource":
+                source_history = dict(
+                    previousPlan=run["plan"],
+                    previousSource=run["sourceText"],
+                    previousPublication=run.get("publication"),
+                    document=run["doc"],
+                )
             if kind == "withdrawDelete":
                 req = lookup(run["rows"], a["id"]).get("deleteRequest") or {}
                 require(
@@ -1936,7 +2014,15 @@ class Board:
             evaluate(run, people)
             current = snapshots(run)
             ids = sorted(i for i in prior.keys() | current.keys() if prior.get(i) != current.get(i))
+            if kind == "updateSource" and source_history["previousPlan"] == run["plan"]:
+                kind = "restoreSource"
+                source_history = {}
+            if kind == "updateSource":
+                source_history["source"] = run["sourceText"]
+                ids = sorted(prior.keys() | current.keys())
             label = {
+                "restoreSource": "Verified restored source",
+                "updateSource": "Updated from source",
                 "revise": "New register ready for review",
                 "add": "Added promise",
                 "edit": "Edited promise",
@@ -1952,7 +2038,7 @@ class Board:
                 "verifyPost": "Checked completion",
                 "request": "Requested signatures",
             }[kind]
-            if run.get("sourceChanged") and kind != "comment":
+            if run.get("sourceChanged") and kind not in ("comment", "withdrawDelete"):
                 label = "Source changed · stopped " + kind
             elif kind == "request":
                 what = {
@@ -1993,8 +2079,9 @@ class Board:
                 pre=run["pre"],
                 post=run["post"],
                 blockers=run["blockers"],
-                review=run.get("review") if kind == "extract" else None,
-                agentReview=run.get("agentReview") if kind == "extract" else None,
+                review=run.get("review") if kind in ("extract", "updateSource") else None,
+                agentReview=run.get("agentReview") if kind in ("extract", "updateSource") else None,
+                **source_history,
                 publication=run.get("publication")
                 if kind == "request" and a.get("phase") == "promise"
                 else None,

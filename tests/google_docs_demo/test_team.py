@@ -559,3 +559,49 @@ def test_login_limits_and_discovery(gateway):
             assert c.post("/login", headers=h, data=dict(token="wrong")).status_code == 401
         assert c.post("/login", headers=h, data=dict(token="wrong")).status_code == 429
     assert "wrong" not in json.dumps(gateway.access.list(True))
+
+
+def test_mcp_link_updates_the_browser_and_checks_authorization(tmp_path, monkeypatch):
+    from pydantic import TypeAdapter
+    from test_board import LINK, model_response
+
+    from examples.dashboard.actions import SCHEMAS
+
+    init(tmp_path)
+    gateway = team.Gateway(tmp_path, ORIGIN, docs=[board.doc_id(LINK)])
+    person = gateway.access.verify(gateway.access.grant("Fake CEO")[1])
+    source = "C1 Fake CEO signs.\nC2 Check the alarm.\nC3 Report anomalies."
+    monkeypatch.setattr(board, "read_plan", lambda doc: source)
+    monkeypatch.setattr(policy, "ask", model_response)
+    rid = gateway.change(
+        person, dict(kind="addPlan", url=LINK, title="Test", operationId="first"), "team browser"
+    )
+    other = gateway.change(person, plan(), "team browser")
+    source += "\nC4 Updated condition."
+
+    def update(**action):
+        TypeAdapter(SCHEMAS["manage_experiment"]).validate_python(action)
+        return gateway.tool(person, "manage_experiment", dict(action=action))
+
+    with pytest.raises(ValueError, match="authorize"):
+        update(
+            kind="updateSource",
+            url=LINK.replace("test-document", "not-authorized"),
+            operationId="bad",
+        )
+    result = update(kind="updateSource", url=LINK, operationId="refresh")
+    assert result["saved"] and result["run"] == rid and result["title"] == "Test"
+    runs = gateway.dashboard(person, None)["runs"]
+    assert board.lookup(runs, rid)["sourceText"] == source
+    assert board.lookup(runs, rid)["events"][-1]["channel"] == "MCP"
+    saved = board.lookup(runs, other)
+    assert saved["sourceText"] == SOURCE
+    action = dict(
+        kind="updatePlan",
+        previousPlan=saved["plan"],
+        source=SOURCE + "\nC3 New.",
+        reason="Added clause",
+    )
+    assert update(**action, operationId="saved")["run"] == other
+    with pytest.raises(ValueError, match="No open"):
+        update(**action, operationId="stale")

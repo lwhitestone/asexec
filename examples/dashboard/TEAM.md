@@ -205,14 +205,14 @@ There are no per-tool permission tiers.
 
 Use `tools/list` for the current schemas. Each write takes an `action` object
 with `kind` and a new `operationId` such as a UUID. Supply `run` and the
-latest experiment `revision` on changes. People use profile revisions.
+latest experiment `revision` on changes unless matching by source. People use profile revisions.
 Retry an uncertain save with the identical action and credential on the same
 channel. An operation ID cannot be reused with new data. If rejected, read
 the current state, resolve the conflict, then use a new ID.
 
 | Screen or task | MCP tools and actions |
 | --- | --- |
-| Home and Plan | `list_experiments`, `get_experiment`, `create_experiment` with `snapshot`, `document`, `extract` or `addPlan`. Use `manage_experiment` with `updatePlan`, `archive` or `restore`. A changed saved plan resets signatures and evidence. Archiving preserves history. |
+| Home and Plan | `list_experiments`, `get_experiment`, `create_experiment` with `snapshot`, `document`, `extract` or `addPlan`. Use `manage_experiment` with `updateSource`, `updatePlan`, `archive` or `restore`. A changed saved plan resets signatures and evidence. Archiving preserves history. |
 | Tables, source, details and status | `get_screen` with `experiments`, `archive`, `people`, `directoryHistory`, `plan`, `promises`, `evidence`, `pending`, `checks`, `drafts`, `comments`, `history`, `changes` or `activity`. Use `query`, `sort`, `descending`, `phase`, `mine`, `open_only`, `promise`, `offset` and `limit` as applicable. Sorting accepts the dashboard column keys, including `signed`, `stage`, `promiseSignatures`, `evidenceSignatures` and `profile`. |
 | Promises | `get_promise`, `add_promise`, `edit_promise`, `delete_promise`. Request deletion with a signer and reason. Use `withdrawDelete` to cancel. Signed approval moves the original to history. Editing changes the whole signed register version. |
 | Discussion | `comment` with `comment`, `editComment` or `deleteComment`. Use the original comment sequence and a reason for revisions. |
@@ -257,6 +257,28 @@ on the host and explicitly pass `--allow-doc DOCUMENT_ID` to serve, once per
 authorized document. The link field then appears in **Add plan**. `addPlan` invokes extraction. Accepted promises go to the
 editable original or to a private copy for a view-only source. Google writes
 are external side effects. Inspect the document and history after ambiguous failures.
+
+### Update a changed plan
+
+Choose **Plan → Update from source**, or paste the same link in **Add plan**.
+AsExec shows the matched experiment. No name or experiment ID is needed.
+An agent can call `manage_experiment` with this action, using a new operation ID.
+
+```json
+{"action":{"kind":"updateSource","url":"https://docs.google.com/document/d/DOCUMENT_ID_HERE/edit","operationId":"refresh-1"}}
+```
+
+AsExec matches the authorized document ID to one open experiment. No match or
+multiple matches stops the update. A changed document replaces the current
+promises with a draft. Check assignments and any manual edits before requesting
+new signatures. Previous versions, evidence and decisions stay in history.
+An unchanged source leaves the current approvals intact. Recorded runs stay frozen.
+
+For pasted text, use **Plan → Edit plan**. An agent can send `updatePlan`
+with `previousPlan` (the old `plan` hash from `list_experiments`), `source`,
+`reason` and `operationId`. This keeps the existing promises. Review their
+wording and references against the new text. Both methods omit `run` and
+`revision` when matching by source.
 
 Live extraction and review of non-simulated evidence require a configured
 model on the host. The default is Codex. Set `ASEXEC_REVIEWER=claude` with

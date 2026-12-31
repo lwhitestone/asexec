@@ -179,6 +179,19 @@ class RemoveEvidence(Change):
     reason: str
 
 
+class UpdateSource(Action):
+    kind: Literal["updateSource"]
+    url: str
+    sourceToken: str | None = None
+
+
+class UpdateSavedPlan(Action):
+    kind: Literal["updatePlan"]
+    previousPlan: str
+    source: str
+    reason: str
+
+
 class UpdatePlan(Change):
     kind: Literal["updatePlan"]
     source: str | None = None
@@ -199,7 +212,7 @@ class ChangeComment(Change):
 
 
 SCHEMAS = {
-    "manage_experiment": UpdatePlan | Archive,
+    "manage_experiment": UpdateSource | UpdateSavedPlan | UpdatePlan | Archive,
     "delete_evidence": RemoveEvidence,
     "create_experiment": Snapshot | Document | Extract,
     "add_promise": Add,

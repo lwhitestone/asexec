@@ -242,8 +242,12 @@ Use **Experiment history** to filter events or export the complete experiment JS
 **Edited & deleted** shows prior text and reasons. The record contains signer
 decisions, requests and timestamps. The workspace owner can change local files.
 Use access controls, backups and a separate append-only archive for independent
-audit retention. A changed source detected during verification requires a new
-register. Only accepted snapshots are appended to the document.
+audit retention. Before the run, choose **Plan → Update from source** or paste
+the same link in **Add plan**. AsExec matches one open experiment by document
+ID and extracts a new draft in place. Review the promises and collect fresh
+signatures and evidence. An ambiguous link leaves all experiments unchanged.
+Only accepted snapshots are appended to the document. After recording a run,
+restore the exact original source to recheck it. A different plan needs a new run.
 
 ## Older experiments
 
@@ -329,6 +333,8 @@ uv run python -m examples.dashboard.agent --workspace "$BOARD" packet "$RUN" P1 
 Use `--operator "Morgan Lee"` before the command to identify who directed
 the agent. Otherwise the CLI records the workstation account. For reliable
 retries include an `operationId` (one UUID per intended action) in the JSON.
+For a changed linked document send `{"kind":"updateSource","url":"<Google Docs URL>"}`
+without a run ID or revision. Use the returned experiment for review.
 For **Add plan** supply `{"kind":"addPlan","url":"<Google Docs URL>","title":"Alarm test"}`.
 Use `document` followed by `extract` only to split the two actions.
 For subsequent actions include the current `run` ID and **run** `revision` from
