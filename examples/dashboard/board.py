@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 from nacl.bindings import crypto_core_ed25519_is_valid_point
 
 from asexec import keys
+from asexec.canonical import serialize_canonical
 from examples.google_docs_demo import google, policy, records, reviews
 from examples.google_docs_demo.policy import digest, require
 
@@ -565,8 +566,16 @@ def evaluate(run, people):
         run["notice"] = "Source changed · start a new register"
     run["launchAllowed"] = False
     run["draft"] = False
-    run["editable"] = not run.get("runRecord") and not run.get("sourceChanged")
-    run["canReport"] = bool(run.get("runRecord") and run["pre"])
+    run["editable"] = (
+        not run.get("runRecord") and not run.get("sourceChanged") and not run.get("archived")
+    )
+    run["canReport"] = bool(run.get("runRecord") and run["pre"] and not run.get("archived"))
+    if run.get("archived"):
+        run["notice"] = "Archived"
+        for row in rows:
+            row["request"] = None
+            for signer in row["signers"]:
+                signer["packets"] = {}
 
 
 def reset(run):
@@ -585,6 +594,8 @@ def make_row(pid, text, phase, names, need, clauses):
     require(
         phase in PHASES
         and isinstance(names, list)
+        and names
+        and all(isinstance(n, str) for n in names)
         and len(names) == len({n.strip().casefold() for n in names}),
         "Choose a phase and distinct required signers.",
     )
@@ -822,6 +833,8 @@ def record(run, p, a, actor, at, people):
 
 def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
     def source():
+        if run.get("sourceType") == "snapshot":
+            return run["sourceText"]
         raw = check[1].result() if check and check[0] == run["doc"] else read_plan(run["doc"])
         # Reconcile a successful insert followed by a lost Google response.
         if (
@@ -900,7 +913,7 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
             return "Source changed. Signatures no longer count. Start a new experiment."
     if kind == "request":
         ids = ask(run, a, actor, at, people)
-        if a["phase"] == "promise":
+        if a["phase"] == "promise" and run.get("sourceType") != "snapshot":
             plans.publish(run, published)
         return a["phase"] + " · " + ", ".join(ids)
     if kind == "decide":
@@ -932,6 +945,18 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
     if kind == "verifyPost":
         require(run.get("runRecord"), "Record the run first.")
         return "Fully complete" if run["post"] else "Work needed after run"
+    if kind == "deleteEvidence":
+        require(p and p.get("record") and p.get("note"), "Choose recorded evidence.")
+        require((p["phase"] == "post") == bool(run.get("runRecord")), "Earlier evidence is frozen.")
+        reason = field(a["reason"])
+        p.update(note="", outcome="")
+        p.pop("record", None)
+        p.pop("evidenceRequest", None)
+        for signer in p["signers"]:
+            signer.pop("evidenceReceipt", None)
+        if p["phase"] == "before":
+            run["readyCheck"] = None
+        return reason
     if kind == "result":
         require(p, "Choose a promise.")
         record(run, p, a, actor, at, people)
@@ -969,6 +994,8 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
         a.get("need"),
         a.get("clauses", "").replace(",", " ").split(),
     )
+    if run.get("sourceType") == "snapshot":
+        require(all(c in run["sources"] for c in row["clauses"]), "Unknown source passage.")
     if kind == "edit":
         require(p and specification(row) != specification(p), "Change the promise first.")
         remember(run, p, field(a["reason"]), at, row["text"])
@@ -1129,6 +1156,68 @@ def snapshots(run):
     return {x["id"]: x for x in rows}
 
 
+def current_comments(run):
+    items = {}
+    for e in run["events"]:
+        if e["kind"] == "comment":
+            items[e["seq"]] = {k: e.get(k) for k in ("seq", "actor", "at", "id", "reason")}
+        elif e["kind"] == "editComment":
+            items[e["commentSeq"]].update(reason=e["note"], editedBy=e["actor"], editedAt=e["at"])
+        elif e["kind"] == "deleteComment":
+            items.pop(e["commentSeq"])
+    return list(items.values())
+
+
+def manage_register(run, a, actor, at, people):
+    kind = a["kind"]
+    require(run["revision"] == a["revision"], "Refresh and review the changed register.")
+    detail = dict(reason=field(a["reason"]))
+    if kind == "archive" or kind == "restore":
+        require(bool(run.get("archived")) == (kind == "restore"), "Check the archive status.")
+        run["archived"] = kind == "archive"
+    elif kind == "updatePlan":
+        require(
+            run.get("sourceType") == "snapshot"
+            and not run.get("runRecord")
+            and not any(p.get("deleteRequest") for p in run["rows"]),
+            "Resolve deletions or use a new experiment.",
+        )
+        source = a.get("source", run["sourceText"])
+        field(source, 100000)
+        title = field(a.get("title", run["title"]), 160)
+        require(
+            (title, source) != (run["title"], run["sourceText"]),
+            "Change the title or source first.",
+        )
+        sources = plans.passages(source)
+        require(
+            all(c in sources for p in run["rows"] for c in p["clauses"]),
+            "Reassign missing source passages first.",
+        )
+        detail.update(
+            previousTitle=run["title"], previousSource=run["sourceText"], before=snapshots(run)
+        )
+        run.update(sourceText=source, title=title, plan=digest(source), sources=sources)
+        reset(run)
+        detail.update(title=title, source=source, after=snapshots(run))
+    else:
+        target = next((e for e in current_comments(run) if e["seq"] == a["commentSeq"]), None)
+        require(target, "Choose a current comment by sequence number.")
+        detail.update(id=target["id"], commentSeq=target["seq"], previousNote=target["reason"])
+        if kind == "editComment":
+            detail["note"] = field(a["note"])
+    run.update(revision=run["revision"] + 1, checked=at)
+    evaluate(run, people)
+    label = {
+        "archive": "Archived experiment",
+        "restore": "Restored experiment",
+        "updatePlan": "Revised plan",
+        "editComment": "Edited comment",
+        "deleteComment": "Deleted comment",
+    }[kind]
+    event(run, actor, at, kind, label, version=run["version"], **detail)
+
+
 class Board:
     def __init__(self, root):
         root = Path(root)
@@ -1136,10 +1225,20 @@ class Board:
         require(not root.stat().st_mode & 0o077, "Use a private workspace (chmod 700).")
         self.file = root / "board.json"
         self.pending_docs = {}
+        self.storage = None
+        self.allowed_docs = None
+        self._response = threading.local()
+        config = root / "storage.json"
+        if config.exists():
+            from .storage import connect
+
+            self.storage = connect(root, records.load_json(config))
+        elif (root / "register.sqlite").exists() or (root / "storage.key").exists():
+            raise ValueError("Missing storage configuration. Restore the workspace before use.")
 
     def prepare_reviews(self):
         """Prime the first outstanding review at server startup."""
-        if self.file.exists():
+        if self.storage or self.file.exists():
             self.view()
             for doc, _ in self.pending_docs.values():
                 _live_plans.prepare(doc)
@@ -1149,6 +1248,19 @@ class Board:
     def transaction(self, *, changed=True):
         with self.file.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
+            if self.storage:
+                version, raw = self.storage.read()
+                require(raw is not None, "Missing team register.")
+                state = json.loads(raw)
+                require(serialize_canonical(state) == raw, "Invalid register.")
+                yield state
+                if changed:
+                    state["revision"] += 1
+                saved = serialize_canonical(state)
+                if saved != raw:
+                    self.storage.write(version, saved)
+                self._response.raw = saved
+                return
             state = (
                 records.load_json(self.file)
                 if self.file.exists()
@@ -1165,11 +1277,19 @@ class Board:
                 state["revision"] += 1
             records.save(self.file, state)
 
-    def view(self, actor=None):
-        if not self.file.exists():
+    def raw(self):
+        if self.storage:
+            raw = self.storage.read()[1]
+            require(raw is not None, "Missing team register.")
+            return raw
+        return self.file.read_bytes()
+
+    def view(self, actor=None, *, committed=False):
+        if not self.storage and not self.file.exists():
             with self.transaction(changed=False):
                 pass
-        raw = self.file.read_bytes()
+        # A POST returns the exact committed version, without another remote read.
+        raw = self._response.raw if committed and self.storage else self.raw()
         state = json.loads(raw)
         receipt = self.file.with_name("drive.json")
         archive = records.load_json(receipt) if receipt.exists() else None
@@ -1191,12 +1311,15 @@ class Board:
                     )
         for r in state["runs"]:
             evaluate(r, roster(state))
+            if self.storage:
+                r["currentComments"] = current_comments(r)
         self.pending_docs = {
             r["id"]: (r["doc"], r["revision"])
             for r in state["runs"]
             if r.get("managed")
             and not r.get("imported")
             and r.get("doc")
+            and r.get("sourceType") != "snapshot"
             and any(p.get("request") for p in r["rows"])
         }
         return dict(
@@ -1253,7 +1376,9 @@ class Board:
             if channel != "CLI" or "operator" in a:
                 actor = field(a.get("operator"), 100)
                 require(actor.isprintable(), "Enter your name on one line.")
-                identity = "self-reported"
+                identity = (
+                    "authenticated" if channel in ("MCP", "team browser") else "self-reported"
+                )
             check = None
             pending = self.pending_docs.get(a.get("run")) if isinstance(a.get("run"), str) else None
             if pending and channel in ("private site", "local browser"):
@@ -1277,6 +1402,17 @@ class Board:
                     return cached["run"]
                 if job and job in state["jobs"]:
                     return state["jobs"][job]
+                if (
+                    self.allowed_docs is not None
+                    and a.get("run")
+                    and kind not in ("activity", "comment")
+                ):
+                    current_run = lookup(state["runs"], a["run"])
+                    require(
+                        current_run.get("sourceType") == "snapshot"
+                        or current_run["doc"] in self.allowed_docs,
+                        "Authorize this Doc on the host.",
+                    )
                 offsets = {r["id"]: len(r["events"]) for r in state["runs"]}
                 previous = len(state.get("directoryHistory", []))
                 context = dict(
@@ -1294,7 +1430,11 @@ class Board:
                 else:
                     if channel != "CLI":
                         require(
-                            kind not in ("upgrade", "revokeKey", "wording"),
+                            kind != "revokeKey" or channel in ("team browser", "MCP"),
+                            "Use the administrator terminal.",
+                        )
+                        require(
+                            kind not in ("upgrade", "wording"),
                             "Use the administrator terminal.",
                         )
                         if kind == "approveKey":
@@ -1423,6 +1563,15 @@ class Board:
         at = timestamp()
         rid = a.get("run")
         require("private_key" not in json.dumps(a).lower(), "Never submit private keys.")
+        if rid and self.storage:
+            current = lookup(state["runs"], rid)
+            require(
+                not current.get("archived") or kind == "restore",
+                "Restore the archived experiment first.",
+            )
+            if kind in ("archive", "restore", "updatePlan", "editComment", "deleteComment"):
+                manage_register(current, a, actor, at, roster(state))
+                return rid
         if kind == "remind":
             run = lookup(state["runs"], rid)
             require(
@@ -1656,12 +1805,12 @@ class Board:
                         person["name"] + " · " + person["status"],
                         key=person,
                     )
-        elif kind == "document":
+        elif kind in ("document", "snapshot"):
             rid = secrets.token_hex(12)
             run = dict(
                 id=rid,
                 title=field(a["title"], 160),
-                doc=doc_id(a["url"]),
+                doc=doc_id(a["url"]) if kind == "document" else "snapshot:" + rid,
                 read=at,
                 checked=at,
                 version=1,
@@ -1679,6 +1828,36 @@ class Board:
                 review=[],
                 nextId=1,
             )
+            if kind == "snapshot":
+                source = a["source"]
+                field(source, 100000)
+                run.update(
+                    sourceType="snapshot",
+                    sourceText=source,
+                    plan=digest(source),
+                    sources=plans.passages(source),
+                )
+                entries = a.get("promises", [])
+                require(isinstance(entries, list) and len(entries) <= 999, "Invalid promises.")
+                for i, item in enumerate(entries, 1):
+                    require(isinstance(item, dict), "Invalid promise.")
+                    clauses = item.get("clauses", [])
+                    require(
+                        isinstance(clauses, list) and all(c in run["sources"] for c in clauses),
+                        "Unknown source passage.",
+                    )
+                    run["rows"].append(
+                        make_row(
+                            "P" + str(i),
+                            item["text"],
+                            item["phase"],
+                            item["names"],
+                            item.get("need"),
+                            clauses,
+                        )
+                    )
+                run["nextId"] = len(entries) + 1
+                evaluate(run, roster(state))
             state["runs"].append(run)
             event(
                 run,
@@ -1687,6 +1866,7 @@ class Board:
                 kind,
                 "Added document · " + run["title"],
                 document=run["doc"],
+                **(dict(plan=run["plan"], after=snapshots(run)) if kind == "snapshot" else {}),
             )
         else:
             run = lookup(state["runs"], rid)
@@ -1764,6 +1944,7 @@ class Board:
                 "withdrawDelete": "Withdrew deletion request",
                 "comment": "Commented",
                 "result": "Recorded evidence",
+                "deleteEvidence": "Removed evidence",
                 "extract": "Extracted promises",
                 "decide": "Verified decisions",
                 "beginPost": "Recorded run finished",

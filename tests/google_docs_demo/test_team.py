@@ -1,0 +1,561 @@
+"""Regression checks for authenticated access, register isolation and conditional commits."""
+
+import hashlib
+import json
+import os
+import time
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+pytest.importorskip("mcp")
+import httpx
+import jwt
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from nacl.exceptions import CryptoError
+from starlette.testclient import TestClient
+
+from asexec.canonical import serialize_canonical
+from examples.dashboard import board, storage, team
+from examples.dashboard.access import Access
+from examples.google_docs_demo import policy, reviews
+
+ORIGIN = "https://asexec.example"
+SOURCE = "C1 Only test a replica.\nC2 Check monitor logs."
+
+
+def plan():
+    return dict(
+        kind="snapshot",
+        operationId=uuid.uuid4().hex,
+        title="Test",
+        source=SOURCE,
+        promises=[
+            dict(text="Stay on replica", phase="approval", names=["Fake CEO"], clauses=["C1"]),
+            dict(
+                text="Check monitor logs",
+                phase="before",
+                names=["Fake CEO"],
+                need="Log",
+                clauses=["C2"],
+            ),
+        ],
+    )
+
+
+def init(path):
+    path.mkdir(mode=0o700, exist_ok=True)
+    data = dict(
+        keys=[],
+        runs=[],
+        revision=0,
+        jobs={},
+        demoPeople=board.provision_fakes(path, board.demo_profiles({})),
+    )
+    storage.initialize(path, dict(provider="sqlite"), serialize_canonical(data))
+    return team.Gateway(path, ORIGIN)
+
+
+@pytest.fixture
+def gateway(tmp_path):
+    return init(tmp_path)
+
+
+def test_storage_concurrency_and_confidentiality(tmp_path):
+    plain = storage.SQLite(tmp_path)
+    vault = storage.Encrypted(plain, os.urandom(32))
+    vault.write(None, b"original")
+    version, raw = vault.read()
+    assert raw == b"original" and "original" not in plain.read()[1]
+    with pytest.raises(storage.Conflict):
+        vault.write(None, b"overwrite")
+
+    def writer(i):
+        try:
+            vault.write(version, str(i).encode())
+        except storage.Conflict:
+            return False
+        return True
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert sum(pool.map(writer, range(5))) == 1
+    with pytest.raises(CryptoError):
+        storage.Encrypted(plain, os.urandom(32)).read()
+
+
+def test_anthropic_contract(tmp_path):
+    credential = tmp_path / "secret"
+    credential.write_text("test")
+    credential.chmod(0o600)
+    config = dict(access=credential, database="example")
+    instance = storage.Anthropic(config)
+    instance.client.close()
+    head = {}
+
+    def respond(req):
+        assert req.headers["anthropic-version"] == "2026-10-21"
+        assert req.headers["anthropic-beta"] == "agent-memory-2026-07-22"
+        assert req.headers["x-api-key"] == "test"
+        data = json.loads(req.content or b"{}")
+        if req.url.path.endswith("memory_stores"):
+            assert "name" in data
+            return httpx.Response(200, json={"id": "memstore_test"})
+        if req.url.path.endswith("/memories"):
+            assert data["path"] == "/register.txt"
+        else:
+            assert req.url.path.endswith("memstore_test/memories/mem_test")
+            if req.method == "GET":
+                return httpx.Response(200, json=head)
+            cond = data["precondition"]
+            assert cond["type"] == "content_sha256"
+            if cond["content_sha256"] != head["content_sha256"]:
+                return httpx.Response(409)
+        head.update(
+            content=data["content"],
+            id="mem_test",
+            content_sha256=hashlib.sha256(data["content"].encode()).hexdigest(),
+        )
+        return httpx.Response(200, json=head)
+
+    instance.client = httpx.Client(
+        base_url="https://api.anthropic.com/v1/memory_stores/",
+        transport=httpx.MockTransport(respond),
+        headers=instance.client.headers,
+    )
+    store = storage.Encrypted(instance, os.urandom(32))
+    store.write(None, b"initial")
+    v, data = store.read()
+    assert data == b"initial"
+    store.write(v, b"next")
+    with pytest.raises(storage.Conflict):
+        store.write(v, b"other")
+    assert store.read()[1] == b"next"
+    assert "next" not in head["content"]
+
+
+def test_access_isolation_and_expiration(gateway, tmp_path, monkeypatch):
+    auth = gateway.access
+    account, token = auth.grant("Team agent", days=1)
+    assert auth.verify(token).account == account
+    assert init(tmp_path / "other").access.verify(token) is None
+    assert token.encode() not in auth.path.read_bytes()
+    session = auth.login(token)
+    assert auth.verify(session, cookie=True)
+    assert not auth.verify(session)
+    assert not auth.verify(token, cookie=True)
+    auth.logout(session)
+    assert auth.verify(session, cookie=True) is None
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now + 86401)
+    assert auth.verify(token) is None
+
+
+def test_oauth_access_token(tmp_path):
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    path = tmp_path / "verification.pem"
+    path.write_bytes(
+        key.public_key().public_bytes(
+            serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+        )
+    )
+    issuer = "https://id.example/"
+    access = Access(tmp_path, ORIGIN, issuer, path)
+    account, _ = access.grant("Agent", issuer=issuer, subject="team", client="bot")
+    now = int(time.time())
+    claims = dict(
+        exp=now + 300,
+        iat=now,
+        sub="team",
+        client_id="bot",
+        iss=issuer,
+        aud=ORIGIN + "/mcp",
+        jti="sample",
+    )
+
+    def token(typ="at+jwt", **fields):
+        return jwt.encode(claims | fields, key, algorithm="RS256", headers={"typ": typ})
+
+    assert access.verify(token()).account == account
+    init(tmp_path)
+    app = team.Gateway(tmp_path, ORIGIN, issuer, path).app()
+    with TestClient(app, base_url=ORIGIN) as c:
+        response = c.post("/mcp", json={})
+        assert response.status_code == 401
+        assert "resource_metadata" in response.headers["www-authenticate"]
+        meta = c.get("/.well-known/oauth-protected-resource/mcp").json()
+        assert meta == dict(resource=ORIGIN + "/mcp", authorization_servers=[issuer])
+        auth = {
+            "Authorization": "Bearer " + token(),
+            "Accept": "application/json, text/event-stream",
+        }
+        assert c.post(
+            "/mcp", headers=auth, json=dict(jsonrpc="2.0", method="tools/list", id=1)
+        ).json()["result"]["tools"]
+        assert (
+            c.post(
+                "/mcp", headers=auth | {"Authorization": "Bearer " + token(aud=ORIGIN)}, json={}
+            ).status_code
+            == 401
+        )
+    for bad in [
+        token(aud=ORIGIN),
+        token(iss="https://other.example/"),
+        token(sub="other"),
+        token(client_id="other"),
+        token(exp=now - 1),
+        token(typ="JWT"),
+    ]:
+        assert access.verify(bad) is None
+    access.revoke(account)
+    assert access.verify(token()) is None
+
+
+def test_browser_and_agent_http(gateway):
+    account, token = gateway.access.grant("Team Agent")
+    auth = {"Authorization": "Bearer " + token}
+    browser = {"origin": ORIGIN, "X-AsExec": "dashboard"}
+    with TestClient(gateway.app(), base_url=ORIGIN) as c:
+        assert "access code" in c.get("/").text
+        assert c.get("/board").status_code == 401
+        assert c.get("/status").status_code == 401
+        assert c.post("/mcp", json={}).status_code == 401
+        assert c.post("/login", headers=browser, data={"token": token}).status_code == 200
+        assert c.get("/board").json()["authenticatedName"] == "Team Agent"
+        assert c.get("/board", headers={"Host": "other.example"}).status_code == 403
+        assert c.post("/board", json=plan()).status_code == 403
+        assert (
+            c.post(
+                "/board", headers=browser | {"origin": "https://other.example"}, json=plan()
+            ).status_code
+            == 403
+        )
+        assert (
+            c.post("/board", headers=browser, json=plan() | {"operator": "Other"}).status_code
+            == 409
+        )
+        assert c.post("/board", headers=browser, json=plan()).status_code == 200
+        assert c.post("/mcp", json={}).status_code == 401
+        assert c.post("/mcp", headers=auth, content=b" " * 180001).status_code == 413
+        headers = auth | {"Accept": "application/json, text/event-stream"}
+        rpc = dict(
+            jsonrpc="2.0",
+            id=2,
+            method="tools/call",
+            params=dict(name="list_experiments", arguments={}),
+        )
+        result = c.post("/mcp", headers=headers, json=rpc).json()["result"]
+        assert not result.get("isError"), result
+        assert result["structuredContent"]["experiments"][0]["title"] == "Test"
+        gateway.access.revoke(account)
+        assert c.post("/mcp", headers=headers, json=rpc).status_code == 401
+        assert c.get("/board").status_code == 401
+        assert [e["action"] for e in gateway.access.list(True)][-2:] == [
+            "revoke",
+            "invalid MCP credential",
+        ]
+
+
+def test_equal_permissions_and_idempotency(gateway):
+    def enroll(name):
+        return gateway.access.verify(gateway.access.grant(name)[1])
+
+    first = enroll("Agent A")
+    second = enroll("Agent B")
+    data = plan()
+    run = gateway.change(first, data, "MCP")
+    assert gateway.change(first, data, "MCP") == run
+    with pytest.raises(policy.RuleError, match="already used"):
+        gateway.change(first, data | {"title": "Changed"}, "MCP")
+    action = dict(kind="comment", id="P1", run=run, revision=1, note="Reviewed", operationId="post")
+    gateway.change(second, action, "MCP")
+    with pytest.raises(policy.RuleError, match="changed register"):
+        gateway.change(first, action, "MCP")
+    assert len(gateway.view(first)["runs"]) == 1
+    r = gateway.view(first)["runs"][0]
+    assert r["events"][-1]["actor"] == second.name
+    assert r["events"][-1]["account"] == second.account
+    assert r["events"][-1]["identitySource"] == "authenticated"
+    with pytest.raises(policy.RuleError, match="own identity"):
+        gateway.change(first, action | {"operator": second.name}, "MCP")
+    with pytest.raises(policy.RuleError, match="authorize"):
+        gateway.change(
+            first,
+            dict(
+                kind="addPlan",
+                operationId="doc",
+                url="https://docs.google.com/document/d/test-document-1234567890/edit",
+            ),
+            "MCP",
+        )
+
+
+def test_snapshot_signature_workflow(gateway, monkeypatch):
+    def denied(*args, **kwargs):
+        pytest.fail("Unexpected document or model call")
+
+    monkeypatch.setattr(board, "read_plan", denied)
+    monkeypatch.setattr(board.plans, "publish", denied)
+    monkeypatch.setattr(policy, "ask", denied)
+    person = gateway.access.verify(gateway.access.grant("Fake CEO")[1])
+    run = gateway.change(person, plan(), "MCP")
+
+    def view():
+        return gateway.view(person)["runs"][0]
+
+    def do(kind, **args):
+        gateway.change(
+            person,
+            dict(
+                kind=kind,
+                operationId=uuid.uuid4().hex,
+                run=run,
+                revision=view()["revision"],
+                **args,
+            ),
+            "MCP",
+        )
+
+    do("request", phase="promise", accept=True)
+
+    def approve(index, kind):
+        p = view()["rows"][index]
+        payload = p["signers"][0]["packets"][kind]
+        do("decide", fakeChoice=dict(id=p["id"], kind=kind, payload=payload, decision="approve"))
+
+    approve(0, "promise")
+    approve(1, "promise")
+    do(
+        "report",
+        phase="before",
+        accept=True,
+        entries=[dict(id="P2", note="Monitor log 42 tested the stop signal.", outcome="fulfilled")],
+    )
+    approve(1, "evidence")
+    assert view()["pre"] and not view()["post"]
+    do("beginPost", finished=board.timestamp(), reference="Simulated run 1")
+    assert view()["post"]
+    assert len([e for e in view()["events"] if e["kind"] == "decision"]) == 3
+    assert set(team.ACTIONS) == set().union(*(x[0] for x in team.TOOLS.values()))
+
+
+def test_claude_review_contract(monkeypatch):
+    import subprocess
+
+    monkeypatch.setenv("ASEXEC_REVIEWER", "claude")
+
+    def cli(command, **kw):
+        assert command[0] == "claude" and "--bare" in command and "--strict-mcp-config" in command
+        assert command[command.index("--tools") + 1] == ""
+        assert kw["input"].startswith("Review")
+        return subprocess.CompletedProcess(
+            command, 0, stdout=json.dumps({"structured_output": {"missing": []}})
+        )
+
+    monkeypatch.setattr(subprocess, "run", cli)
+    assert not policy.ask("Review", {}, reviews.EvidenceReview).missing
+
+
+def test_real_signer_and_independent_agent(tmp_path):
+    from asexec import keys
+    from examples.dashboard.sign import sign
+
+    root = tmp_path / "real"
+    root.mkdir(mode=0o700)
+    storage.initialize(
+        root,
+        dict(provider="sqlite"),
+        serialize_canonical(dict(keys=[], runs=[], revision=0, jobs={}, demoPeople=[])),
+    )
+    gateway = team.Gateway(root, ORIGIN)
+    a = gateway.access.verify(gateway.access.grant("Kai")[1])
+    b = gateway.access.verify(gateway.access.grant("Independent agent")[1])
+    assert not gateway.view(a)["demoPeople"]
+    private = tmp_path / "person"
+    keyid = keys.save(keys.generate()[0], str(private))
+    pub = json.loads((tmp_path / "person.pub").read_text())
+
+    def act(person, kind, **kw):
+        return gateway.change(person, dict(kind=kind, operationId=uuid.uuid4().hex, **kw), "MCP")
+
+    profile = dict(name="Kai", title="Lead, Reviewer")
+    act(a, "upload", file=pub, revision=0, **profile)
+    act(b, "approveKey", keyid=keyid, confirmedId=keyid, revision=1, **profile)
+    source = "  C1 Limit test to one replica.\n"
+    rid = act(
+        b,
+        "snapshot",
+        title="One",
+        source=source,
+        promises=[dict(text="Test one replica.", phase="approval", names=["Kai"], clauses=["C1"])],
+    )
+
+    def run():
+        return gateway.view(a)["runs"][0]
+
+    assert run()["sourceText"] == source
+    act(b, "request", run=rid, revision=1, phase="promise", accept=True)
+    payload = run()["rows"][0]["signers"][0]["packets"]["promise"]
+    receipt = sign(payload, private, "approve")
+    other = keys.generate()[0]
+    wrong = keys.sign(other, board.message(payload, "approve", receipt["signedAt"])).hex()
+    with pytest.raises(policy.RuleError):
+        act(b, "decide", run=rid, revision=2, decisions=[receipt | dict(signature=wrong)])
+    assert not run()["pre"]
+    act(b, "decide", run=rid, revision=2, decisions=[receipt])
+    assert run()["pre"]
+    event = next(e for e in run()["events"] if e["kind"] == "decision")
+    assert event["verifiedSigner"] == "Kai" and event["account"] == b.account
+    assert "private_key" not in gateway.board.raw().decode()
+    with pytest.raises(policy.RuleError):
+        act(b, "decide", run=rid, revision=run()["revision"], decisions=[receipt])
+
+
+def test_screens_coverage_and_signed_deletion(gateway):
+    from typing import get_args
+
+    from examples.dashboard.actions import SCHEMAS
+    from examples.dashboard.screens import Screen
+
+    assert set(SCHEMAS) == set(team.TOOLS)
+    person = gateway.access.verify(gateway.access.grant("Fake CEO")[1])
+    other = gateway.access.verify(gateway.access.grant("Fake CTO")[1])
+    run = gateway.change(person, plan(), "MCP")
+
+    def read(name, **options):
+        return gateway.tool(person, "get_screen", dict(screen=name, run=run, **options))
+
+    def do(kind, **kw):
+        revision = gateway.view(person)["runs"][0]["revision"]
+        gateway.change(
+            person,
+            dict(kind=kind, run=run, revision=revision, operationId=uuid.uuid4().hex, **kw),
+            "MCP",
+        )
+
+    for name in get_args(Screen):
+        assert read(name)["screen"] == name
+    assert read("promises", sort="id", descending=True)["items"][0]["id"] == "P2"
+    assert read("promises", query="replica", limit=1)["total"] == 1
+    for name, cols in [
+        ("experiments", "title stage signed read pre post"),
+        ("people", "name title public_key profile"),
+        ("promises", "id due promise promiseSignatures evidence outcome evidenceSignatures"),
+    ]:
+        for column in cols.split():
+            assert read(name, sort=column)["items"]
+    assert read("evidence")["items"][0]["source"]["C2"] == "C2 Check monitor logs."
+    do("delete", id="P2", role="Fake CEO", reason="Duplicate")
+    opts = dict(run=run, promise="P2", kind="delete", signer="Fake CEO", cover=True)
+    delegated = gateway.tool(other, "get_signing_packet", opts)
+    assert json.loads(delegated["payload"])["administratorFor"] == "Fake CEO"
+    gateway.change(
+        other,
+        dict(
+            kind="decide",
+            run=run,
+            revision=delegated["revision"],
+            operationId="delete-approval",
+            forSigner=delegated["forSigner"],
+            fakeChoice=dict(
+                id="P2", kind="delete", decision="approve", payload=delegated["payload"]
+            ),
+        ),
+        "MCP",
+    )
+    assert read("changes")["items"][0]["id"] == "P2"
+    assert read("promises")["total"] == 1
+    do("archive", reason="Old run")
+    assert read("archive")["total"] == 1 and not read("experiments")["total"]
+    with pytest.raises(policy.RuleError, match="Restore"):
+        do("comment", id="P1", note="Locked")
+    do("restore", reason="Recheck")
+    assert read("experiments")["total"] == 1
+
+
+def test_evidence_removal_and_new_plan(gateway):
+    person = gateway.access.verify(gateway.access.grant("Fake CEO")[1])
+    run = gateway.change(person, plan(), "MCP")
+
+    def state():
+        return gateway.view(person)["runs"][0]
+
+    def apply(kind, **fields):
+        gateway.change(
+            person,
+            dict(
+                kind=kind,
+                operationId=uuid.uuid4().hex,
+                run=run,
+                revision=state()["revision"],
+                **fields,
+            ),
+            "MCP",
+        )
+
+    def sign(index, kind):
+        p = state()["rows"][index]
+        choice = dict(
+            id=p["id"], kind=kind, decision="approve", payload=p["signers"][0]["packets"][kind]
+        )
+        apply("decide", fakeChoice=choice)
+        return choice
+
+    apply("request", phase="promise", accept=True)
+    sign(0, "promise")
+    sign(1, "promise")
+    apply(
+        "report",
+        phase="before",
+        accept=True,
+        entries=[dict(id="P2", outcome="fulfilled", note="Monitor log shows only replica 5.")],
+    )
+    old = sign(1, "evidence")
+    assert state()["readyCheck"]
+    apply("deleteEvidence", id="P2", reason="Wrong log")
+    assert not state()["pre"] and not state()["readyCheck"] and state()["promisesSigned"]
+    assert not state()["rows"][1].get("record")
+    with pytest.raises(policy.RuleError):
+        apply("decide", fakeChoice=old)
+    apply("updatePlan", source=SOURCE + "\nC3 Check time.", reason="Add a clause")
+    assert not state()["promisesSigned"] and state()["version"] == 2
+    assert state()["events"][-1]["previousSource"] == SOURCE
+
+
+def test_quickstart_and_tool_contracts(gateway):
+    from pathlib import Path
+
+    from examples.dashboard.actions import SCHEMAS
+
+    doc = Path("examples/dashboard/TEAM.md").read_text()
+    for name in team.READS | set(team.TOOLS):
+        assert "`" + name + "`" in doc
+    sample = json.loads(doc.split("```json\n", 1)[1].split("```", 1)[0])
+    person = gateway.access.verify(gateway.access.grant("Planning agent")[1])
+    assert gateway.tool(person, "create_experiment", sample)["saved"]
+    from pydantic import TypeAdapter
+
+    for tool, (kinds, _) in team.TOOLS.items():
+        schema = TypeAdapter(SCHEMAS[tool]).json_schema()
+        assert all('"' + kind + '"' in json.dumps(schema) for kind in kinds)
+    assert not gateway.view(person)["runs"][0]["pre"]
+
+
+def test_login_limits_and_discovery(gateway):
+    account, code = gateway.access.grant("Agent")
+    with TestClient(gateway.app(), base_url=ORIGIN) as c:
+        h = {"Origin": ORIGIN}
+        for _ in range(42):
+            assert (
+                c.post(
+                    "/login", headers=h, data=dict(token=code), follow_redirects=False
+                ).status_code
+                == 303
+            )
+        assert c.get("/board").status_code == 200
+        gateway.access.revoke(account)
+        for _ in range(40):
+            assert c.post("/login", headers=h, data=dict(token="wrong")).status_code == 401
+        assert c.post("/login", headers=h, data=dict(token="wrong")).status_code == 429
+    assert "wrong" not in json.dumps(gateway.access.list(True))

@@ -43,6 +43,39 @@ async function sync(request, env) {
     return respond({}, 403);
   const data = JSON.parse(raw);
   if (Math.abs(Date.now() - data.at) > 90000) return respond({}, 403);
+  // Separate encrypted team registers from the private preview and its queue.
+  // The signed machine request is also checked by the private Site boundary.
+  if ("storage" in data) {
+    if (!/^[0-9a-f]{32}$/.test(data.storage) || !Number.isSafeInteger(data.at))
+      return respond({}, 400);
+    const id = "team-" + data.storage;
+    if (!("value" in data)) {
+      const row = await env.DB.prepare("SELECT value FROM workflow_sync WHERE id=?")
+        .bind(id)
+        .first();
+      return respond(row ? JSON.parse(row.value) : { version: null, value: null });
+    }
+    if (
+      typeof data.value !== "string" ||
+      data.value.length > 1800000 ||
+      !/^[A-Za-z0-9+/]+=*$/.test(data.value)
+    )
+      return respond({}, 400);
+    const version = crypto.randomUUID();
+    const body = JSON.stringify({ version, value: data.value });
+    const result =
+      data.expected === null
+        ? await env.DB.prepare("INSERT OR IGNORE INTO workflow_sync(id,value) VALUES (?,?)")
+            .bind(id, body)
+            .run()
+        : await env.DB.prepare(
+            "UPDATE workflow_sync SET value=? WHERE id=? AND json_extract(value,'$.version')=?",
+          )
+            .bind(body, id, data.expected)
+            .run();
+    return respond({ saved: result.meta.changes === 1 });
+  }
+  if (typeof storageOnly !== "undefined" && storageOnly) return respond({}, 403);
   const prev = await meta(env);
   if (data.bootstrap) {
     if (prev.revision >= 0) return respond({ error: "Already initialized" }, 409);
@@ -123,6 +156,7 @@ export default {
       path = url.pathname;
     const actor = request.headers.get("oai-authenticated-user-id");
     if (path === "/sync" && !actor && request.method === "POST") return sync(request, env);
+    if (typeof storageOnly !== "undefined" && storageOnly) return respond({}, 403);
     if (!actor) return respond({ error: "Open the private dashboard." }, 403);
     const m = await meta(env);
     if (!m.owner || actor !== m.owner)

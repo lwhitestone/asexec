@@ -1,0 +1,310 @@
+"""Live smoke test. Run as a script with the team extra and Playwright Chromium."""
+
+import asyncio
+import json
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+import httpx
+from mcp import ClientSession
+from mcp.client.streamable_http import streamable_http_client
+from playwright.async_api import async_playwright
+
+from asexec import keys
+from examples.dashboard import board, team
+
+
+async def check(root, command, url, account):
+    errors = []
+    seen = set()
+    elapsed = []
+    token = (root / "agent").read_text().strip()
+    async with (
+        async_playwright() as pw,
+        httpx.AsyncClient(headers={"Authorization": "Bearer " + token}, trust_env=False) as client,
+        streamable_http_client(url + "/mcp", http_client=client) as (reader, writer, _),
+        ClientSession(reader, writer) as session,
+    ):
+        await session.initialize()
+        expected = {x.name for x in (await session.list_tools()).tools}
+        assert expected == team.READS | set(team.TOOLS)
+
+        async def call(tool, **kw):
+            start = time.monotonic()
+            result = await session.call_tool(tool, kw)
+            assert not result.isError, (tool, result.content)
+            seen.add(tool)
+            elapsed.append(time.monotonic() - start)
+            return result.structuredContent
+
+        state = {}
+
+        async def act(tool, kind, **kw):
+            data = dict(kind=kind, operationId=uuid.uuid4().hex, **state, **kw)
+            response = await call(tool, action=data)
+            assert response["saved"]
+            if response["run"]:
+                state.update(run=response["run"], revision=response["revision"])
+
+        browser = await pw.chromium.launch()
+        page = await browser.new_page(viewport={"width": 1280, "height": 720})
+        page.set_default_timeout(9000)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        await page.goto(url)
+        await page.fill("input", (root / "browser").read_text().strip())
+        await page.click("button")
+        await page.wait_for_selector("#newDoc")
+        assert "Fake CEO" in await page.inner_text("#who")
+        keys.save(keys.generate()[0], str(root / "user"))
+        await act(
+            "manage_people",
+            "upload",
+            name="River",
+            title="Reviewer",
+            revision=0,
+            file=json.loads((root / "user.pub").read_text()),
+        )
+        assert any(p["name"] == "River" for p in (await call("list_people"))["people"])
+        await act(
+            "create_experiment",
+            "snapshot",
+            title="QA safety check",
+            source="C1 Test one replica.\nC2 Log its shutdown.",
+            promises=[
+                dict(
+                    text="Approve one replica.",
+                    phase="approval",
+                    names=["Fake CEO"],
+                    clauses=["C1"],
+                )
+            ],
+        )
+        rid = state["run"]
+        await page.wait_for_selector("tr[data-id]")
+        assert "QA safety check" in await page.inner_text("body")
+        row = dict(text="Log shutdown", phase="post", names="Fake CEO", clauses="C2", need="Log")
+        await act("manage_experiment", "updatePlan", title="QA review", reason="Correct title")
+        await act("add_promise", "add", **row)
+        # Watch one row in the open experiment. Neither side gets a reload or a new session.
+        await page.click("tr[data-id]")
+        live_row = page.locator('tr[data-id="P2"]')
+        await live_row.filter(has_text="Log shutdown").wait_for()
+        document_time = await page.evaluate("performance.timeOrigin")
+        row.update(text="Record the shutdown time")
+        await act("edit_promise", "edit", id="P2", reason="Clarify", **row)
+        await live_row.filter(has_text=row["text"]).wait_for()
+        await live_row.click()
+        await page.click("#edit")
+        assert await page.input_value("#text") == row["text"]
+        browser_text = "Record the shutdown time in UTC"
+        await page.fill("#text", browser_text)
+        await page.fill("#reason", "Specify the time zone")
+        await page.click("#save")
+        await page.locator("#panelTitle", has_text="Promise P2").wait_for()
+        await page.click("#close")
+        from_browser = await call("get_promise", run=rid, promise="P2")
+        assert from_browser["promise"]["text"] == browser_text
+        assert from_browser["revision"] == state["revision"] + 1
+        state["revision"] = from_browser["revision"]
+        history = await call("get_history", run=rid)
+        edits = [e for e in history["events"] if e["kind"] == "edit"]
+        assert [e["channel"] for e in edits] == ["MCP", "team browser"]
+        assert edits[0]["account"] != edits[1]["account"]
+        assert edits[0]["after"]["P2"]["text"] == edits[1]["before"]["P2"]["text"] == row["text"]
+        assert edits[1]["after"]["P2"]["text"] == browser_text
+
+        # An MCP edit during typing must not overwrite the draft or accept a stale save.
+        await live_row.click()
+        await page.click("#edit")
+        await page.fill("#text", "Unsaved local draft")
+        await page.fill("#reason", "Review still open")
+        row["text"] = "Record the shutdown time in UTC and the log ID"
+        await act("edit_promise", "edit", id="P2", reason="Cite log", **row)
+        await page.wait_for_selector("#workspaceChanged")
+        assert await page.input_value("#text") == "Unsaved local draft"
+        await page.click("#save")
+        await page.locator("#error", has_text="changed register").wait_for()
+        await page.click("#close")
+        await live_row.filter(has_text=row["text"]).wait_for()
+        assert (await call("get_promise", run=rid, promise="P2"))["promise"]["text"] == row["text"]
+        assert await page.evaluate("performance.timeOrigin") == document_time
+        print(
+            "P2 synchronized both ways without reload. Concurrent draft protected. Audit matches."
+        )
+        await act("delete_promise", "delete", id="P2", role="Fake CEO", reason="Check scope")
+        await act("delete_promise", "withdrawDelete", id="P2")
+        await act("comment", "comment", id="P2", note="Keep this check")
+        seq = (await call("get_screen", screen="comments", run=rid))["items"][0]["seq"]
+        await act(
+            "comment", "editComment", commentSeq=seq, note="Keep shutdown check", reason="Clarify"
+        )
+        await act("comment", "deleteComment", commentSeq=seq, reason="Resolved")
+        assert not (await call("get_screen", screen="comments", run=rid))["items"]
+        await act("request_signatures", "request", phase="promise", accept=True)
+        assert (await call("get_screen", screen="pending", mine=True, run=rid))["total"] == 2
+        packet = await call("get_signing_packet", run=rid, promise="P1", kind="promise")
+        assert json.loads(packet["payload"])["title"] == "QA review"
+        await live_row.filter(has_text=row["text"]).wait_for()
+        await page.locator("#nextTask", has_text="sign").wait_for()
+        await page.click("#nextTask")
+        for _ in range(2):
+            await page.click("#approveOne")
+        await page.wait_for_selector(".gate.passed")
+        run = await call("get_experiment", run=rid)
+        assert run["pre"] and not run["post"]
+        state["revision"] = run["revision"]
+        await act("verify_experiment", "verifyPre")
+        await act(
+            "record_run",
+            "beginPost",
+            finished=board.timestamp(),
+            reference="Isolated practice only",
+        )
+        await act(
+            "submit_evidence",
+            "report",
+            phase="post",
+            accept=True,
+            entries=[
+                dict(
+                    id="P2",
+                    outcome="fulfilled",
+                    note="Replica shut down at 15:05 UTC according to the monitor log.",
+                )
+            ],
+        )
+        p = (await call("get_promise", run=rid, promise="P2"))["promise"]
+        await act(
+            "submit_signature",
+            "decide",
+            fakeChoice=dict(
+                id="P2",
+                kind="evidence",
+                decision="approve",
+                payload=p["signers"][0]["packets"]["evidence"],
+            ),
+        )
+        await act("verify_experiment", "verifyPost")
+        assert (await call("list_experiments"))["experiments"][0]["post"]
+        events = (await call("get_history", run=rid, limit=100))["events"]
+        assert len([e for e in events if e["kind"] == "decision"]) == 3
+        assert {"team browser", "MCP"} <= {e["channel"] for e in events}
+        assert (await call("get_activity", offset=0))["total"] >= len(events)
+        await page.locator(".gate.passed").nth(1).wait_for()
+        await page.click('tr[data-id="P2"]')
+        await page.click("#deleteEvidence")
+        await page.fill("#reason", "Withdraw inaccurate time")
+        await page.click("#save")
+        await page.locator("#panelTitle", has_text="Promise P2").wait_for()
+        await page.click("#close")
+        corrected = await call("get_experiment", run=rid)
+        assert not corrected["post"] and not corrected["rows"][1]["note"]
+        state["revision"] = corrected["revision"]
+        await act(
+            "submit_evidence",
+            "result",
+            id="P2",
+            note="The new shutdown log shows 15:06 UTC.",
+            outcome="fulfilled",
+        )
+        await act(
+            "submit_evidence",
+            "result",
+            id="P2",
+            note="The shutdown log records 15:07 UTC.",
+            outcome="fulfilled",
+            reason="Correct the minute",
+        )
+        await act("delete_evidence", "deleteEvidence", id="P2", reason="Log was withdrawn")
+        assert not (await call("get_experiment", run=rid))["post"]
+        await act("manage_experiment", "archive", reason="Practice done")
+        await page.locator("#nextTask", has_text="Restore").wait_for()
+        await act("manage_experiment", "restore", reason="Review")
+        audit = await call("export_audit")
+        assert any(
+            e["kind"] == "deleteEvidence" and e["before"]["P2"]["note"]
+            for e in audit["runs"][0]["events"]
+        )
+        await page.reload()
+        await page.click("#planInfo")
+        await page.click("#archivePlan")
+        await page.fill("#reason", "Review later")
+        await page.click("#save")
+        await page.locator("#nextTask", has_text="Restore").wait_for()
+        await page.click("#nextTask")
+        await page.fill("#reason", "Continue review")
+        await page.click("#save")
+        await page.locator("#nextTask", has_text="Record evidence").wait_for()
+        await page.click("#home")
+        await page.click("#newDoc")
+        await page.fill("#docName", "Browser plan")
+        await page.fill("#sourcePlan", "C1 Test a disconnected replica.")
+        await page.click("#save")
+        await page.wait_for_selector("#names")
+        await page.click("#back")
+        await page.click("#planInfo")
+        await page.click("#editPlan")
+        await page.fill("#docName", "Browser revision")
+        await page.fill("#reason", "Clarify")
+        await page.click("#save")
+        await page.locator("#crumb", has_text="Browser revision").wait_for()
+        assert (await call("get_screen", screen="experiments", query="Browser revision"))[
+            "total"
+        ] == 1
+        await page.click("#who")
+        await page.wait_for_selector("input[name=token]")
+        assert (await page.request.get(url + "/board")).status == 401
+        subprocess.run([*command, "revoke", account], check=True)
+        assert (await client.post(url + "/mcp", json={})).status_code == 401
+        assert not errors, errors
+        assert seen == expected
+        await browser.close()
+        print(
+            len(seen),
+            "tools. Browser sync, two signatures, evidence, logout and revocation passed.",
+            "Slowest local tool (ms)",
+            round(1000 * max(elapsed)),
+        )
+
+
+def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        command = [
+            sys.executable,
+            "-m",
+            "examples.dashboard.team",
+            "--workspace",
+            str(root / "board"),
+        ]
+
+        def cli(*args):
+            return subprocess.check_output([*command, *args], text=True).strip()
+
+        cli("init", "--practice")
+        cli("grant", "Fake CEO", "--out", root / "browser")
+        account = cli("grant", "Fake CEO", "--out", root / "agent")
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        url = f"http://127.0.0.1:{port}"
+        with subprocess.Popen([*command, "serve", "--port", str(port)]) as server:
+            try:
+                for _ in range(160):
+                    try:
+                        if httpx.get(url, trust_env=False).status_code == 200:
+                            break
+                    except httpx.ConnectError:
+                        time.sleep(0.05)
+                asyncio.run(check(root, command, url, account))
+            finally:
+                server.terminate()
+
+
+if __name__ == "__main__":
+    main()

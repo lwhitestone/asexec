@@ -1,5 +1,10 @@
 # Risk Plan Signing
 
+For a [private team register](../dashboard/TEAM.md), one person starts
+the authenticated gateway. The team can work in a browser or through MCP
+from Codex or Claude Code. A saved text plan needs no Google connection.
+The instructions below describe the Google Docs workflow.
+
 For an interactive register, start with the [dashboard quickstart](QUICKSTART.md#use-the-dashboard).
 Use the [team signing guide](../dashboard/README.md#team) for separate
 private keys. The commands below apply to the standalone document workflow.

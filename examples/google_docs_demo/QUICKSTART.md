@@ -1,5 +1,16 @@
 # Risk Plan Signing
 
+## Use a shared team register
+
+Start with the [team setup](../dashboard/TEAM.md#five-minute-practice-setup).
+One host runs the gateway. Open the private URL with your own access code.
+Use **Add plan** to paste the source or [connect an agent](../dashboard/TEAM.md#connect-an-agent)
+to extract promises. Open the experiment and follow **Next**. Sign with
+your own key. Check **Ready to run** before running anything outside AsExec,
+then record the completed run and check **Fully complete**.
+
+The following instructions cover the separate Google Docs preview.
+
 ## Use the dashboard
 
 [Connect Google Drive](README.md#connect-once), then run

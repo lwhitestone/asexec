@@ -1,5 +1,19 @@
 # How Risk Plan Signing works
 
+## When different agents share one team register
+
+The [team gateway](../dashboard/TEAM.md) authenticates each person and agent,
+then applies the same workflow rules to changes from the dashboard and MCP.
+All authenticated members have administrator controls. The server logs the
+account that submits a decision and verifies the key that signed it.
+The two can differ. Each dashboard picks up changes when it is idle.
+A saved plan keeps the original text. Its promises can come from the connected
+agent or be entered by hand. Editing the plan resets earlier approvals.
+Removing evidence keeps its original contents in history and clears the
+signatures for that evidence. Archiving leaves the register available for review.
+
+The Google Docs preview below uses a separate, self-reported identity.
+
 ## The dashboard and the agent
 
 [Review plan, Before run and After run](../dashboard/README.md#workflow) and the

@@ -1,5 +1,30 @@
 # Risk Plan Signing specification
 
+## Authenticated team registers
+
+The [team gateway](../dashboard/TEAM.md#agent-controls) supplies the operator
+and account for each action. All authenticated actors have administrator
+controls. Each uses a separate revocable grant. Always validate the required
+signer's receipt, or an explicit administrator approval for a named assignment.
+No client may substitute a claimed identity for the authenticated account.
+The browser and MCP use the same workflow engine and version checks.
+
+A saved plan must retain the source text, digest, citation map and versions.
+Revising the title or source clears dependent decisions and evidence before
+a run. Require a reason to edit or remove evidence or a comment. Keep the
+prior values and receipts in the experiment audit. Removing evidence must
+reopen its completion check and invalidate that evidence request. Freeze
+earlier evidence after recording the run. Archive and restore preserve
+history. A read cannot authorize a workflow transition.
+
+An operation ID belongs to one channel and account. Retrying the same payload
+must preserve the committed result. Reject different data on the same ID and
+reject edits based on an outdated revision. Use a conditional storage write
+and report uncertainty on unconfirmed provider responses.
+
+The self-reported identity and explicit Administrator mode below apply to the
+separate Google Docs preview.
+
 ## Managed dashboard registers
 
 The [dashboard workflow](../dashboard/README.md#workflow) and its

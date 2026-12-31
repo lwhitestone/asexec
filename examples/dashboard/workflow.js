@@ -57,12 +57,18 @@ function evidenceNotice() {
     ? '<p class="alert">Evidence recorded by a fake person is labeled simulated.</p>'
     : "";
 }
+let linkedDocsEnabled = false;
 async function loadBoard(view) {
   const data = view || (await api(null, "/board"));
+  if (teamGateway) {
+    operator = data.authenticatedName;
+    linkedDocsEnabled = !!data.linkedDocsEnabled;
+    administrator = true;
+  }
   runs = data.runs;
   directoryUsers = data.people;
   demoPeople = data.demoPeople || samplePeople;
-  if (operator && visibleName(operator) !== operator) {
+  if (!teamGateway && operator && visibleName(operator) !== operator) {
     operator = visibleName(operator);
     sessionStorage.setItem("asexec-operator", operator);
     administrator = false;
@@ -146,15 +152,18 @@ function agentProgress(action) {
     {
       revise: "Checking the original document and preparing a new revision",
       identity: "Recording your name",
+      snapshot: "Saving the source plan",
       addPlan: "Reading the plan and extracting promises",
       report: "Reviewing evidence and requesting signatures",
       remind: "Posting reminders in the dashboard",
       document: "Adding the Google Doc",
       extract: "Reading the plan and reviewing promises",
       request:
-        action.phase === "promise"
-          ? "Saving accepted promises to Google Docs"
-          : "Checking the source and preparing requests",
+        active?.sourceType === "snapshot"
+          ? "Preparing signature requests"
+          : action.phase === "promise"
+            ? "Saving accepted promises to Google Docs"
+            : "Checking the source and preparing requests",
       decide: "Verifying signatures against the assigned keys",
       result: "Saving evidence",
       verifyPre: "Checking readiness",
@@ -197,6 +206,7 @@ function completeAction(action) {
   const label = r.sourceChanged
     ? "Source changed · review required"
     : {
+        snapshot: "Plan saved",
         addPlan: r.rows.length + " promises extracted · ready for review",
         revise: "New revision ready for review",
         report: "Evidence recorded · signatures requested",
@@ -242,7 +252,7 @@ async function dispatch(action, afterSave) {
   let saved = false;
   try {
     const { run, view } = await sendBoard(
-      ["document", "addPlan"].includes(action.kind)
+      ["document", "addPlan", "snapshot"].includes(action.kind)
         ? action
         : { ...action, run: active.id, revision: active.revision },
     );
@@ -252,6 +262,7 @@ async function dispatch(action, afterSave) {
     saved = true;
     if (active.sourceChanged || action.kind.startsWith("verify")) return checks();
     if (afterSave) return afterSave();
+    if (action.kind === "snapshot") return doNext();
     if (["extract", "addPlan", "revise"].includes(action.kind)) return reviewBatch("promise");
     if (action.kind === "beginPost" && !active.rows.some((p) => p.phase === "post"))
       return checks();
@@ -284,6 +295,30 @@ async function dispatch(action, afterSave) {
   }
 }
 function addDocument() {
+  if (teamGateway) {
+    panel(
+      "Add plan",
+      input("docName", "Experiment name") +
+        (linkedDocsEnabled
+          ? input("docURL", "Authorized Google Doc link · or paste the plan below")
+          : "") +
+        area("sourcePlan", "Plan text", "", 10) +
+        "<p>Save the original wording. Add promises here or ask your connected agent to add them. Each request is tied to this version.</p>" +
+        errors(),
+      button("cancel", "Cancel") + button("save", "Save plan", "primary"),
+    );
+    $("cancel").onclick = () => drawer.close();
+    $("save").onclick = () => {
+      const title = $("docName").value,
+        url = $("docURL")?.value.trim(),
+        source = $("sourcePlan").value;
+      if (url && source.trim())
+        return fail(Error("Use a Google Doc link or paste the source text."));
+      return dispatch(url ? { kind: "addPlan", title, url } : { kind: "snapshot", title, source });
+    };
+    $("docName").focus();
+    return;
+  }
   panel(
     "Add plan",
     input("docName", "Experiment name") +
@@ -346,7 +381,7 @@ function managedPromise(p) {
 }
 const workflow = [
   ["Plan", "View the linked plan or add a new experiment."],
-  ["Extract", "Ask Codex to identify promises, timing, signers and evidence."],
+  ["Extract", "Ask the agent to identify promises, timing, signers and evidence."],
   ["Request", "Review the register and request all promise signatures."],
   ["Sign promises", "Approve or decline individual promises as the assigned signer."],
   [
@@ -393,6 +428,13 @@ function nextTask(r) {
     "View final report",
     "checks",
   );
+  if (r.archived)
+    return task(
+      "Archived",
+      "Restore this experiment to make changes.",
+      "Restore experiment",
+      "restore",
+    );
   if (r.imported)
     return r.post
       ? report
@@ -623,6 +665,8 @@ function doNext() {
   const next = nextTask(active);
   const p = next.row;
   switch (next.step) {
+    case "restore":
+      return managePlan("restore");
     case "waiting":
       return decisions(active.promisesSigned ? "evidence" : "promise", active.rows);
     case "checks":
@@ -657,22 +701,68 @@ function doNext() {
       return workflowStep(next.step);
   }
 }
+function managePlan(kind) {
+  const edit = kind === "updatePlan";
+  const title = edit
+    ? "Edit plan"
+    : kind === "archive"
+      ? "Archive experiment"
+      : "Restore experiment";
+  panel(
+    title,
+    (edit
+      ? input("docName", "Experiment name", active.title) +
+        area("sourcePlan", "Plan text", active.sourceText, 8) +
+        "<p>Keep existing promise assignments. Recheck all source references. Saving clears current evidence and signatures. History preserves earlier versions.</p>"
+      : "<p>" +
+        escape(active.title) +
+        (kind === "archive"
+          ? " will stay visible as a read-only record."
+          : " will reopen for changes.") +
+        "</p>") +
+      area("reason", "Reason") +
+      errors(),
+    button("back", "Cancel") + button("save", edit ? "Save revision" : title, "primary"),
+  );
+  $("back").onclick = () => workflowStep(0);
+  $("save").onclick = () =>
+    dispatch({
+      kind,
+      reason: $("reason").value,
+      ...(edit ? { title: $("docName").value, source: $("sourcePlan").value } : {}),
+    });
+}
 function workflowStep(i) {
   const r = active,
     phase = i < 6 ? "before" : "post";
   if (i === 0) {
     panel(
       "Plan",
-      `<section><h2>${escape(r.title)}</h2><a href="https://docs.google.com/document/d/${escape(r.doc)}/edit" rel="noreferrer" target="_blank">Open source plan ↗</a>${r.publication ? "<p>Accepted promises · v" + r.publishedVersion + " · " + r.publication.mode + "</p>" + (r.publication.mode === "private copy" ? '<a target="_blank" rel="noreferrer" href="https://docs.google.com/document/d/' + escape(r.publication.document) + '/edit">Open working copy ↗</a>' : "") : ""}${r.plan ? jsonBlock("Plan SHA-256", r.plan) : ""}</section>`,
-      button(
-        "newDoc",
-        r.sourceChanged ? "Add revised plan" : "Add plan",
-        r.sourceChanged ? "primary" : "",
-      ),
+      r.sourceType === "snapshot"
+        ? "<section><h2>" +
+            escape(r.title) +
+            "</h2><p class=source>" +
+            escape(r.sourceText) +
+            "</p>" +
+            jsonBlock("Plan SHA-256", r.plan) +
+            "</section>"
+        : `<section><h2>${escape(r.title)}</h2><a href="https://docs.google.com/document/d/${escape(r.doc)}/edit" rel="noreferrer" target="_blank">Open source plan ↗</a>${r.publication ? "<p>Accepted promises · v" + r.publishedVersion + " · " + r.publication.mode + "</p>" + (r.publication.mode === "private copy" ? '<a target="_blank" rel="noreferrer" href="https://docs.google.com/document/d/' + escape(r.publication.document) + '/edit">Open working copy ↗</a>' : "") : ""}${r.plan ? jsonBlock("Plan SHA-256", r.plan) : ""}</section>`,
+      (teamGateway
+        ? button("archivePlan", r.archived ? "Restore…" : "Archive…") +
+          (r.sourceType === "snapshot" && r.editable ? button("editPlan", "Edit plan…") : "")
+        : "") +
+        button(
+          "newDoc",
+          r.sourceChanged ? "Add revised plan" : "Add plan",
+          r.sourceChanged ? "primary" : "",
+        ),
     );
+    if ($("archivePlan"))
+      $("archivePlan").onclick = () => managePlan(r.archived ? "restore" : "archive");
+    if ($("editPlan")) $("editPlan").onclick = () => managePlan("updatePlan");
     $("newDoc").onclick = () => {
       addDocument();
-      if (r.sourceChanged)
+      if (r.sourceChanged && $("docURL"))
         $("docURL").value = "https://docs.google.com/document/d/" + r.doc + "/edit";
     };
     return;
@@ -790,7 +880,11 @@ function reviewBatch(phase) {
           : editable && due
             ? "<p>Check each item and its signers. Request signatures when everything is correct.</p></section>"
             : "</section>") +
-      (promise && due && editable && active.publishedVersion !== active.version
+      (promise &&
+      active.sourceType !== "snapshot" &&
+      due &&
+      editable &&
+      active.publishedVersion !== active.version
         ? "<p>Accepting appends this register version to the source Doc or a private copy if view-only. Anyone with access to that Doc can read the promises and signer names.</p>"
         : "") +
       rows
@@ -1349,11 +1443,27 @@ function decisions(kind, rows, session, cover, fromRow = false) {
 }
 if (managed)
   setInterval(async () => {
-    if (busy || drawer.open || document.hidden) return;
+    if (busy || (!teamGateway && drawer.open) || document.hidden) return;
     try {
       const data = await api(null, "/status");
       $("mode").textContent = data.offline ? "Agent offline · saved view" : "";
       syncState(!data.offline);
+      if (
+        teamGateway &&
+        drawer.open &&
+        !busy &&
+        !data.offline &&
+        data.revision > boardRevision &&
+        !$("workspaceChanged")
+      ) {
+        const notice = document.createElement("div");
+        notice.id = "workspaceChanged";
+        notice.className = "agent-progress";
+        notice.setAttribute("role", "status");
+        notice.textContent =
+          "The workspace changed. Copy any draft you want to keep, then close this window to see updates.";
+        drawer.querySelector(".panelhead").after(notice);
+      }
       if (
         (data.revision !== boardRevision || !main.querySelector("table")) &&
         !busy &&
@@ -1636,6 +1746,18 @@ function showOperator() {
   const who = $("who");
   who.hidden = $("activity").hidden = !managed;
   if (!managed) return;
+  if (teamGateway) {
+    who.textContent = operator + " · Sign out";
+    who.title = "Authenticated team member. Sign out of this browser.";
+    who.onclick = async () => {
+      if (!busy) {
+        await api({}, "/logout");
+        location.replace("/");
+      }
+    };
+    $("activity").onclick = activityLog;
+    return;
+  }
   who.textContent = operator ? actingAs() : "Choose your name";
   who.classList.toggle("administrator", administrator);
   who.title =
@@ -1645,7 +1767,7 @@ function showOperator() {
   $("activity").onclick = activityLog;
 }
 function chooseOperator() {
-  if (busy) return;
+  if (busy || teamGateway) return;
   panel(
     "Who’s using this dashboard?",
     input("operator", "Your full name", operator) +
@@ -1759,12 +1881,17 @@ async function activityLog() {
         '<a target="_blank" rel="noreferrer" href="https://drive.google.com/drive/folders/' +
         encodeURIComponent(drive.folder) +
         '">Open private audit folder ↗</a></section>'
-      : "<p>Local history only. Google Drive backup is not configured.</p>";
+      : teamGateway
+        ? "<p>Team history is saved in the shared register.</p>"
+        : "<p>Local history only. Google Drive backup is not configured.</p>";
     panel(
       "Workspace activity",
       archive +
         input("auditSearch", "Search people, actions or experiments") +
-        "<p>Times are UTC. Names are self-reported unless backed by a verified signature. Open a record for its account and source.</p><div id='auditEntries'></div>",
+        (teamGateway
+          ? "<p>Times are UTC. Open a record to see the authenticated account and channel.</p>"
+          : "<p>Times are UTC. Names are self-reported unless backed by a verified signature. Open a record for its account and source.</p>") +
+        "<div id='auditEntries'></div>",
       button("auditDownload", "Export activity"),
     );
     const draw = () => {

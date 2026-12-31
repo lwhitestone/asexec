@@ -130,6 +130,10 @@ async function api(edit, route = "/runs") {
       keepalive: edit?.kind === "activity",
       body: edit ? JSON.stringify(edit) : undefined,
     });
+    if (teamGateway && response.status === 401) {
+      location.replace("/");
+      throw Error("Sign in again.");
+    }
     const data = await response.json();
     if (!response.ok) throw Error(data.error || "Open the private link printed by the dashboard.");
     return data;
@@ -691,7 +695,7 @@ function detail() {
     ? `<a target="_blank" rel="noreferrer" href="https://docs.google.com/document/d/${r.doc}/edit">Google Doc ↗</a>`
     : "";
   main.innerHTML = `<div class="heading"><div class="title"><h1 class="clip" title="${escape(r.title)}">${escape(r.title)}</h1>
-        ${sub("Register v" + r.version + " · " + notice)}${draft ? button("previewDraft", "Preview draft") : ""}</div>
+        ${sub("Register v" + r.version + " · " + notice)}${draft ? button("previewDraft", "Preview draft") : ""}${teamGateway ? button("planInfo", "Plan") : ""}</div>
         <div class="gates" role="group" aria-label="Status"><span class="status-label">Status</span>${gates.map(([title, yes, info], i) => `<button title="${i ? "See evidence and signatures required after the run" : "See evidence and signatures required before the run"}" class="gate ${yes ? "passed" : i && !r.finished ? "later" : "incomplete"}" data-check="${i}"><div style="text-align:left"><b>${title}</b><small>${info}</small></div>${flag(yes, i && !r.finished)}</button>`).join("")}</div>
         ${next ? workflowBar(next) : ""}</div><div class="box"><div class="tools"><div class="filters">${Object.entries(
           {
@@ -767,6 +771,7 @@ function detail() {
   if (r.managed) {
     $("nextTask").onclick = doNext;
   }
+  if ($("planInfo")) $("planInfo").onclick = () => workflowStep(0);
   if ($("previewDraft")) $("previewDraft").onclick = () => previewDraft(draft);
   $("changes").onclick = changes;
   $("history").onclick = () => timeline();
@@ -1023,7 +1028,7 @@ function panel(title, content, actions = "", showIdentity = true) {
   $("toast").hidden = true;
   hover.hidden = true;
   drawer.innerHTML = `<div class="panelhead"><h2 id="panelTitle">${escape(title)}</h2><span class="space"></span>${closeBtn}</div>
-        <div class="panelbody">${managed && operator && showIdentity ? sub(actingAs() + " · self-reported") : ""}${content}</div>${actions ? '<div class="panelend">' + actions + "</div>" : ""}`;
+        <div class="panelbody">${managed && operator && showIdentity ? sub(actingAs() + (teamGateway ? " · authenticated" : " · self-reported")) : ""}${content}</div>${actions ? '<div class="panelend">' + actions + "</div>" : ""}`;
   $("close").onclick = () => drawer.close();
   if (managed && !operator) {
     $("close").hidden = true;
@@ -1280,9 +1285,16 @@ function recordDetails(p) {
     }
     </section>
     <section>${editable ? button("comment", "Comment") : ""} ${button("rowHistory", "Promise history")}
-    ${active.events
-      .filter((e) => e.id === p.id && e.kind === "comment")
-      .map((e) => when("Comment", e.actor, e.at) + "<p>" + escape(displayText(e.reason)) + "</p>")
+    ${(active.currentComments || active.events)
+      .filter((e) => e.id === p.id && (!e.kind || e.kind === "comment"))
+      .map(
+        (e) =>
+          when("Comment", e.actor, e.at) +
+          "<p>" +
+          escape(displayText(e.reason)) +
+          "</p>" +
+          (e.editedAt ? when("Edited", e.editedBy, e.editedAt) : ""),
+      )
       .join(
         "",
       )}${jsonBlock("All record fields", originalRegisters.get(active)?.rows.find((row) => row.id === p.id) || p)}</section>
@@ -1310,6 +1322,16 @@ function bindRecord(p, resume) {
   if ($("edit")) $("edit").onclick = edit(promiseForm);
   if ($("remove")) $("remove").onclick = () => deleteForm(p);
   if ($("result")) $("result").onclick = edit(resultForm);
+  if ($("deleteEvidence"))
+    $("deleteEvidence").onclick = () =>
+      form(
+        p,
+        "Remove evidence · " + p.id,
+        "<p>The evidence and its signatures will stop counting. History keeps the original record.</p>" +
+          area("reason", "Reason for removal"),
+        "Remove evidence",
+        () => ({ kind: "deleteEvidence", reason: $("reason").value }),
+      );
 }
 function editControls(p, showDelete = true) {
   return (active.editable || active.imported) && !p.deletion
@@ -1364,6 +1386,9 @@ function inspect(p) {
       ? button("decideDelete", d.role === operator ? "Review deletion" : "View request", "primary")
       : "") +
       editControls(p) +
+      (teamGateway && report && !d && p.note
+        ? button("deleteEvidence", "Remove evidence…", "danger")
+        : "") +
       (report && !d && p.phase !== "approval"
         ? button(
             "result",

@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import tempfile
@@ -373,11 +374,46 @@ def ask(prompt, job, schema_type):
         output = Path(tmp) / "proposal.json"
         schema.write_text(json.dumps(schema_type.model_json_schema()))
         history.note("agent request", prompt=prompt, job=job, schema=schema_type.__name__)
+        reviewer = os.getenv("ASEXEC_REVIEWER", "codex")
+        require(reviewer in ("claude", "codex"), "Unknown review provider.")
+        if reviewer == "claude":
+            result = subprocess.run(
+                [
+                    "claude",
+                    "-p",
+                    "--bare",
+                    "--no-session-persistence",
+                    "--tools",
+                    "",
+                    "--strict-mcp-config",
+                    "--mcp-config",
+                    '{"mcpServers":{}}',
+                    "--output-format",
+                    "json",
+                    "--json-schema",
+                    schema.read_text(),
+                ],
+                cwd=tmp,
+                input=prompt + "\n" + json.dumps(job),
+                text=True,
+                check=True,
+                timeout=300,
+                capture_output=True,
+            )
+            response = json.loads(result.stdout)
+            require(
+                not response.get("is_error") and "structured_output" in response,
+                "No structured review from Claude.",
+            )
+            raw = json.dumps(response["structured_output"])
+            history.note("agent response", output=raw)
+            return schema_type.model_validate_json(raw)
         subprocess.run(
             [
                 "codex",
                 "exec",
                 "--ephemeral",
+                "--ignore-user-config",
                 "-c",
                 'model_reasoning_effort="low"',
                 "--disable",

@@ -176,6 +176,7 @@ def main():
     parser.add_argument("--owner")
     args = parser.parse_args()
     board = Board(args.workspace)
+    require(not board.storage, "Use the authenticated gateway for a team workspace.")
     token = sys.stdin.readline().strip()
     require(token, "Missing private Site service access.")
     relay = Relay(args.site, token, args.key)

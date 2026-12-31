@@ -1,5 +1,13 @@
 # Experiment dashboard
 
+**Setting up a team?** Start with the [authenticated team quickstart](TEAM.md).
+One gateway connects the dashboard, Codex, Claude Code and other MCP clients
+to the same register. Each participant has an individual credential. Use
+[agent controls](TEAM.md#agent-controls) for screen queries and changes.
+
+The local preview and Google Docs workflow below use a separate workspace
+with self-reported names. Keep that preview on its original machine.
+
 Team members can manage a shared register from the browser or from the
 [agent CLI](#agent-commands). Signers can work offline. The same workspace
 stores the requests, signed decisions, evidence and history.

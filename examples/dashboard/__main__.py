@@ -20,12 +20,13 @@ from .model import snapshot, summarize, workspace
 HERE = Path(__file__).parent
 
 
-def page(preview=None, *, hosted=False, managed=False):
+def page(preview=None, *, hosted=False, managed=False, team=False):
     html = (HERE / "index.html").read_text()
     data = json.dumps(preview).replace("<", r"\u003c")
     return (
         html.replace("/* STYLE */", (HERE / "style.css").read_text())
         .replace("/* HOSTED */", json.dumps(hosted))
+        .replace("/* TEAM */", json.dumps(team))
         .replace("/* ACTIONS */", (HERE / "actions.js").read_text())
         .replace("/* DIRECTORY */", (HERE / "directory.js").read_text())
         .replace("/* PEOPLE */", (HERE / "people.js").read_text())
@@ -238,6 +239,8 @@ def main():
         if args.work or args.snapshot:
             parser.error("Choose the shared workspace or legacy snapshots")
         app = Board(args.workspace)
+        if app.storage:
+            parser.error("Use examples.dashboard.team serve for authenticated workspaces.")
         app.prepare_reviews()
     else:
         paths = [p.resolve(strict=True) for p in args.snapshot + args.work]

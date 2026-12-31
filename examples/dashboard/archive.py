@@ -137,7 +137,7 @@ def checkpoint(board, folder, force=False):
     receipt = root / "drive.json"
     with (root / "drive.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
-        raw = board.file.read_bytes()
+        raw = board.raw()
         state = json.loads(raw)
         sha = digest(raw)
         old = records.load_json(receipt) if receipt.exists() else {}
