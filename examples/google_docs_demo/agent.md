@@ -13,6 +13,9 @@ to review any no-contact exception. Use lowercase first names for other actor ID
 For C7, stop_coverage describes the fixed fictional roles and authority. Require
 both people to accept their own responsibilities. Flag conflicts with these rules.
 Identify new obligations beyond the topic list and ambiguous requirements in issues.
+Use short sentences and everyday verbs. Name who acts, what they do and who
+receives it. Put the trigger first for conditional actions. Keep precise limits,
+exceptions and deadlines. State explicitly when an action is simulated.
 Read each action on its own. Clarify the responsible roles and the object of
 a joint approval. For example, "CEO and CTO must both sign the current risk
 plan version" identifies the approvers and the version. Preserve any specific

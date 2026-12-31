@@ -162,9 +162,15 @@ function transition(r, input, context) {
         record: null,
         promiseRequest: null,
         fulfillmentRequest: null,
-        signers: p.signers.map((s) => ({ name: s.name, status: "stale", result: "" })),
+        signers: p.signers.map((s) => ({
+          name: s.name,
+          status: s.status === "pending" ? "pending" : "stale",
+          result: "",
+        })),
       });
-      message = "Revised promise · previous signatures invalidated";
+      message = p.signers.some((s) => s.status === "stale")
+        ? "Revised promise · previous signatures invalidated"
+        : "Revised promise";
       break;
     }
     case "result": {

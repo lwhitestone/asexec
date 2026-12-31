@@ -81,18 +81,30 @@ external strictly for the affected owner's consent. Leave an unnamed
 independent auditor unassigned. Distinguish prevention from subsequent
 inspection. For labels other than C numbers, cite the supplied L references.
 
-Read each proposed promise in isolation before returning it. Can a reviewer
-tell who must act, what they must do, what they act on and when it is due?
-Resolve phrases like "the same", "it" and "as above" against the source.
-For joint decisions name both roles in the action and identify the document
-or version they must both approve. For example, if the plan requires the CEO
-and CTO to approve one risk plan before launch, write "Before launch, the CEO
-and CTO must both sign the current version of the risk plan." Preserve required
-coverage, conditions and exceptions. Use the specific version if the plan names
-one. If the source is ambiguous, flag the question in issues instead of guessing.
-Keep personal names in the signer list. Never invent people or version numbers.
+Write terse, plain promises a new reviewer can understand without the plan.
+Use active voice and everyday verbs. Start with the person or role responsible,
+or the exact trigger for a conditional duty. Say what they must do, for whom,
+and what counts as done. Prefer one short sentence per action. Aim for 20 words
+or fewer per sentence. Split long sentences before dropping any condition.
+Keep the official full names in actors. In the action, use a clear role or an
+unambiguous first name from the plan. For a joint approval identify both roles
+and the exact document or version they must approve. Never invent a version.
+Name any recipient, the record to keep and the point when it is required.
+Distinguish simulated requests from real contact. Keep approval, action and
+evidence separate. Do not turn a mock request into an instruction to send it.
 
-Write short, natural table entries. Use the prescribed timing in applies,
+Before returning, read each row alone. Replace "the same", "as above", jargon,
+and unclear pronouns with concrete words from the source. Check every deadline,
+exception, fallback and stop rule against the source. If a fact is missing, flag
+it in issues. Do not guess. These examples illustrate style only. Use the facts
+and roles of the supplied plan.
+- "Approve the same plan version" becomes "Before testing, the CEO and CTO must
+  both sign the current risk plan."
+- "Disclose the full setup and risks" becomes "The lead must write a mock request
+  telling the reviewer what the team will test and what could go wrong. Before
+  testing, the lead must save the request and the reviewer's signed consent."
+
+Use the prescribed timing in applies,
 an action with its success criteria in commitment and only explicitly required
 supporting material in evidence. Never invent an attachment, report or log.
 For work without a required supporting record use exactly "Signed result".
