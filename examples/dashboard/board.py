@@ -754,9 +754,9 @@ def messages(run, people, link=None):
         for s in p["signers"]
     )
     why = (
-        "We need it to close out the experiment."
+        "It’s needed to close out the experiment."
         if run.get("runRecord")
-        else "We need it before the experiment can start."
+        else "It’s needed before the experiment can start."
     )
     result = {}
     for name, ids in todo.items():
@@ -773,8 +773,8 @@ def messages(run, people, link=None):
         )
         where = f"{link}/?run={run['id']}" if link else "AsExec"
         result[name] = (
-            f"Hi {name}! 👋 Could you {task} for “{run['title']}”? {why}\n"
-            f"Open {where} and click {press}. Thanks!"
+            f"Hi {name}, please {task} for “{run['title']}”. {why}\n"
+            f"Open {where} and click {press}. Thanks."
         )
     return result
 

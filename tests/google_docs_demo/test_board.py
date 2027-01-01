@@ -978,9 +978,9 @@ def test_slack_messages_say_what_why_where_and_which_button(case):
     name, title = t.person, t.r["title"]
     url = f"https://asexec.example/?run={t.rid}"
     assert t.r["messages"] == {
-        name: f"Hi {name}! 👋 Could you sign 3 promises for “{title}”? "
-        "We need it before the experiment can start.\n"
-        f"Open {url} and click the blue “Sign 3 promises” button. Thanks!"
+        name: f"Hi {name}, please sign 3 promises for “{title}”. "
+        "It’s needed before the experiment can start.\n"
+        f"Open {url} and click the blue “Sign 3 promises” button. Thanks."
     }
     t.do("decide", decisions=[t.decision("P1"), t.decision("P2")])
     assert "the blue “Sign 1 promise” button" in t.r["messages"][name]

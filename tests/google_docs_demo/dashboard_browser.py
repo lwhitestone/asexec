@@ -719,7 +719,7 @@ def check(base, url):
                 c("[data-copy]")
                 w("text=Copied ✓", strict=False)
                 message = p.evaluate("navigator.clipboard.readText()")
-                assert message.startswith("Hi Morgan Tester! 👋 Could you sign 1 evidence item")
+                assert message.startswith("Hi Morgan Tester, please sign 1 evidence item")
                 close()
                 c("#nextTask")
                 w("#receipt", state="attached")
