@@ -15,46 +15,9 @@ mechanism before the run.
 
 ### Set up once
 
-On macOS, Linux or WSL, use Bash, Git, [uv](https://docs.astral.sh/uv/getting-started/installation/)
-and Python 3.12 or later. For MCP, install and sign in to your chosen CLI on the same
-machine. Run these commands in a terminal. Skip the clone if you already have this branch.
-
-```bash
-git clone -b feat/google-docs-seven-step-demo https://github.com/jifflund/asexec.git
-cd asexec
-bash scripts/practice.sh start
-```
-
-Wait for the server to start on **127.0.0.1:8787**. Leave it running. If the port is
-busy, resolve that first. Never send a code to an unknown server. In a second terminal
-in the same checkout, run `bash scripts/practice.sh code`. Paste the code into
-[the local dashboard](http://127.0.0.1:8787/) and sign in. Keep codes out of chat.
-The browser and agent have separate grants for **Fake Experiment Lead**.
-
-### Connect your agent
-
-| Local client | Run from the checkout in the second terminal | Check |
-| --- | --- | --- |
-| [OpenAI Codex](https://developers.openai.com/codex/mcp) | `bash scripts/practice.sh codex` | Open `/mcp` and find **asexec**. |
-| [Claude Code](https://code.claude.com/docs/en/mcp) | `bash scripts/practice.sh claude` | Open `/mcp` and check that **asexec** is connected. |
-
-Use one command per session. The launcher supplies the agent code as a bearer
-token to the local HTTP MCP endpoint. Claude starts with only this MCP configuration.
-Both clients still require their own model sign-in. Reopen the chosen client with the
-launcher if you started it before setup. These commands do not configure web chat.
-
-**To have an agent do setup**, give it this instruction from the checkout.
-
-> Read the first section of examples/google_docs_demo/QUICKSTART.md. Check my local
-> prerequisites and start the practice server if needed. Leave it running. Tell me how
-> to sign in privately and which launcher to use for my client. Never display or read
-> my code files into chat. If asexec is already connected, call list_experiments and
-> list_people. Confirm Fake Experiment Lead is present. Stop before making changes.
-
-A running agent without MCP access may need you to open the new session yourself.
-Check tool names and approve only the expected operations. If authentication fails,
-check the server, working directory, grant expiry and client configuration. Do not
-paste tokens into prompts or enable blanket tool approvals.
+Follow [SETUP.md](../../SETUP.md) for [Claude Code](../../SETUP.md#claude-code) or
+[Codex](../../SETUP.md#codex). Both include **Fake Experiment Lead**. Open the dashboard
+address shown there and check that `/mcp` lists **asexec**.
 
 ### Test with MCP
 
@@ -100,11 +63,8 @@ open with its panels closed to see each saved change in about three seconds.
    Save, request and sign as before. Check both green statuses and open
    **Experiment history** to see all four decisions.
 
-Press Ctrl+C in the server terminal to stop. Running the start command again reopens
-the same private directory at `~/.asexec/stop-practice`. Choose a new title to repeat
-the exercise. For expired codes, stop the server and rename that directory to a fresh
-backup name before starting again, or [rotate grants](../dashboard/TEAM.md).
-Keep practice separate from real team data.
+Choose a new title to repeat the exercise. [SETUP.md](../../SETUP.md) covers stopping,
+restarting and starting over. Keep practice separate from real team data.
 
 ## Use a shared team register
 

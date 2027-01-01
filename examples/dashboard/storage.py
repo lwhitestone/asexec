@@ -3,6 +3,7 @@
 import base64
 import gzip
 import hashlib
+import json
 import re
 import sqlite3
 from contextlib import closing
@@ -168,7 +169,8 @@ class Encrypted:
 
 
 def connect(root, config):
-    if config["provider"] == "sqlite":
+    # "claude" is live SQLite plus encrypted checkpoints kept by a signed-in Claude Code session.
+    if config["provider"] in ("sqlite", "claude"):
         return SQLite(root)
     backend = {"openai": Site, "anthropic": Anthropic}[config["provider"]](config)
     return Encrypted(backend, bytes.fromhex(secret(root / "storage.key")))
@@ -187,3 +189,57 @@ def initialize(root, config, raw):
     records.save(path, config)
     if store.read()[1] != raw:
         raise ValueError("Storage readback mismatch")
+
+
+# An Artifact database document is capped at 256 KiB, including its other fields.
+CHECKPOINT_LIMIT = 250_000
+CHECKPOINT_FORMAT = "asexec-checkpoint-v1"
+
+
+def checkpoint(root, config):
+    """Return the register as one encrypted document. It is safe to store remotely."""
+    require(config["provider"] == "claude", "Checkpoints need a Claude subscription workspace.")
+    raw = SQLite(root).read()[1]
+    require(raw is not None, "Missing team register.")
+    box = SecretBox(bytes.fromhex(secret(root / "storage.key")))
+    value = base64.b64encode(box.encrypt(gzip.compress(raw))).decode()
+    require(
+        len(value) <= CHECKPOINT_LIMIT,
+        "The register is too large for one Artifact document. Nothing was exported.",
+    )
+    return dict(
+        format=CHECKPOINT_FORMAT,
+        database=config["database"],
+        revision=json.loads(raw)["revision"],
+        value=value,
+    )
+
+
+def open_checkpoint(document, key):
+    """Decrypt a document read back from the Artifact. Any damage is an error."""
+    if isinstance(document, dict) and "data" in document:
+        document = document["data"]  # the file saved by the Artifact database tool
+    require(
+        isinstance(document, dict)
+        and document.get("format") == CHECKPOINT_FORMAT
+        and isinstance(document.get("value"), str),
+        "This file is not an AsExec checkpoint.",
+    )
+    data = base64.b64decode(document["value"], validate=True)
+    raw = gzip.decompress(SecretBox(bytes.fromhex(secret(key))).decrypt(data))
+    require(
+        json.loads(raw)["revision"] == document.get("revision"), "Checkpoint revision mismatch."
+    )
+    return raw
+
+
+def restore(root, document, key):
+    """Recreate a register in a fresh workspace from a checkpoint and its separate key."""
+    raw = open_checkpoint(document, key)
+    document = document.get("data", document)
+    records.save(root / "storage.key", secret(key).encode())
+    config = dict(provider="claude", database=identifier(document["database"]))
+    store = SQLite(root)
+    store.write(None, raw)
+    records.save(root / "storage.json", config)
+    require(store.read()[1] == raw, "Storage readback mismatch")

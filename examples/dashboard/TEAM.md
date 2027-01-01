@@ -13,7 +13,8 @@ Only give access to people and agents you would trust with all those powers.
 A compromised agent could change the roster or approve a replacement key.
 Use separate workspaces and separate host accounts for unrelated teams.
 
-For a guided local test with a single launcher, follow the [Codex or Claude Code quickstart](../google_docs_demo/QUICKSTART.md). The manual setup below creates a separate workspace.
+**Just want it running?** Follow [SETUP.md](../../SETUP.md) for Claude Code or Codex.
+The manual steps below are for hosting a team.
 
 ## Five-minute practice setup
 
@@ -97,9 +98,10 @@ no sample people or practice keys. Run **one** initialization option below.
 | --- | --- |
 | Local SQLite, the default | Run `asexec_team init`. The gateway creates `register.sqlite`. No separate database process. Use an encrypted disk and protected backups. |
 | Private ChatGPT Site | Deploy the storage worker below. The host supplies its private service token and machine signing key. |
+| Claude subscription, no API key | Run `asexec_team init --provider anthropic` without `--access`. The live register is local SQLite. Claude Code keeps encrypted checkpoints in a private Artifact. |
 | Anthropic Managed Agents memory, experimental | The host supplies an API key with memory store access. Requires a live pilot before use with team records. |
 
-For either remote option the gateway encrypts the compressed register with
+For the ChatGPT Site and Anthropic memory options the gateway encrypts the compressed register with
 a separate random SecretBox key in `storage.key`. The provider holds one
 encrypted record. Each write checks the prior provider version and initialization
 verifies a readback. The register is limited to 1,800,000 encoded characters
@@ -136,6 +138,38 @@ Site access and a signed machine request are both required. The worker checks
 the clock and uses conditional writes. Keep the host clock synchronized.
 This option depends on Site service credential availability and lifetime.
 
+### Claude subscription
+
+Follow [SETUP.md](../../SETUP.md#claude-code). For a real team, make the first command
+`bash scripts/claude.sh setup --team "Your Name"`. It starts with no sample people.
+Files are in `~/.asexec/claude`. Set `ASEXEC_HOME` and `ASEXEC_PORT` on every command to
+use another directory or port.
+
+**What runs where.** The dashboard, MCP endpoint and live register run on this computer.
+The subscription stores encrypted checkpoints. It cannot host the live register. Managed
+Agents memory needs Claude Console credentials, and Claude Code
+[turns Artifacts off](https://code.claude.com/docs/en/artifacts#availability) for `claude -p`,
+so a background gateway cannot write to one. AsExec never reads Claude's login token.
+
+**Save a checkpoint.** Checkpoints are not automatic. Ask an interactive Claude Code session
+in the checkout to “Save an AsExec checkpoint”. It follows the steps in
+[AGENTS.md](../../AGENTS.md#save-a-checkpoint) and verifies the copy it reads back.
+One checkpoint holds up to 250,000 encrypted characters. A larger register is refused.
+
+**Recover.** `register/storage.key` is the only way to read a checkpoint. Keep a copy in
+a password manager, away from the Artifact. Have Claude read the checkpoint to a file, then run
+
+```sh
+uv run --locked --extra team python -m examples.dashboard.team \
+  --workspace "$HOME/.asexec/restored" restore FILE --key STORAGE_KEY_FILE
+```
+
+Grant new access codes before serving. A checkpoint excludes access grants and practice
+signing keys.
+
+With an API key saved privately in `~/.asexec/host/anthropic.token`, a first `setup` uses
+Anthropic memory instead. Later runs keep the storage chosen at first setup.
+
 ### Anthropic memory
 
 Use a dedicated project. Save the API key in a private file. Run
@@ -148,7 +182,8 @@ The gateway creates a [Managed Agents memory store](https://platform.claude.com/
 and a single `/register.txt` memory. Leave it unmounted. Updates check the
 previous content SHA-256. This adapter targets the `agent-memory-2026-07-22`
 beta and has contract tests. Check live create, update, readback and recovery
-with disposable records before relying on it.
+with disposable records before relying on it. Anthropic limits one memory to 100 kB, which
+is lower than the gateway's own limit. Larger saves fail.
 
 ### Invite the team
 

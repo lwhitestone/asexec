@@ -21,6 +21,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
+from examples.google_docs_demo import records
 from examples.google_docs_demo.policy import RuleError, require
 
 from . import storage
@@ -662,6 +663,13 @@ def main():
     cmd.add_parser("revoke").add_argument("account")
     cmd.add_parser("members")
     cmd.add_parser("events")
+    save = cmd.add_parser("checkpoint", help="write an encrypted copy for a private Artifact")
+    save.add_argument("--out", type=Path, required=True)
+    check = cmd.add_parser("verify-checkpoint", help="check a copy read back from the Artifact")
+    check.add_argument("file", type=Path)
+    restore = cmd.add_parser("restore", help="recreate a register in a fresh workspace")
+    restore.add_argument("file", type=Path)
+    restore.add_argument("--key", type=Path, required=True)
     serve = cmd.add_parser("serve")
     serve.add_argument("--port", type=int, default=8787)
     serve.add_argument("--origin")
@@ -671,14 +679,29 @@ def main():
     args = parser.parse_args()
     os.umask(0o077)
     root = args.workspace
-    if args.command == "init":
+    if args.command in ("init", "restore"):
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         require(
             not root.is_symlink() and not root.stat().st_mode & 0o077 and not any(root.iterdir()),
             "Use a fresh private workspace.",
         )
+        if args.command == "restore":
+            storage.restore(root, json.loads(args.file.read_text()), args.key)
+            print("Restored and verified the register. Grant new access codes before serving.")
+            return
+        if args.provider == "anthropic" and not args.access:
+            require(
+                not os.environ.get("ANTHROPIC_API_KEY"),
+                "ANTHROPIC_API_KEY is set. Save it to a private file and pass --access,"
+                " or unset it to use your Claude subscription.",
+            )
+            args.provider = "claude"
+            print(
+                "No API key supplied. Using your Claude subscription: the live register is"
+                " local SQLite, with encrypted checkpoints for a private Artifact."
+            )
         config = dict(provider=args.provider)
-        if args.provider != "sqlite":
+        if args.provider not in ("sqlite", "claude"):
             require(args.access, "Provide a private service credential file.")
             config.update(access=str(args.access.absolute()))
         if args.provider == "openai":
@@ -704,6 +727,19 @@ def main():
         and (root / "storage.json").is_file(),
         "Use a private, initialized team workspace.",
     )
+    if args.command == "checkpoint":
+        document = storage.checkpoint(root, records.load_json(root / "storage.json"))
+        records.save(args.out, document)
+        print("Wrote encrypted revision", document["revision"])
+        return
+    if args.command == "verify-checkpoint":
+        raw = storage.open_checkpoint(json.loads(args.file.read_text()), root / "storage.key")
+        require(
+            raw == storage.SQLite(root).read()[1],
+            "The checkpoint is valid but differs from the live register. Save a new one.",
+        )
+        print("Checkpoint matches live revision", json.loads(raw)["revision"])
+        return
     access = Access(root)
     if args.command == "grant":
         require(bool(args.out) != bool(args.issuer), "Supply --out or OAuth settings.")

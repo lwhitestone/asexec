@@ -135,6 +135,51 @@ def test_anthropic_contract(tmp_path):
     assert "next" not in head["content"]
 
 
+def run_team(monkeypatch, root, *args):
+    monkeypatch.setattr("sys.argv", ["team", "--workspace", str(root), *map(str, args)])
+    team.main()
+
+
+def test_subscription_checkpoint_and_restore(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    root, out = tmp_path / "live", tmp_path / "checkpoint.json"
+    run_team(monkeypatch, root, "init", "--provider", "anthropic", "--practice")
+    assert json.loads((root / "storage.json").read_text())["provider"] == "claude"
+    gateway = team.Gateway(root, ORIGIN)
+    gateway.board.execute(plan(), "Fake CEO")
+    run_team(monkeypatch, root, "checkpoint", "--out", out)
+    assert SOURCE.split("\n")[0] not in out.read_text()
+    run_team(monkeypatch, root, "verify-checkpoint", out)
+
+    # The Artifact tool saves the document inside an envelope.
+    envelope = dict(notice="Data", id="x", data=json.loads(out.read_text()), version=1)
+    out.write_text(json.dumps(envelope) + "\n")
+    run_team(monkeypatch, root, "verify-checkpoint", out)
+
+    copy = tmp_path / "copy"
+    run_team(monkeypatch, copy, "restore", out, "--key", root / "storage.key")
+    assert storage.SQLite(copy).read()[1] == storage.SQLite(root).read()[1]
+    with pytest.raises(policy.RuleError, match="fresh"):
+        run_team(monkeypatch, copy, "restore", out, "--key", root / "storage.key")
+
+    gateway.board.execute(dict(plan(), title="Second"), "Fake CEO")
+    with pytest.raises(policy.RuleError, match="differs"):
+        run_team(monkeypatch, root, "verify-checkpoint", out)
+    document = json.loads(out.read_text())["data"]
+    document["value"] = "A" * 8 + document["value"][8:]
+    with pytest.raises(CryptoError):
+        storage.open_checkpoint(document, root / "storage.key")
+    monkeypatch.setattr(storage, "CHECKPOINT_LIMIT", 10)
+    with pytest.raises(policy.RuleError, match="too large"):
+        run_team(monkeypatch, root, "checkpoint", "--out", out)
+
+
+def test_api_key_is_never_silently_ignored(tmp_path, monkeypatch):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    with pytest.raises(policy.RuleError, match="--access"):
+        run_team(monkeypatch, tmp_path / "live", "init", "--provider", "anthropic")
+
+
 def test_access_isolation_and_expiration(gateway, tmp_path, monkeypatch):
     auth = gateway.access
     account, token = auth.grant("Team agent", days=1)
