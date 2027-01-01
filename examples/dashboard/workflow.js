@@ -1162,7 +1162,9 @@ function pendingPeople(pending) {
   return (
     '<section id="pendingPeople"><h2>Waiting for ' +
     (groups.size === 1 ? escape(pending[0].name) : quantity(groups.size, "person")) +
-    " to sign</h2><p>You have nothing to sign here. Copy a message into Slack, or ask your agent to send it.</p>" +
+    " to sign</h2><p>You have nothing to sign here. Copy a message into Slack, or ask your agent to send it." +
+    (location.hostname === "127.0.0.1" ? " The link only opens on this computer." : "") +
+    "</p>" +
     [...groups]
       .sort(([a], [b]) => titleOrder.compare(a, b))
       .map(

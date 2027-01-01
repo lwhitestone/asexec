@@ -969,26 +969,34 @@ def test_failed_evidence_review_saves_nothing(case, monkeypatch):
     assert t.r == before
 
 
-def test_slack_messages_say_what_each_person_must_do(case):
+def test_slack_messages_say_what_why_where_and_which_button(case):
     t = case
+    t.app.link = "https://asexec.example"
     t.upload()
     t.grant()
     t.ask()
-    name = t.person
+    name, title = t.person, t.r["title"]
+    url = f"https://asexec.example/?run={t.rid}"
     assert t.r["messages"] == {
-        name: f"Hi {name}! 👋 Could you sign 3 promises for “{t.r['title']}” in AsExec? "
-        "Just click the blue button. Thanks!"
+        name: f"Hi {name}! 👋 Could you sign 3 promises for “{title}”? "
+        "We need it before the experiment can start.\n"
+        f"Open {url} and click the blue “Sign 3 promises” button. Thanks!"
     }
     t.do("decide", decisions=[t.decision("P1"), t.decision("P2")])
-    t.app.link = "https://asexec.example"
-    assert "sign 1 promise for" in t.r["messages"][name]
-    assert t.r["messages"][name].endswith("Thanks!\nhttps://asexec.example")
+    assert "the blue “Sign 1 promise” button" in t.r["messages"][name]
+    t.do("delete", id="P3", role=name, reason="Duplicate")
+    assert "the blue “Review deletion” button" in t.r["messages"][name]
+    t.do("withdrawDelete", id="P3")
     t.do("decide", decisions=[t.decision("P3")])
     assert t.r["messages"] == {}, "nobody is asked when nothing is waiting"
     t.do("result", id="P2", note="Alarm reached 92 dB", outcome="fulfilled")
-    assert "check and sign 1 evidence item" in t.r["messages"][name]
-    with pytest.raises(ValueError):
-        t.do("remind", requestKind="evidence", ids=["P2"])
+    assert "sign 1 evidence item for" in t.r["messages"][name]
+    assert "before the experiment can start" in t.r["messages"][name]
+    t.do("decide", decisions=[t.decision("P2", "evidence")])
+    t.do("verifyPre")
+    t.do("beginPost", finished=board.timestamp(), reference="Run 1")
+    t.do("result", id="P3", note="Run report 7 is filed", outcome="fulfilled")
+    assert "close out the experiment" in t.r["messages"][name]
 
 
 def test_single_report_scopes_request_and_preserves_others(case):

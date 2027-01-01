@@ -11,7 +11,7 @@ import time
 from collections import deque
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs
+from urllib.parse import parse_qs, urlsplit
 
 import uvicorn
 from anyio import to_thread
@@ -75,7 +75,7 @@ class Gateway:
             "Use --allow-doc for each document on a shared gateway.",
         )
         self.secure = self.url.scheme == "https"
-        self.board.link = origin if self.secure else None
+        self.board.link = origin
         self.cookie = "__Host-asexec" if self.secure else "asexec_session"
         self.attempts = {}
         self.jobs = Jobs()
@@ -463,13 +463,17 @@ class Gateway:
                     401,
                     headers=self.headers,
                 )
-            response = RedirectResponse("/", 303, headers=self.headers)
+            # Return to the experiment a shared link pointed at. Never redirect anywhere else.
+            shared = urlsplit(request.headers.get("referer", "")).query
+            run = parse_qs(shared).get("run", [""])[0]
+            target = "/?run=" + run if re.fullmatch(r"[\w-]{1,64}", run, re.ASCII) else "/"
+            response = RedirectResponse(target, 303, headers=self.headers)
             response.set_cookie(
                 self.cookie,
                 session,
                 httponly=True,
                 secure=self.secure,
-                samesite="strict",
+                samesite="lax",  # A link in Slack opens signed in. Writes also check Origin.
                 max_age=28800,
             )
             return response

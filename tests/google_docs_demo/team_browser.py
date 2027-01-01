@@ -178,6 +178,14 @@ async def check(root, command, url, account):
         # Sign only once the open page shows the latest revision. Older ones are refused.
         await page.wait_for_function("(n) => active.revision === n", arg=state["revision"])
         await page.locator("#nextTask", has_text="Sign 2 promises").wait_for()
+        view = await page.evaluate("active.messages['Fake CEO']")
+        assert "the blue “Sign 2 promises” button" in view and f"{url}/?run={rid}" in view
+        guest = await browser.new_page()
+        await guest.goto(f"{url}/?run={rid}")
+        await guest.fill("input", (root / "browser").read_text().strip())
+        await guest.click("button")
+        await guest.locator("#nextTask", has_text="Sign 2 promises").wait_for()
+        await guest.close()
         await page.click("#nextTask")
         for _ in range(2):
             await page.click("#approveOne")

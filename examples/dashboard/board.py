@@ -729,38 +729,54 @@ def evaluate(run, people):
 
 
 def messages(run, people, link=None):
-    """Write one short Slack message per person with something to sign. Nothing is sent."""
+    """Write one short Slack message per person with something to sign. Nothing is sent.
+
+    Each says what to do, why it matters, where to go and which button to press."""
     if not run.get("managed") or any(run.get(k) for k in ("imported", "archived", "sourceChanged")):
         return {}
+    # The same order as the dashboard: a deletion, then promises, then evidence.
+    kind = (
+        "delete"
+        if any(p.get("deletion") for p in run["rows"])
+        else "evidence"
+        if run["promisesSigned"]
+        else "promise"
+    )
     todo = {}
     for p in run["rows"]:
         for s in p["signers"]:
-            counts = todo.setdefault(display_name(people, s["name"]), dict.fromkeys(KINDS, 0))
-            for kind in s.get("packets", {}):
-                if kind != "evidence" or run["promisesSigned"]:
-                    counts[kind] += 1
-
-    def ask_for(counts):
-        parts = [
-            f"{words} {n} {noun}{'s' if n > 1 else ''}"
-            for kind, (words, noun) in KINDS.items()
-            if (n := counts[kind])
-        ]
-        return " and ".join(parts)
-
-    return {
-        name: f"Hi {name}! 👋 Could you {ask_for(counts)} for “{run['title']}” in AsExec? "
-        f"Just click the blue button. Thanks!" + (f"\n{link}" if link else "")
-        for name, counts in todo.items()
-        if any(counts.values())
-    }
-
-
-KINDS = dict(
-    promise=("sign", "promise"),
-    evidence=("check and sign", "evidence item"),
-    delete=("decide on", "deletion request"),
-)
+            if kind in s.get("packets", {}):
+                todo.setdefault(display_name(people, s["name"]), []).append(p["id"])
+    # A declined or failed item puts a different button first.
+    blocked = any(
+        s["status"] == "rejected" or (s["resultAt"] and s["result"] != "fulfilled")
+        for p in run["rows"]
+        for s in p["signers"]
+    )
+    why = (
+        "We need it to close out the experiment."
+        if run.get("runRecord")
+        else "We need it before the experiment can start."
+    )
+    result = {}
+    for name, ids in todo.items():
+        if kind == "delete":
+            task, button = f"decide whether to delete {ids[0]}", "Review deletion"
+        else:
+            noun = "promise" if kind == "promise" else "evidence item"
+            button = f"Sign {len(ids)} {noun}" + "s" * (len(ids) > 1)
+            task = button[0].lower() + button[1:]
+        press = (
+            "your row marked Yours"
+            if blocked and kind != "delete"
+            else f"the blue “{button}” button"
+        )
+        where = f"{link}/?run={run['id']}" if link else "AsExec"
+        result[name] = (
+            f"Hi {name}! 👋 Could you {task} for “{run['title']}”? {why}\n"
+            f"Open {where} and click {press}. Thanks!"
+        )
+    return result
 
 
 def reset(run, changed=None):
@@ -1505,7 +1521,7 @@ class Board:
         self.pending_docs = {}
         self.storage = None
         self.allowed_docs = None
-        self.link = None  # Shown in Slack messages when other people can open it.
+        self.link = None  # The address used in Slack messages.
         self._response = threading.local()
         config = root / "storage.json"
         if config.exists():
