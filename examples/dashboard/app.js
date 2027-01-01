@@ -308,6 +308,7 @@ function compareRuns(a, b) {
 }
 
 function portfolio() {
+  const kept = runs.filter((r) => !r.archived);
   const entries = runs.map((run) => {
     const n = count(run.rows, approved);
     return {
@@ -323,18 +324,18 @@ function portfolio() {
   });
   const items = Object.entries(stages).map(([key, label], i) => [
     label,
-    count(runs, (r) => stage(r) === key),
+    count(kept, (r) => stage(r) === key),
     ["var(--todo)", "#087450", "var(--todo)", "#087450"][i],
   ]);
   main.innerHTML = `
-        <h1>Experiments (${runs.length})</h1><p class="sub">${managed ? "Open an experiment and follow Next. For a new experiment, choose Add plan." : "Each experiment counts once, under its current stage."} All times UTC.</p>
+        <h1>Experiments (${kept.length})</h1><p class="sub">${managed ? "Open an experiment and follow Next. For a new experiment, choose Add plan." : "Each experiment counts once, under its current stage."} All times UTC.</p>
         <div class="stats">${items.map(([name, n, color]) => `<div class="stat"><div class="flex"><span class="dot" style="background:${color}"></span>${name}</div><strong>${n}</strong></div>`).join("")}</div>
         <div class="box"><div class="tools"><h2>All runs</h2><div class="actions">${search}
         <select id="scope" aria-label="Filter runs"><option value="all">All stages</option>${Object.entries(
           stages,
         )
           .map(([k, v]) => `<option value="${k}">${v}</option>`)
-          .join("")}</select>${managed ? button("newDoc", "Add plan", "primary") : ""}</div></div>
+          .join("")}${kept.length < runs.length ? `<option value="deleted">Deleted (${runs.length - kept.length})</option>` : ""}</select>${managed ? button("newDoc", "Add plan", "primary") : ""}</div></div>
         <div style="overflow:auto"><table class="portfolio"><colgroup>
         <col><col style="width:209px"><col style="width:128px"><col style="width:132px"><col style="width:140px"><col style="width:160px"><col style="width:36px">
         </colgroup><thead><tr>${sortHeaders(runColumns, runSort)}<th></th></tr></thead><tbody id="body"></tbody></table></div></div>
@@ -347,7 +348,8 @@ function portfolio() {
           const scope = $("scope").value;
           return (
             (r.title + " " + r.id + " " + status(r)).toLowerCase().includes(q) &&
-            (scope === "all" || stage(r) === scope)
+            !!r.archived === (scope === "deleted") &&
+            (["all", "deleted"].includes(scope) || stage(r) === scope)
           );
         })
         .sort(compareRuns)

@@ -700,7 +700,7 @@ def evaluate(run, people):
     )
     run["canReport"] = bool(run.get("runRecord") and run["pre"] and not run.get("archived"))
     if run.get("archived"):
-        run["notice"] = "Archived"
+        run["notice"] = "Deleted"
         for row in rows:
             row["request"] = None
             for signer in row["signers"]:
@@ -1386,7 +1386,10 @@ def manage_register(run, a, actor, at, people):
     require(run["revision"] == a["revision"], "Refresh and review the changed register.")
     detail = dict(reason=field(a["reason"]))
     if kind == "archive" or kind == "restore":
-        require(bool(run.get("archived")) == (kind == "restore"), "Check the archive status.")
+        require(
+            bool(run.get("archived")) == (kind == "restore"),
+            "Already deleted." if kind == "archive" else "This experiment is not deleted.",
+        )
         run["archived"] = kind == "archive"
     elif kind == "updatePlan":
         require(
@@ -1422,7 +1425,7 @@ def manage_register(run, a, actor, at, people):
     run.update(revision=run["revision"] + 1, checked=at)
     evaluate(run, people)
     label = {
-        "archive": "Archived experiment",
+        "archive": "Deleted experiment",
         "restore": "Restored experiment",
         "updatePlan": "Revised plan",
         "editComment": "Edited comment",
@@ -1851,7 +1854,7 @@ class Board:
             current = lookup(state["runs"], rid)
             require(
                 not current.get("archived") or kind == "restore",
-                "Restore the archived experiment first.",
+                "Restore the deleted experiment first.",
             )
             if kind in ("archive", "restore", "updatePlan", "editComment", "deleteComment"):
                 manage_register(current, a, actor, at, roster(state))

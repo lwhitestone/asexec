@@ -503,8 +503,8 @@ function nextTask(r) {
   );
   if (r.archived)
     return task(
-      "Archived",
-      "Restore this experiment to make changes.",
+      "Deleted",
+      "The record is kept. Restore it to make changes.",
       "Restore experiment",
       "restore",
     );
@@ -791,7 +791,7 @@ function managePlan(kind) {
   const title = edit
     ? "Edit plan"
     : kind === "archive"
-      ? "Archive experiment"
+      ? "Delete experiment"
       : "Restore experiment";
   panel(
     title,
@@ -802,7 +802,7 @@ function managePlan(kind) {
       : "<p>" +
         escape(active.title) +
         (kind === "archive"
-          ? " will stay visible as a read-only record."
+          ? " will move to Deleted. Its record and signatures are kept, and you can restore it."
           : " will reopen for changes.") +
         "</p>") +
       area("reason", "Reason") +
@@ -848,7 +848,7 @@ function workflowStep(i) {
               : "") +
             errors(),
       (teamGateway
-        ? button("archivePlan", r.archived ? "Restore…" : "Archive…") +
+        ? button("archivePlan", r.archived ? "Restore experiment…" : "Delete experiment…") +
           (r.sourceType === "snapshot" && r.editable ? button("editPlan", "Edit plan…") : "")
         : "") +
         (publish ? button("publish", "Save promises to Google Doc") : "") +

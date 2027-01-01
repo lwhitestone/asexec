@@ -263,6 +263,12 @@ async def check(root, command, url, account):
         await page.fill("#reason", "Review later")
         await page.click("#save")
         await page.locator("#nextTask", has_text="Restore").wait_for()
+        # A deleted experiment leaves the list but stays under Deleted.
+        await page.click("#home")
+        listed = page.locator(f'tr[data-id="{rid}"]')
+        assert await listed.count() == 0
+        await page.select_option("#scope", "deleted")
+        await listed.click()
         await page.click("#nextTask")
         await page.fill("#reason", "Continue review")
         await page.click("#save")

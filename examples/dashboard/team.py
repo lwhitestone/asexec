@@ -623,9 +623,12 @@ TOOLS = {
         "To update at once use updateSource with url and operationId only. "
         "For pasted text use updatePlan with previousPlan (old plan hash), source and reason. "
         "Both match one open experiment by source, without run or revision, and reset signatures "
-        "and evidence. updateSource replaces promises for review. For a title change, archive or "
-        "restore use run, revision and reason. publish appends the promises to the linked Doc, "
-        "where everyone with access can read them. Ask the user first.",
+        "and evidence. updateSource replaces promises for review. For a title change use "
+        "updatePlan with run, revision and reason. To delete an experiment use archive with run, "
+        "revision and reason. It moves to Deleted, its record is kept, and restore brings it "
+        "back. Deleted experiments are listed by get_screen with screen=archive. publish appends "
+        "the promises to the linked Doc, where everyone with access can read them. Ask the user "
+        "first for archive and publish.",
     ),
     "create_experiment": (
         ("snapshot", "addPlan", "document", "extract"),
