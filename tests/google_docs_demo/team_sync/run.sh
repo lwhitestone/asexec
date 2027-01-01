@@ -6,9 +6,10 @@ here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/../../.."
 case "${1:-}" in
   SETUP) [ $# = 1 ] || { echo "SETUP takes no options." >&2; exit 2; }; exec bash "$here/setup_check.sh" ;;
+  PRACTICE) [ $# = 1 ] || { echo "PRACTICE takes no options." >&2; exit 2; }; exec bash "$here/practice_check.sh" ;;
   MCP|UI) script=replay.py ;;
   IMPORT) script=import_check.py ;;
-  *) echo "Usage: bash $0 MCP|UI [--short] [--headed] [--out NEW_PATH] [--handoffs] | SETUP | IMPORT [--doc LINK [--write-doc]]" >&2; exit 2 ;;
+  *) echo "Usage: bash $0 MCP|UI [--short] [--headed] [--out NEW_PATH] [--handoffs] | SETUP | PRACTICE | IMPORT [--doc LINK [--write-doc]]" >&2; exit 2 ;;
 esac
 command -v uv >/dev/null || { echo "Install uv first." >&2; exit 1; }
 unset PYTHONPATH VIRTUAL_ENV

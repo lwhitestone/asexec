@@ -4,6 +4,7 @@ set -euo pipefail
 umask 077
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$repo"
+source scripts/practice_tools.sh
 base="${ASEXEC_HOME:-$HOME/.asexec/claude}"
 port="${ASEXEC_PORT:-8788}"
 key="$HOME/.asexec/host/anthropic.token"
@@ -49,7 +50,7 @@ case "${1:-}" in
         bash "$repo/scripts/claude.sh" start
         bash "$repo/scripts/claude.sh" connect
         echo "Dashboard: $url (copy the sign-in code with: bash scripts/claude.sh code)"
-        echo 'Reopen Claude Code in this folder, trust it if asked, then check /mcp for asexec.'
+        echo 'Quit Claude Code and run: bash scripts/claude.sh open. Trust the folder if asked.'
         ;;
     init)
         command -v uv >/dev/null || fail 'Install uv first.'
@@ -139,6 +140,14 @@ print(json.dumps(dict(type="http", url=sys.argv[1], headersHelper=shlex.join(sys
         echo 'Created new codes for 30 days. Copy yours with: bash scripts/claude.sh code'
         echo 'In Claude Code, open /mcp and reconnect asexec.'
         ;;
+    open)
+        # Practice people are fictional, so the agent may act for them without asking each time.
+        [[ -f "$workspace/storage.json" ]] || fail 'Run bash scripts/claude.sh setup first.'
+        if [[ -d "$workspace/fake-signers" ]]; then
+            exec claude "${@:2}" --allowedTools "$CLAUDE_PRACTICE_TOOLS"
+        fi
+        exec claude "${@:2}"
+        ;;
     headers)
         [[ ! -t 1 ]] || fail 'Claude Code runs this to connect. It prints a secret.'
         printf '{"Authorization":"Bearer %s"}\n' "$(<"$base/agent.code")"
@@ -146,7 +155,7 @@ print(json.dumps(dict(type="http", url=sys.argv[1], headersHelper=shlex.join(sys
     checkpoint) team checkpoint --out "$base/checkpoint.json"; echo "$base/checkpoint.json" ;;
     verify) team verify-checkpoint "${2:?Give the file read back from the Artifact}" ;;
     *)
-        echo 'Usage: bash scripts/claude.sh setup [--team "Your Name"] | start | stop | restart | status | code | renew | checkpoint | verify FILE' >&2
+        echo 'Usage: bash scripts/claude.sh setup [--team "Your Name"] | open | start | stop | restart | status | code | renew | checkpoint | verify FILE' >&2
         exit 2
         ;;
 esac

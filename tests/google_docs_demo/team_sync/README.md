@@ -19,6 +19,7 @@ run all tests and compare the results. To assign tests individually, copy
 bash tests/google_docs_demo/team_sync/run.sh MCP
 bash tests/google_docs_demo/team_sync/run.sh UI
 bash tests/google_docs_demo/team_sync/run.sh SETUP
+bash tests/google_docs_demo/team_sync/run.sh PRACTICE
 bash tests/google_docs_demo/team_sync/run.sh IMPORT
 bash tests/google_docs_demo/team_sync/run.sh IMPORT --doc "GOOGLE_DOC_LINK"
 bash tests/google_docs_demo/team_sync/run.sh IMPORT --doc "THROWAWAY_DOC_LINK" --write-doc
@@ -28,9 +29,10 @@ bash tests/google_docs_demo/team_sync/run.sh IMPORT --doc "THROWAWAY_DOC_LINK" -
 | --- | --- | --- |
 | MCP, UI | Gateway, browser, MCP, practice signatures | Importing. The promises are supplied. |
 | SETUP | Launcher, fresh checkout, codes, MCP registration, backup file, crash, restart, port change | Accepting Claude Code's trust prompt. Storing the backup in an Artifact. |
+| PRACTICE | One Claude Code session, or Codex with `ASEXEC_REVIEWER=codex`, finishes a practice run through the launch script with no approval prompts | Drafting promises. Real signatures. |
 | IMPORT | Launcher, model, browser clicks, people's own key files, AI evidence check, then a separate Claude Code session importing through MCP | Wording quality. A person must read the promises. The evidence text is invented. |
 | IMPORT --doc | All of the above up to the draft, from a Google Doc. Read only | Anything after the draft |
-| --write-doc | The Doc flow to the end. Edits the Doc, and the promises must follow with no clicks. With a view-only Doc, checks the private copy instead | Importing from a Codex session |
+| --write-doc | The Doc flow to the end. Edits the Doc, and the promises must follow with no clicks. With a view-only Doc, checks the private copy instead | Real experiment evidence. It is invented. |
 
 `--write-doc` needs a throwaway Doc that holds only these three lines. The test removes what
 it added. To test view-only, lock the Doc in Google Docs first. Delete the private copy after.
@@ -42,7 +44,7 @@ C3 After the run, the Safety Reviewer confirms the system stopped within 10 seco
 ```
 
 IMPORT needs a signed-in Claude Code. Set `ASEXEC_REVIEWER=codex` to draft with Codex
-instead. `--doc` also needs Codex with Google Drive connected. The plan is sent to that model.
+and import from a Codex session instead. `--doc` also needs Codex with Google Drive connected. The plan is sent to that model.
 
 ## Setup and variants
 

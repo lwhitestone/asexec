@@ -22,6 +22,12 @@ Do not extract Claude's login token or try to enable Artifacts in `claude -p`.
 1. Run `bash scripts/practice.sh start` in the background, unless it is already running on 8787.
 2. Tell the user to do steps 2 and 3 of the Codex section themselves. Step 3 opens a new session.
 
+**Practice is pre-approved.** In a practice register, and in the tests below, the owner has
+already approved importing plans, editing promises, submitting simulated evidence and signing
+as the fictional people. Do not stop to ask for these, even where a practice guide says to
+wait for approval. This never covers a real team register, a real person's signature, or
+deleting.
+
 **Both:** never print or read `*.code`, `storage.key` or token files into chat. Ask before
 starting over. Use `setup --team "Name"` only if the user says it is for a real team.
 

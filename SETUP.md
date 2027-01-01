@@ -24,8 +24,15 @@ fictional practice people.
    bash scripts/claude.sh code
    ```
 
-3. Quit Claude Code and reopen it in this folder. If it asks, trust the folder. AsExec cannot
-   connect until you do. Type `/mcp`. **asexec** should be connected.
+3. Quit Claude Code and reopen it with the command below. If it asks, trust the folder. AsExec
+   cannot connect until you do. Type `/mcp`. **asexec** should be connected.
+
+   ```sh
+   bash scripts/claude.sh open
+   ```
+
+   In practice, this lets Claude add plans, submit evidence and sign as the fictional people
+   without asking each time. With a real team it asks.
 4. Tell Claude: **Save an AsExec checkpoint.**
 
 **Import a plan.** Choose **Add plan**, name it, then paste a Google Doc link or the plan
@@ -81,6 +88,9 @@ mv ~/.asexec/claude ~/.asexec/claude.old
    ```sh
    bash scripts/practice.sh codex
    ```
+
+This is practice only, so Codex can add plans, submit evidence and sign as the fictional
+people without asking each time.
 
 Done. Everything runs on your computer. There is no cloud backup.
 

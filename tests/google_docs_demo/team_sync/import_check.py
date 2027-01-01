@@ -55,6 +55,7 @@ class Flow:
         self.rid = self.doc_text = self.doc_now = None
         self.editable = True
         self.passed = []
+        self.agent = "Codex" if os.environ["ASEXEC_REVIEWER"] == "codex" else "Claude Code"
 
     def ok(self, step):
         self.passed.append(step)
@@ -120,21 +121,27 @@ class Flow:
         self.ok("Real public keys enrolled and approved")
 
     def agent_import(self, plan):
-        """Have a separate Claude Code session import through MCP, as people do."""
-        token = (self.out / "home/agent.code").read_text().strip()
-        server = dict(
-            type="http",
-            url=self.url + "/mcp",
-            timeout=1_800_000,  # as scripts/claude.sh sets it
-            headers={"Authorization": "Bearer " + token},
-        )
-        config = self.out / "mcp.json"
-        config.write_text(json.dumps(dict(mcpServers=dict(asexec=server))))
+        """Have a separate agent session import through MCP, as people do."""
         prompt = "Use asexec to add a plan titled Agent import from the text below, verbatim."
         prompt += " Let AsExec draft the promises. Do nothing else.\n\n" + plan
-        command = ["claude", "-p", prompt, "--mcp-config", str(config), "--strict-mcp-config"]
-        command += ["--allowedTools", "mcp__asexec"]
         env = {k: v for k, v in os.environ.items() if k not in ("CLAUDECODE", "CLAUDE_EFFORT")}
+        if self.agent == "Codex":
+            # Use the real script, so its approval setting is what gets tested.
+            (self.out / "home/.practice").touch()
+            env.update(ASEXEC_HOME=str(self.out / "home"), ASEXEC_PORT=self.url.rsplit(":", 1)[1])
+            command = ["bash", str(Path.cwd() / "scripts/practice.sh"), "codex", "exec"]
+            command += ["--skip-git-repo-check", "--sandbox", "read-only"]
+            command += ["--cd", str(self.out), prompt]
+        else:
+            # The same settings as scripts/claude.sh. A longer time limit here would hide timeouts.
+            token = (self.out / "home/agent.code").read_text().strip()
+            server = dict(
+                type="http", url=self.url + "/mcp", headers={"Authorization": "Bearer " + token}
+            )
+            config = self.out / "mcp.json"
+            config.write_text(json.dumps(dict(mcpServers=dict(asexec=server))))
+            command = ["claude", "-p", prompt, "--mcp-config", str(config), "--strict-mcp-config"]
+            command += ["--allowedTools", "mcp__asexec"]
         reply = subprocess.run(
             command,
             cwd=self.out,
@@ -145,7 +152,7 @@ class Flow:
             timeout=1800,
         )
         (self.out / "agent.txt").write_text(reply.stdout + reply.stderr)
-        check(reply.returncode == 0, f"Claude Code failed: {reply.stdout[-500:]}")
+        check(reply.returncode == 0, f"{self.agent} failed: {reply.stdout[-500:]}")
 
     async def add_plan(self, plan):
         doc = self.args.doc
@@ -199,7 +206,7 @@ class Flow:
         # These people have no keys here, so nothing may be requested yet.
         sent = [p["id"] for p in saved["rows"] if p.get("promiseRequest")]
         check(not sent, f"Requested {sent} from people without approved keys")
-        self.ok(f"Claude Code imported through MCP, {result['promises']} promises in {seconds} s")
+        self.ok(f"{self.agent} imported through MCP, {result['promises']} promises in {seconds} s")
         return dict(result, seconds=seconds)
 
     async def check_plan(self, page, plan):
