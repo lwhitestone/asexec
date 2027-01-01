@@ -579,6 +579,7 @@ function nextTask(r) {
         "Review deletion",
         "delete",
         deletion,
+        mine ? "" : "waiting",
       );
   }
   const people = new Set(
@@ -610,8 +611,8 @@ function nextTask(r) {
   if (!r.runRecord && r.pre)
     return r.readyCheck
       ? task(
-          "Ready to run",
-          "Run the experiment outside AsExec. Return here when it finishes.",
+          "Run the experiment",
+          "Run it outside AsExec. When it ends, come back and record it.",
           "Record completed run",
           7,
         )
@@ -661,7 +662,7 @@ function nextTask(r) {
           ? "Sign each promise you agree to."
           : "Check each outcome and its evidence before signing.") +
         (others ? " " + quantity(others, "other signature") + " pending." : ""),
-      "Review & sign",
+      "Sign " + quantity(mine, promise ? "promise" : "evidence item"),
       promise ? 3 : phase === "before" ? 5 : 8,
     );
   }
@@ -674,17 +675,18 @@ function nextTask(r) {
         " need" +
         (missing === 1 ? "s" : "") +
         " evidence",
-      "Enter each outcome and observation. Saving requests signatures.",
-      "Record evidence",
+      "Say what happened. AsExec then asks the signers to sign.",
+      "Record evidence for " + quantity(missing, "promise"),
       phase === "before" ? 4 : 7,
     );
   }
   if (pending.length) {
-    const n = new Set(pending.map((s) => s.name)).size;
     return task(
-      "Waiting for " + quantity(n, "person") + " to sign",
-      quantity(pending.length, kind + " signature") + " pending. You have nothing to sign.",
-      "Review pending signatures",
+      "Waiting for " + nameList(pending.map((s) => s.name)),
+      "To speed it up, ask them to open AsExec and sign.",
+      "See what’s unsigned",
+      "waiting",
+      null,
       "waiting",
     );
   }
@@ -724,24 +726,104 @@ function guidance(next) {
   return (
     '<div class="guidance ' +
     next.tone +
-    '"><strong>' +
-    escape(next.title) +
-    "</strong><span>" +
+    '">' +
+    (next.title ? "<strong>" + escape(next.title) + "</strong>" : "") +
+    "<span>" +
     escape(next.hint) +
     "</span></div>"
   );
 }
-function workflowBar(next) {
+function nameList(names) {
+  const unique = [...new Set(names)];
+  const shown = unique.length > 3 ? [...unique.slice(0, 2), unique.length - 2 + " others"] : unique;
+  return shown.length > 1 ? shown.slice(0, -1).join(", ") + " and " + shown.at(-1) : shown.join("");
+}
+// One headline, what is missing, and who has to act. Gates come from the server's checks.
+function experimentStatus(r, next) {
+  const ended = !!r.runRecord;
+  const rows = r.rows.filter((p) => p.phase === (ended ? "post" : "before"));
+  const unassigned = count(r.rows, (p) => !p.signers.length);
+  const unrecorded = count(rows, (p) => !p.note);
+  const unsigned =
+    count(allSigners(r), (s) => s.status !== "approved") +
+    rows.filter((p) => p.note).reduce((n, p) => n + count(p.signers, (s) => !s.result), 0);
+  const missing = [
+    unassigned && quantity(unassigned, "signer name"),
+    unsigned && quantity(unsigned, "signature"),
+    unrecorded && quantity(unrecorded, "evidence item"),
+  ].filter(Boolean);
+  const todo = missing.length ? "Still missing: " + missing.join(", ") : next.title;
+  const [tone, headline, why] = r.archived
+    ? ["later", "Deleted", "The record is kept"]
+    : r.stopped
+      ? ["failed", "Stopped", next.title]
+      : ended && !r.pre
+        ? ["failed", "Problem with this run", next.title]
+        : r.sourceChanged
+          ? ["incomplete", ended ? "Run ended. Not finished yet" : "Don’t run yet", "The plan changed"]
+          : r.post
+            ? ["passed", "All done", "The run ended and everything is signed"]
+            : r.simulationComplete
+              ? ["later", "Practice done", "Simulated evidence only. No experiment ran"]
+              : r.imported
+                ? ["later", "Saved record", "Imported from an earlier register"]
+                : ended
+                  ? ["incomplete", "Run ended. Not finished yet", todo]
+                  : r.pre && r.readyCheck
+                    ? ["passed", "OK to run now", "Everything needed before the run is done"]
+                    : r.pre
+                      ? ["incomplete", "Almost ready", "Only the final check is left"]
+                      : ["incomplete", "Don’t run yet", todo];
+  const waiting = r.rows.flatMap((p) =>
+    p.signers.filter((s) => s.packets && Object.keys(s.packets).length && s.name !== operator),
+  );
+  const mine = next.tone !== "waiting" && next.step !== "checks" && !r.archived;
   return (
-    '<section class="workflow" aria-label="Next step"><span class="next-label">Next</span>' +
+    '<button class="status ' +
+    tone +
+    '" data-check="0" data-pre="' +
+    !!r.pre +
+    '" data-post="' +
+    !!r.post +
+    '" title="See every check"><strong>' +
+    headline +
+    "</strong><span>" +
+    escape(why) +
+    "</span><span><b>You:</b> " +
+    escape(mine ? (next.label === "Record completed run" ? next.title : next.label) : "Nothing to do") +
+    "</span><span><b>Others:</b> " +
+    escape(
+      waiting.length ? nameList(waiting.map((s) => s.name)) + " must sign" : "Nothing to do",
+    ) +
+    "</span></button>"
+  );
+}
+function workflowBar(next) {
+  const act = next.tone !== "waiting" && next.step !== "checks";
+  // The button already says it all for signing and recording evidence.
+  const plain = !next.tone && /^(Sign \d|Record evidence|View final)/.test(next.label);
+  return (
+    '<section class="workflow' +
+    (act ? " act" : "") +
+    '" aria-label="Next step"><span class="next-label">' +
+    (!act
+      ? "Nothing for you to do"
+      : next.label === "Record completed run"
+        ? "Run it, then click"
+        : "Do this now") +
+    "</span>" +
     '<div id="nextReason">' +
-    guidance(next) +
+    guidance(plain ? { ...next, title: "" } : next) +
     (active?.sourceStatus?.error && !active.sourceChanged
       ? '<p class="alert">' + escape(active.sourceStatus.error) + "</p>"
       : "") +
     "</div>" +
-    '<button id="nextTask" aria-describedby="nextReason" class="primary">' +
+    '<button id="nextTask" aria-describedby="nextReason" class="' +
+    (act ? "primary" : "secondary") +
+    '"><span>' +
     escape(next.label) +
+    "</span>" +
+    (act ? '<span aria-hidden="true">→</span>' : "") +
     "</button>" +
     "</section>"
   );

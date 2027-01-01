@@ -51,8 +51,8 @@ keys outside the gateway and submit signed receipts. Both paths verify the submi
 decision against the registered public key. Anyone with a practice grant has
 administrator access, so a practice signature cannot prove a real person's identity.
 
-**What the statuses mean.** Ready to run needs the current promises and all required
-before-run evidence verified. Fully complete waits for a recorded run and the required
+**What the statuses mean.** OK to run now (Ready to run) needs the current promises and all required
+before-run evidence verified. All done (Fully complete) waits for a recorded run and the required
 after-run evidence. The video follows one promise. The tester signs the promise
 before the simulation and the shutdown log afterward. The quickstart adds an
 emergency stop test, so it has two promises and four signed decisions.
@@ -79,12 +79,12 @@ The Google Docs preview below uses a separate, self-reported identity.
 workspace. Each title names an action and the object or trigger that matters.
 Open the row for the full promise. **Preview draft** compares alternative
 wording and simulated evidence with the original record. Decisions stay with
-the exact text reviewed by each signer. The dashboard derives **Next** from that register and the selected
+the exact text reviewed by each signer. The dashboard derives the next step from that register and the selected
 person. A blocker opens the step to resolve it. Otherwise, review your own
 assignments or see who still needs to sign. After each decision, the next
 assignment opens automatically. After the last approval, the dashboard opens
 the evidence form if needed or shows the next action. Click anywhere in
-**Next** to continue. While waiting, use **Review pending signatures** to
+the blue panel to continue. While waiting, use **See what’s unsigned** to
 see who owes which signature and send an in-app reminder.
 When a linked plan changes before the run, the promises update by themselves about a
 minute after the last edit and new signatures are requested. Earlier signatures and evidence stay in history.
@@ -109,7 +109,7 @@ to every register. Ready to run requires all promise signatures and verified
 evidence before the run. Fully complete adds a recorded finish and verified
 evidence after the run. Experiment history preserves each version and decision.
 
-Opening your highlighted row or choosing **Review & sign** shows the same
+Opening your highlighted row or clicking the blue button shows the same
 promise and source. Evidence decisions
 also show the recorded outcome and observation. **More details** contains
 request information, other assignments and the exact signing record.

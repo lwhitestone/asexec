@@ -113,12 +113,14 @@ def check(base, url):
             }""")
             assert not problems, problems
 
-        def next_action(label):
-            assert p.inner_text("#nextTask") == label
-            assert p.locator(".workflow button.primary").count() == 1
+        def next_action(label, act=True):
+            assert p.inner_text("#nextTask span:first-child").startswith(label)
+            # Blue only when this person has something to do.
+            assert p.locator(".workflow button.primary").count() == act
+            assert p.locator(".workflow.act").count() == act
             assert p.get_attribute("#nextTask", "data-hint") == "W"
             assert p.evaluate("""() => {
-                const status = document.querySelector('.gates').getBoundingClientRect();
+                const status = document.querySelector('.status').getBoundingClientRect();
                 const action = document.querySelector('#nextTask').getBoundingClientRect();
                 return status.right <= action.left || status.bottom <= action.top;
             }""")
@@ -190,7 +192,7 @@ def check(base, url):
             # The import requests the signatures. Nobody has to ask for them.
             w("#openSigning")
             close()
-            next_action("Review & sign")
+            next_action("Sign ")
             assert not p.locator("[data-stage]").count()
             step(2)
             w("#openSigning")
@@ -374,10 +376,9 @@ def check(base, url):
                             "P1" if order == "ascending" else "P3"
                         )
             p.reload()
-            w(".gate.incomplete .completion.wait")
-            status_colors()
-            assert p.locator(".gate.later .completion.neutral").count() == 1
-            assert p.locator(".gate.later").count() == 1
+            w(".status.incomplete")
+            assert "Don’t run yet" in p.inner_text(".status")
+            assert "Still missing" in p.inner_text(".status")
             assert "3 seconds" in p.get_attribute("#refresh", "title")
             row(2)
             assert "Check the alarm." in p.inner_text("blockquote")
@@ -440,9 +441,8 @@ def check(base, url):
             close()
             c("#checks")
             close()
-            for i in (0, 1):
-                c('[data-check="' + str(i) + '"]')
-                close()
+            c(".status")
+            close()
             assert not p.locator("#queue").count()
             c("#add")
             fill("#text", "Test added duty")
@@ -480,7 +480,7 @@ def check(base, url):
             c("#decideDelete")
             decide()
             assert p.locator(".removed").count() == 1
-            next_action("Review & sign")
+            next_action("Sign ")
             # Nobody reviewed the automatic requests, so history must not claim an approval.
             assert not p.evaluate("active.events.some(e=>e.kind==='approval')")
             step(2)
@@ -496,7 +496,7 @@ def check(base, url):
             c("#reviewDetails > summary")
             w("#rowHistory")
             close()
-            next_action("Review & sign")
+            next_action("Sign ")
             key("w")
             w("#approveOne")
             assert p.is_visible(".panelend #edit")
@@ -604,7 +604,6 @@ def check(base, url):
             c("#finishNow")
             c("#beginPost")
             w("#noteP3")
-            status_colors()
             c("#requestBatch")
             assert "P3" in p.inner_text("#error")
             assert not p.locator("#fill").count()
@@ -621,8 +620,8 @@ def check(base, url):
             assert "1 of 1 evidence signatures" in p.inner_text("#drawer")
             close()
             assert p.evaluate("active.post && active.rows[2].record.simulated")
-            status_colors()
-            next_action("View final report")
+            assert "All done" in p.inner_text(".status")
+            next_action("View final report", act=False)
             c("#nextTask")
             assert p.inner_text("#panelTitle") == "Final report"
             c("#reportHistory")
@@ -705,7 +704,7 @@ def check(base, url):
                 fill("#note", note)
                 c("#save")
                 hidden()
-                next_action("Review pending signatures")
+                next_action("See what’s unsigned", act=False)
                 assert not p.locator("#queue").count()
                 for selector in (".next-label", ".guidance strong", ".guidance span"):
                     box = p.locator(selector).bounding_box()

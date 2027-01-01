@@ -328,7 +328,7 @@ function portfolio() {
     ["var(--todo)", "#087450", "var(--todo)", "#087450"][i],
   ]);
   main.innerHTML = `
-        <h1>Experiments (${kept.length})</h1><p class="sub">${managed ? "Open an experiment and follow Next. For a new experiment, choose Add plan." : "Each experiment counts once, under its current stage."} All times UTC.</p>
+        <h1>Experiments (${kept.length})</h1><p class="sub">${managed ? "Open an experiment and click the blue button. For a new experiment, choose Add plan." : "Each experiment counts once, under its current stage."} All times UTC.</p>
         <div class="stats">${items.map(([name, n, color]) => `<div class="stat"><div class="flex"><span class="dot" style="background:${color}"></span>${name}</div><strong>${n}</strong></div>`).join("")}</div>
         <div class="box"><div class="tools"><h2>All runs</h2><div class="actions">${search}
         <select id="scope" aria-label="Filter runs"><option value="all">All stages</option>${Object.entries(
@@ -698,8 +698,7 @@ function detail() {
     : "";
   main.innerHTML = `<div class="heading"><div class="title"><h1 class="clip" title="${escape(r.title)}">${escape(r.title)}</h1>
         ${sub("Register v" + r.version + " · " + notice)}${draft ? button("previewDraft", "Preview draft") : ""}${r.managed ? button("planInfo", "Plan") : ""}</div>
-        <div class="gates" role="group" aria-label="Status"><span class="status-label">Status</span>${gates.map(([title, yes, info], i) => `<button title="${i ? "See evidence and signatures required after the run" : "See evidence and signatures required before the run"}" class="gate ${yes ? "passed" : i && !r.finished ? "later" : "incomplete"}" data-check="${i}"><div style="text-align:left"><b>${title}</b><small>${info}</small></div>${flag(yes, i && !r.finished)}</button>`).join("")}</div>
-        ${next ? workflowBar(next) : ""}</div><div class="box"><div class="tools"><div class="filters">${Object.entries(
+        ${next ? experimentStatus(r, next) + workflowBar(next) : `<div class="gates" role="group" aria-label="Status"><span class="status-label">Status</span>${gates.map(([title, yes, info], i) => `<button title="${i ? "See evidence and signatures required after the run" : "See evidence and signatures required before the run"}" class="gate ${yes ? "passed" : i && !r.finished ? "later" : "incomplete"}" data-check="${i}"><div style="text-align:left"><b>${title}</b><small>${info}</small></div>${flag(yes, i && !r.finished)}</button>`).join("")}</div>`}</div><div class="box"><div class="tools"><div class="filters">${Object.entries(
           {
             all: "All promises",
             before: "Before run",

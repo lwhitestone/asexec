@@ -474,7 +474,7 @@ class Flow:
         check(run["pre"] and run["post"], f"Not complete: {run['blockers']}")
         self.ok("Fully complete")
         page = await self.login(self.lead)
-        await page.locator(".gate.passed").nth(1).wait_for()
+        await page.locator(".status[data-post=true]").wait_for()
         await page.screenshot(path=self.out / "complete.png", full_page=True)
         await page.context.close()
 

@@ -67,13 +67,13 @@ No email is sent. No button launches an experiment.
 | Before run | Check the status for missing decisions or evidence. | After all promises are signed, enter each required outcome and observation. **Save & request signatures** submits the report. The agent checks team evidence. Assigned signers review and sign. Readiness updates automatically. |
 | After run | Choose **Record completed run** and enter the reference and UTC finish time. Earlier promises and evidence are locked. | Record the remaining evidence and request signatures. Verification runs automatically. |
 
-Open an experiment. Read **Status** on the left and follow **Next** on the right.
-Click anywhere in **Next** or press **W**. After each approval the next
+Open an experiment. Read the status on the left and click the blue button on the right,
+or press **W**. After each approval the next
 assignment opens. After the last one, the dashboard opens the evidence
 form if needed or shows the updated status and next action. In a window, the primary action stays at the bottom
-right. **Review & sign** opens your first assignment. If prompted, use **Choose
+right. The blue **Sign** button opens your first assignment. If prompted, use **Choose
 private key** on your device. Signing always takes a separate decision.
-When others need to sign, **Review pending signatures** lists the people,
+When others need to sign, **See what’s unsigned** lists the people,
 promises and request times. **Send reminders** records an in-app reminder
 for the outstanding requests. It appears in the signer's dashboard until
 the request is resolved or replaced. No email is sent.
@@ -81,13 +81,13 @@ Once the work is complete, **View final report** shows both sets of checks
 and links to **Experiment history**. Imported records open for review. Start a
 new revision only when you need new signatures.
 
-Opening your highlighted row or choosing **Review & sign** shows the same
+Opening your highlighted row or clicking the blue button shows the same
 promise and source. Evidence decisions
 also show the recorded outcome and observation. **More details** contains
 request information, other assignments and the exact signing record.
 Use **Approve & sign** or press **A** to sign one item.
 
-**Review & sign** lists your assignments first. Press **Q** to see requests. Your assignments appear first with a blue stripe and **Yours**. After sorting, choose **All promises** to return to that order. The
+The blue button lists your assignments first. Press **Q** to see requests. Your assignments appear first with a blue stripe and **Yours**. After sorting, choose **All promises** to return to that order. The
 source opens automatically when it fits. A progress message means the decision is still pending.
 Choose **Approve & sign** or
 **Decline** on one item at a time. Each decision is saved and verified

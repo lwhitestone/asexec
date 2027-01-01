@@ -40,13 +40,14 @@ self-reported. Only the appropriate key can sign. A retried operation ID in
 the same account and channel must match the original payload and must never
 repeat a committed change. See [storage and audit](../dashboard/README.md#storage-and-audit).
 
-On each managed experiment, separate **Status** from **Next**. Keep both
-completion indicators visible and give the next action one prominent button.
+On each managed experiment, separate the status from the next step. The status is one
+headline with what is missing, what you must do and who else must act. Give the next
+action one prominent blue button. Use blue only when this person can act.
 The selected person and the verified register determine that action for all roles.
 Explain blocking conditions, open the relevant item, and preserve explicit
 decisions. Highlight personal requests and list pending counts by person. Open the
 source when it fits. Keep the current item open until verification and saving finish.
-Never report an approval before verification succeeds. The entire **Next** area opens the same action as its button.
+Never report an approval before verification succeeds. The entire next-step area opens the same action as its button.
 Advance after each approval. After the last approval, open any required
 evidence form or show the updated register. Record who sent an in-app reminder,
 when, and which people and request IDs it targets. Hide resolved reminders.
@@ -56,7 +57,7 @@ Keep primary actions on the right of the page or in the window footer. Use
 text along with color. Imported experiments open for inspection. Never start
 a new revision just by opening a report.
 
-Opening your highlighted row or choosing **Review & sign** shows the same
+Opening your highlighted row or clicking the blue button shows the same
 promise and source. Evidence decisions
 also show the recorded outcome and observation. **More details** contains
 request information, other assignments and the exact signing record.

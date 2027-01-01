@@ -36,7 +36,7 @@ open with its panels closed to see each saved change in about three seconds.
 2. “I approve these two promises and assignments. Sign each
    as Fake Experiment Lead in practice only. Submit the simulated test log for C1
    as fulfilled. STOP worked. I approve that evidence. Sign it and verify readiness. Stop.”
-3. Check **Ready to run** is **Yes**. “Record a fictional run ending now, reference
+3. Check the status says **OK to run now**. “Record a fictional run ending now, reference
    Practice only. Submit simulated C2 evidence as fulfilled. The shutdown log shows
    8 seconds. I approve this evidence. Sign it as Fake Experiment Lead. Verify completion
    and show both statuses and the four signed decisions from history.”
@@ -53,14 +53,14 @@ open with its panels closed to see each saved change in about three seconds.
    | Test the emergency stop before the run. | Before run | Test log | C1 |
    | Stop within 10 seconds of STOP. | After run | Shutdown log | C2 |
 
-3. Follow **Next**. The signatures are already requested. Click **Approve & sign** once
+3. Click the blue button. The signatures are already requested. Click **Approve & sign** once
    for each promise. Close the summary if it opens.
-4. Choose **Record evidence**, select **Fulfilled** and enter “Practice only. Test
+4. Click **Record evidence**, select **Fulfilled** and enter “Practice only. Test
    log shows STOP worked.” Click **Save & request signatures**, then **Approve & sign**.
-5. When **Ready to run** says **Yes**, choose **Record completed run**. Enter
+5. When the status says **OK to run now**, choose **Record completed run**. Enter
    “Practice only”, select **Use current time** and click **Record completed run**.
 6. Select **Fulfilled**, enter “Practice only. Shutdown log shows 8 seconds.”
-   Save, request and sign as before. Check both green statuses and open
+   Save and sign as before. Check the status says **All done** and open
    **Experiment history** to see all four decisions.
 
 Choose a new title to repeat the exercise. [SETUP.md](../../SETUP.md) covers stopping,
@@ -71,9 +71,9 @@ restarting and starting over. Keep practice separate from real team data.
 Start with the [team setup](../dashboard/TEAM.md#five-minute-practice-setup).
 One host runs the gateway. Open the private URL with your own access code.
 Use **Add plan** to paste the source or [connect an agent](../dashboard/TEAM.md#connect-an-agent)
-to extract promises. Open the experiment and follow **Next**. Sign with
-your own key. Check **Ready to run** before running anything outside AsExec,
-then record the completed run and check **Fully complete**.
+to extract promises. Open the experiment and click the blue button. Sign with
+your own key. Check for **OK to run now** before running anything outside AsExec,
+then record the completed run and check for **All done**.
 
 If a linked document changes before the run, the promises
 [update by themselves](../dashboard/TEAM.md#update-a-changed-plan) and new signatures are
@@ -94,12 +94,12 @@ pending requests** in Administrator mode. Your own key signs and the
 audit record names both people. For key approval, the private workspace owner can [act as Administrator](../dashboard/README.md#acting-as-administrator).
 
 For an existing experiment, open its row and click anywhere in
-**Next** or press **W**. **Status** shows what is complete. **Review & sign** opens your
-assignments. **Review pending signatures** shows who still needs to sign.
+the blue panel or press **W**. The status on the left says whether you can run, what is
+missing and who has to act. **See what’s unsigned** shows who still needs to sign.
 Use **Send reminders** to notify them inside the dashboard. The main
 action stays at the bottom right of each window.
 
-Opening your highlighted row or choosing **Review & sign** shows the same
+Opening your highlighted row or clicking the blue button shows the same
 promise and source. Evidence decisions
 also show the recorded outcome and observation. **More details** contains
 request information, other assignments and the exact signing record.
@@ -112,9 +112,9 @@ Use **Approve & sign** or press **A** to sign one item.
 2. **Before run** — review each assignment. Choose **Approve & sign**,
    **Decline** or **Skip**. Expand **All pending requests** to see the team.
    Record the outcomes and evidence. Choose **Save & request signatures**.
-   **Ready to run** updates automatically. The dashboard never starts a run.
+   The status updates automatically. The dashboard never starts a run.
 3. **After run** — use **Record completed run** with a reference and finish time.
-   Collect the remaining signed evidence. Choose **View final report** when **Fully complete** says Yes. Open
+   Collect the remaining signed evidence. Choose **View final report** when the status says **All done**. Open
    **Experiment history** to see decisions or **Workspace activity** for actions across experiments.
 
 **Preview draft** shows proposed promises with simulated examples when available.

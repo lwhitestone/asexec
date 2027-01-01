@@ -177,11 +177,11 @@ async def check(root, command, url, account):
         assert json.loads(packet["payload"])["title"] == "QA review"
         # Sign only once the open page shows the latest revision. Older ones are refused.
         await page.wait_for_function("(n) => active.revision === n", arg=state["revision"])
-        await page.locator("#nextTask", has_text="sign").wait_for()
+        await page.locator("#nextTask", has_text="Sign 2 promises").wait_for()
         await page.click("#nextTask")
         for _ in range(2):
             await page.click("#approveOne")
-        await page.wait_for_selector(".gate.passed")
+        await page.wait_for_selector(".status[data-pre=true]")
         run = await call("get_experiment", run=rid)
         assert run["pre"] and not run["post"]
         state["revision"] = run["revision"]
@@ -222,7 +222,7 @@ async def check(root, command, url, account):
         assert len([e for e in events if e["kind"] == "decision"]) == 3
         assert {"team browser", "MCP"} <= {e["channel"] for e in events}
         assert (await call("get_activity", offset=0))["total"] >= len(events)
-        await page.locator(".gate.passed").nth(1).wait_for()
+        await page.locator(".status[data-post=true]").wait_for()
         await page.click('tr[data-id="P2"]')
         await page.click("#deleteEvidence")
         await page.fill("#reason", "Withdraw inaccurate time")

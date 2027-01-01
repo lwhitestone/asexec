@@ -197,8 +197,8 @@ async def saved(page, act):
 # Read only rendered HTML. Check both the pill text and the pass styling.
 DOM = """() => ({
   title:document.querySelector('.heading h1')?.textContent,
-  gates:[...document.querySelectorAll('.gate')].map(g=>[g.querySelector('b').textContent,
-      g.querySelector('.completion').textContent,g.classList.contains('passed')]),
+  status:[document.querySelector('.status strong')?.textContent,
+      document.querySelector('.status')?.classList.contains('passed')],
   rows:[...document.querySelectorAll('#body tr[data-id]')].map(r=>({
     id:r.dataset.id, text:r.cells[1].title, note:r.querySelector('.snippet')?.textContent || '',
     names:[3,6].map(i=>[...r.cells[i].querySelectorAll('.signature-name')]
@@ -217,16 +217,17 @@ async def rendered(page, run):
         try:
             same(ui["title"], title, "visible title")
             same(
-                ui["gates"],
-                [
-                    ["Ready to run", "✓ Yes" if run["pre"] else "No", run["pre"]],
-                    [
-                        "Fully complete",
-                        "✓ Yes" if run["post"] else ("No" if run.get("finished") else "Later"),
-                        run["post"],
-                    ],
-                ],
-                "visible gates",
+                ui["status"],
+                ["All done", True]
+                if run["post"]
+                else ["Run ended. Not finished yet", False]
+                if run.get("finished")
+                else ["OK to run now", True]
+                if run["pre"] and run.get("readyCheck")
+                else ["Almost ready", False]
+                if run["pre"]
+                else ["Don’t run yet", False],
+                "visible status",
             )
             same(len(ui["rows"]), len(run["rows"]), "visible row count")
             byid = {p["id"]: p for p in ui["rows"]}
@@ -677,7 +678,7 @@ async def finish():
     same((await screen("promises", open_only=True))["total"], 0, "open promises")
     same((await screen("pending"))["total"], 0, "pending signatures")
     p = watcher if MODE == "MCP" else await open_as(LEAD)
-    await p.locator(".gate.passed").nth(1).wait_for()
+    await p.locator(".status[data-post=true]").wait_for()
     await p.screenshot(path=out / "green.png", full_page=True)
     await p.click("#nextTask")
     await p.locator("#panelTitle", has_text="Final report").wait_for()

@@ -38,9 +38,9 @@ asexec_team serve
 2. In a second terminal, connect one agent using the instructions below.
    Ask it to create a practice register from the sample in this guide.
 3. Open the new experiment. The signature is already requested. Choose
-   **Review & sign**, check the original line and approve the promise. Ask the agent to check **Ready to run**.
+   the blue **Sign** button, check the original line and approve the promise. Ask the agent to check readiness.
 4. In practice only, record a fictional completion time after readiness and
-   a clearly labeled practice reference. Check **Fully complete**. This
+   a clearly labeled practice reference. Check for **All done**. This
    example requires only approval. The dashboard never executes a run.
 5. Open **Experiment history** to see the source, approval, signer and times.
    **Workspace activity** includes other actions and the downloadable audit.
