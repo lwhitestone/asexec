@@ -3,17 +3,14 @@
 set -euo pipefail
 umask 077
 cd "$(git rev-parse --show-toplevel)"
-agent="${ASEXEC_REVIEWER:-claude}"
+case "${1:-}" in
+    codex|claude) agent=$1 ;;
+    *) echo "Pass codex or claude explicitly." >&2; exit 2 ;;
+esac
 mkdir -p "$HOME/.asexec/tests"
 out=$(mktemp -d "$HOME/.asexec/tests/PRACTICE-XXXXXXXX")
 echo "Private test directory $out"
 unset UV_PROJECT_ENVIRONMENT PYTHONPATH VIRTUAL_ENV CLAUDECODE CLAUDE_EFFORT
-export ASEXEC_HOME="$out/home" ASEXEC_PORT
-ASEXEC_PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
-trap 'bash scripts/claude.sh stop >/dev/null 2>&1 || true' EXIT
-bash scripts/claude.sh init
-touch "$ASEXEC_HOME/.practice"
-bash scripts/claude.sh start
 prompt='Use only the asexec MCP server. This is a practice register with fictional people.
 Create an experiment titled Agent practice with kind=snapshot from these two lines:
 C1 Test the emergency stop before the run. Keep the test log.
@@ -24,25 +21,44 @@ Submit simulated evidence for C1, fulfilled: the test log shows STOP worked. Sig
 Verify readiness. Record a fictional run finished now, reference Practice only.
 Submit simulated evidence for C2, fulfilled: the shutdown log shows 8 seconds. Sign it.
 Verify completion. All of this is approved. Do not stop to ask.'
-if [[ "$agent" == codex ]]; then
-    options=(codex exec --sandbox read-only)
-else
-    options=(claude -p)
-fi
-bash scripts/practice.sh "${options[@]}" "$prompt" </dev/null >"$out/agent.txt" 2>&1 ||
-    { tail -5 "$out/agent.txt" >&2; echo "FAIL $agent stopped" >&2; exit 1; }
-PYTHONPATH="$PWD" .venv/bin/python - "$ASEXEC_HOME/register" <<'PY' || { tail -15 "$out/agent.txt" >&2; exit 1; }
+export ASEXEC_REVIEWER="$agent"
+PYTHONPATH="$PWD:$PWD/tests/google_docs_demo/team_sync" uv run --locked --extra team python - "$out" "$agent" "$prompt" <<'PYTHON'
+import socket
+import subprocess
 import sys
+from pathlib import Path
 
 from examples.dashboard.board import Board
+from practice_gateway import PRACTICE, environment, gateway
 
+out, agent, prompt = Path(sys.argv[1]), *sys.argv[2:]
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    port = sock.getsockname()[1]
+options = {
+    "codex": ["exec", "--ephemeral", "--ignore-user-config", "--skip-git-repo-check",
+              "--sandbox", "read-only", "--disable", "shell_tool", "--disable", "apps",
+              "--cd", str(out), "--json"],
+    "claude": ["-p"],
+}
+with gateway(out, port, agent), (out / "agent.txt").open("w") as log:
+    result = subprocess.run(
+        [*PRACTICE, agent, *options[agent], prompt],
+        env=environment(out, port, agent),
+        stdin=subprocess.DEVNULL,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+        timeout=1800,
+    )
+    if result.returncode:
+        sys.exit(f"FAIL {agent} stopped. See private agent.txt")
 # Read the register itself. Never trust the agent's own report.
-runs = Board(sys.argv[1]).view()["runs"]
+runs = Board(out / "home/register").view()["runs"]
 assert len(runs) == 1, f"FAIL {len(runs)} experiments"
 run = runs[0]
 signed = [e for e in run["events"] if e["kind"] == "decision"]
 assert run["pre"] and run["post"], f"FAIL not complete: {run['blockers']}"
 assert len(run["rows"]) == 2 and len(signed) == 4, f"FAIL {len(signed)} signatures, not 4"
 assert all(p["record"]["simulated"] for p in run["rows"]), "FAIL evidence not marked simulated"
-PY
+PYTHON
 echo "PASS $agent completed a practice run: 2 promises, 4 signatures, no approval prompts"

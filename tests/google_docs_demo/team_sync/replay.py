@@ -497,16 +497,28 @@ async def handoff(name, pid, kind, label, packet):
     role = name.replace(" ", "-")
     wrapper = out / ("start-" + role)
     if not wrapper.exists():
+        if args.harness == "codex":
+            launch = (
+                f"""exec codex -c 'mcp_servers.asexec_practice.url="{url}/mcp"' """
+                """-c 'mcp_servers.asexec_practice.bearer_token_env_var="ASEXEC_PRACTICE_ACCESS"'"""
+            )
+        elif args.harness == "claude":
+            config = {
+                "mcpServers": {
+                    "asexec_practice": {
+                        "type": "http",
+                        "url": url + "/mcp",
+                        "headers": {"Authorization": "Bearer ${ASEXEC_PRACTICE_ACCESS}"},
+                    }
+                }
+            }
+            launch = f"exec claude --strict-mcp-config --mcp-config '{json.dumps(config)}'"
+        else:
+            raise ValueError("Select a signing harness explicitly")
         wrapper.write_text(
             '#!/bin/bash\nset -eu\ncd "$(dirname "$0")"\n'
-            + 'export ASEXEC_PRACTICE_ACCESS="$(<'
-            + role
-            + '.code)"\n'
-            + "exec codex -c 'mcp_servers.asexec_practice.url=\""
-            + url
-            + "/mcp\"' "
-            + "-c 'mcp_servers.asexec_practice.bearer_token_env_var=\"ASEXEC_PRACTICE_ACCESS\"' "
-            + '"$@"\n'
+            f'export ASEXEC_PRACTICE_ACCESS="$(<{role}.code)"\n'
+            f'{launch} "$@"\n'
         )
         wrapper.chmod(0o700)
     target = dict(
@@ -737,7 +749,7 @@ async def run():
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument(
         "--short", action="store_true", help="Use the two-line exercise from page one"
     )
@@ -749,7 +761,10 @@ if __name__ == "__main__":
         action="store_true",
         help="Wait for a separate MCP agent to sign each practice packet",
     )
+    parser.add_argument("--harness", choices=["codex", "claude"])
     args = parser.parse_args()
+    if args.handoffs != bool(args.harness):
+        parser.error("Use --handoffs and --harness codex|claude together")
     MODE = args.mode
     if args.handoffs and MODE != "MCP":
         parser.error("--handoffs requires MCP")

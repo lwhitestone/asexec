@@ -372,13 +372,16 @@ MODEL_SECONDS = 1800  # One pass over a long plan can take many minutes.
 
 def ask(prompt, job, schema_type):
     """Every model call starts with a fresh context and no Google access."""
+    reviewer = os.environ.get("ASEXEC_REVIEWER")
+    require(
+        reviewer in ("claude", "codex"),
+        "Choose the active harness explicitly. Set ASEXEC_REVIEWER to codex or claude.",
+    )
     with tempfile.TemporaryDirectory() as tmp:
         schema = Path(tmp) / "schema.json"
         output = Path(tmp) / "proposal.json"
         schema.write_text(json.dumps(schema_type.model_json_schema()))
         history.note("agent request", prompt=prompt, job=job, schema=schema_type.__name__)
-        reviewer = os.getenv("ASEXEC_REVIEWER", "codex")
-        require(reviewer in ("claude", "codex"), "Unknown review provider.")
         if reviewer == "claude":
             result = subprocess.run(
                 [

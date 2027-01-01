@@ -6,6 +6,7 @@ cd "$(dirname "$0")/.."
 source scripts/practice_tools.sh
 base="${ASEXEC_HOME:-$HOME/.asexec/stop-practice}"
 port="${ASEXEC_PORT:-8787}"
+[[ "$port" =~ ^[0-9]+$ ]] || { echo "Invalid practice port." >&2; exit 2; }
 workspace="$base/register"
 url="http://127.0.0.1:$port"
 team() {
@@ -15,8 +16,8 @@ team() {
 case "${1:-}" in
     start)
         if [[ ! -e "$base" && ! -L "$base" ]]; then
-            mkdir -p "$HOME/.asexec"
-            pending=$(mktemp -d "$HOME/.asexec/.stop-practice.XXXXXXXX")
+            mkdir -p "$(dirname "$base")"
+            pending=$(mktemp -d "$base.XXXXXXXX")
             workspace="$pending/register"
             team init --practice
             team grant 'Fake Experiment Lead' --out "$pending/browser.code" >/dev/null

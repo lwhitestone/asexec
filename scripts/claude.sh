@@ -91,7 +91,7 @@ print(json.dumps(dict(type="http", url=sys.argv[1], headersHelper=shlex.join(sys
         # Install exactly what this version of the checkout needs before starting it.
         uv sync --locked --inexact --extra team --quiet
         # Claude drafts promises. Google Doc links are read with the signed-in Codex Drive app.
-        ASEXEC_REVIEWER="${ASEXEC_REVIEWER:-claude}" nohup env -u CLAUDECODE -u CLAUDE_EFFORT \
+        ASEXEC_REVIEWER=claude nohup env -u CLAUDECODE -u CLAUDE_EFFORT \
             .venv/bin/python -m examples.dashboard.team --workspace "$workspace" \
             serve --port "$port" --allow-any-doc >"$base/server.log" 2>&1 </dev/null &
         echo $! >"$base/server.pid"

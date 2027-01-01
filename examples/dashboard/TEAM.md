@@ -322,8 +322,9 @@ wording and references against the new text. Both methods omit `run` and
 `revision` when matching by source.
 
 Live extraction and review of non-simulated evidence require a configured
-model on the host. The default is Codex. Set `ASEXEC_REVIEWER=claude` with
-Claude Code for Claude review. It uses `ANTHROPIC_API_KEY` if set and the signed-in
+model on the host. For manual gateway launches, set `ASEXEC_REVIEWER=codex` in
+Codex or `ASEXEC_REVIEWER=claude` in Claude Code before starting the gateway.
+There is no default provider. Claude Code uses `ANTHROPIC_API_KEY` if set and the signed-in
 subscription otherwise. These steps transmit
 plan or evidence text to that model and may take longer than a local save.
 Only practice identities can submit simulated evidence.

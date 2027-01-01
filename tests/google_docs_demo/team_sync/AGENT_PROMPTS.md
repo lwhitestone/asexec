@@ -9,12 +9,24 @@ the [signer prompt](README.md#use-each-persons-own-agent-for-signatures) and res
 | [Agent 1](#agent-1) | MCP clients | Open dashboard |
 | [Agent 2](#agent-2) | Browser sessions | Read-only MCP queries |
 | [Agent 3](#agent-3) | MCP coordinator and eight independent signing sessions | Open dashboard |
-| [Agent 4](#agent-4) | Real launcher, browser and a Claude Code session | MCP queries and the dashboard |
+| [Agent 4](#agent-4) | Selected launcher, browser and a separate agent session | MCP queries and the dashboard |
+
+## Select the harness explicitly
+
+Use the harness running the assignment. For Codex, set `HARNESS=codex`. For Claude Code,
+set `HARNESS=claude`. There is no default. Do not infer a choice from an installed
+binary, an existing login or an old environment variable. If the harness is unknown
+or unsupported, stop and report BLOCKED. Never switch clients to make a test pass.
+The automated MCP and UI replays use no agent model.
 
 ## Master prompt
 
 ```text
-Coordinate all four AsExec tests and give me one report.
+Coordinate all four AsExec simulations and give me one report.
+Identify the active harness explicitly (Codex = codex, Claude Code = claude).
+Pass that selection to every agent. Require --harness for signing handoffs,
+SETUP, PRACTICE and IMPORT. There is no default or fallback. Report an unknown,
+unavailable or unsupported harness as BLOCKED. Never switch to a different client.
 
 Clone https://github.com/jifflund/asexec.git in a fresh directory on branch
 feat/google-docs-seven-step-demo. Record the full SHA from git rev-parse HEAD.
@@ -110,6 +122,8 @@ change code or data to force a pass. Never share credentials or keys.
 ## Agent 3
 
 ```text
+Use the current harness explicitly. Set HARNESS=codex in Codex or HARNESS=claude
+in Claude Code. If unknown or unavailable, report BLOCKED. Never switch clients.
 Coordinate the full AsExec practice run with one independent local signing
 agent session per role. All eight sessions need access to the same host's
 loopback server. If unavailable, report BLOCKED and explain the limitation.
@@ -121,10 +135,10 @@ git rev-parse HEAD. Read tests/google_docs_demo/team_sync/README.md,
 especially "Use each person's own agent for signatures". Install missing
 prerequisites and run from the repository root:
 
-bash tests/google_docs_demo/team_sync/run.sh MCP --handoffs
+bash tests/google_docs_demo/team_sync/run.sh MCP --handoffs --harness "$HARNESS"
 
 Keep the coordinator running. At each WAIT, use the printed role launcher
-or reuse that role's existing session. Give it the README signer prompt
+or reuse that role's existing session. Give it the README prompt under “Use each person’s own agent for signatures”
 and the current review instruction. Only the requested role may act. Have
 it check its pending assignment and compare the exact signing packet with
 next.json before approving that one item through asexec_practice. Stop on a
@@ -145,25 +159,29 @@ codes, keys, launchers and the full output directory private.
 
 ```text
 Test setting up AsExec and importing a risk plan the way a new user would.
+Set HARNESS=codex in Codex or HARNESS=claude in Claude Code. Use the same harness
+for setup, practice, drafting, evidence review and the separate MCP import session.
+There is no default. If unknown or unavailable, report BLOCKED. Never switch clients.
 
 Clone https://github.com/jifflund/asexec.git on feat/google-docs-seven-step-demo
 in a fresh directory. Check out the coordinator's SHA if supplied. Record
 git rev-parse HEAD. Read tests/google_docs_demo/team_sync/README.md and run
 from the repository root:
 
-bash tests/google_docs_demo/team_sync/run.sh SETUP
-bash tests/google_docs_demo/team_sync/run.sh PRACTICE
-bash tests/google_docs_demo/team_sync/run.sh IMPORT
+bash tests/google_docs_demo/team_sync/run.sh SETUP --harness "$HARNESS"
+bash tests/google_docs_demo/team_sync/run.sh PRACTICE --harness "$HARNESS"
+bash tests/google_docs_demo/team_sync/run.sh IMPORT --harness "$HARNESS"
 
 If you have a Google Doc link, also run:
 
-bash tests/google_docs_demo/team_sync/run.sh IMPORT --doc "GOOGLE_DOC_LINK"
+bash tests/google_docs_demo/team_sync/run.sh IMPORT --harness "$HARNESS" --doc "GOOGLE_DOC_LINK"
 
 Add --write-doc only if the user says the Doc is a throwaway. It edits the Doc.
 
-These use the real model and take a few minutes. Do not supply promises or
+PRACTICE must finish with two promises, four signatures and both gates green.
+IMPORT uses the selected model and can take a few minutes. Do not supply promises or
 substitute a fixture. Expect exit 0 and a PASS line for every step. Read
-import.png and compare the promises with the plan. Report the SHA, exit
+import.png and compare the promises with the plan. Report the harness, SHA, exit
 codes, every PASS or FAIL line, promise and clause counts, seconds and any
 promise that looks wrong. Report a missing link as NOT TESTED, never as a pass.
 Return result.json and import.png. Never share credentials or keys.

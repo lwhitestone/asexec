@@ -13,24 +13,37 @@ run all tests and compare the results. To assign tests individually, copy
 [Agent 3 for independent signing](AGENT_PROMPTS.md#agent-3).
 [Agent 4](AGENT_PROMPTS.md#agent-4) checks setup and importing with the real launcher and model.
 
+## Choose the active harness
+
+There is no default. Use the client running your session. In Codex run
+`HARNESS=codex`. In Claude Code run `HARNESS=claude`. Pass that choice explicitly
+to the commands below. If you cannot identify or run the client, report BLOCKED.
+Never substitute a different client because it is installed or signed in.
+
+SETUP, PRACTICE, IMPORT and MCP handoffs require `--harness codex` or `--harness claude`.
+The selected client handles signing sessions, drafting, evidence review and the
+independent MCP import. A previous `ASEXEC_REVIEWER` setting cannot select the
+test harness. The two automatic replays have no model dependency.
+
 ## Run directly
 
 ```bash
 bash tests/google_docs_demo/team_sync/run.sh MCP
 bash tests/google_docs_demo/team_sync/run.sh UI
-bash tests/google_docs_demo/team_sync/run.sh SETUP
-bash tests/google_docs_demo/team_sync/run.sh PRACTICE
-bash tests/google_docs_demo/team_sync/run.sh IMPORT
-bash tests/google_docs_demo/team_sync/run.sh IMPORT --doc "GOOGLE_DOC_LINK"
-bash tests/google_docs_demo/team_sync/run.sh IMPORT --doc "THROWAWAY_DOC_LINK" --write-doc
+bash tests/google_docs_demo/team_sync/run.sh SETUP --harness "$HARNESS"
+bash tests/google_docs_demo/team_sync/run.sh PRACTICE --harness "$HARNESS"
+bash tests/google_docs_demo/team_sync/run.sh IMPORT --harness "$HARNESS"
+bash tests/google_docs_demo/team_sync/run.sh IMPORT --harness "$HARNESS" --doc "GOOGLE_DOC_LINK"
+bash tests/google_docs_demo/team_sync/run.sh IMPORT --harness "$HARNESS" --doc "THROWAWAY_DOC_LINK" --write-doc
 ```
 
 | Test | What is real | What it does not prove |
 | --- | --- | --- |
 | MCP, UI | Gateway, browser, MCP, practice signatures | Importing. The promises are supplied. |
-| SETUP | Launcher, fresh checkout, codes, MCP registration, backup file, crash, restart, port change | Accepting Claude Code's trust prompt. Storing the backup in an Artifact. |
-| PRACTICE | One Claude Code session, or Codex with `ASEXEC_REVIEWER=codex`, finishes a practice run through the launch script with no approval prompts | Drafting promises. Real signatures. |
-| IMPORT | Launcher, model, browser clicks, people's own key files, AI evidence check, then a separate Claude Code session importing through MCP | Wording quality. A person must read the promises. The evidence text is invented. |
+| SETUP (Codex) | Fresh checkout, foreground practice launcher, dashboard and MCP codes, Codex MCP configuration, crash, restart and port change | Interactive sign-in or cloud backup |
+| SETUP (Claude Code) | Launcher, fresh checkout, codes, MCP registration, backup file, crash, restart and port change | Accepting the trust prompt or storing a backup in an Artifact |
+| PRACTICE | One session of the selected client completes the two-promise run through the practice launcher without prompts | Drafting promises or real signatures |
+| IMPORT | Launcher, model, browser clicks, people's own key files, AI evidence check, then a separate session of the selected client importing through MCP | Wording quality. A person must read the promises. The evidence text is invented. |
 | IMPORT --doc | All of the above up to the draft, from a Google Doc. Read only | Anything after the draft |
 | --write-doc | The Doc flow to the end. Edits the Doc, and the promises must follow with no clicks. With a view-only Doc, checks the private copy instead | Real experiment evidence. It is invented. |
 
@@ -43,8 +56,10 @@ C2 Before the run, the Experiment Lead tests the emergency stop and keeps the te
 C3 After the run, the Safety Reviewer confirms the system stopped within 10 seconds and saves the shutdown log.
 ```
 
-IMPORT needs a signed-in Claude Code. Set `ASEXEC_REVIEWER=codex` to draft with Codex
-and import from a Codex session instead. `--doc` also needs Codex with Google Drive connected. The plan is sent to that model.
+Sign in to the selected client before PRACTICE and IMPORT. Pasted text in Codex needs no
+Claude Code installation or login. Google Doc access separately uses the Codex
+Drive connection. Only pass a link with permission to send that plan to the
+selected model.
 
 ## Setup and variants
 
@@ -72,7 +87,7 @@ bash tests/google_docs_demo/team_sync/run.sh UI --short
 | Practice case | Roles | Promises | Promise signatures | Before evidence signatures | After evidence signatures | MCP / UI checkpoints |
 |---|---:|---:|---:|---:|---:|---:|
 | [Full C1–C10](full.json) | 8 | 15 | 22 | 11 | 6 | 45 / 60 |
-| [Short STOP check](short.json) | 1 | 2 | 2 | 1 | 1 | 11 / 13 |
+| [Short STOP check](short.json) | 1 | 2 | 2 | 1 | 1 | 10 / 12 |
 
 The short case uses 8 seconds against a 10-second limit. The full case divides
 the plan into three approval-only promises, eight before-run checks and four
@@ -85,12 +100,12 @@ For a human-directed rehearsal with separate local agent sessions on the same
 machine, start the coordinator and leave it running.
 
 ```bash
-bash tests/google_docs_demo/team_sync/run.sh MCP --handoffs
+bash tests/google_docs_demo/team_sync/run.sh MCP --handoffs --harness "$HARNESS"
 ```
 
 The coordinator creates the register over MCP, which requests the signatures.
 At each WAIT line, open the printed `start-Fake-...` launcher in another
-terminal or reuse that role's existing Codex session. Keep one session per
+terminal or reuse that role's existing session in the selected harness. Keep one session per
 role. Give that agent the prompt below. The coordinator waits up to 30 minutes
 for each decision, checks it in the open browser and then announces the next
 item. The default automated replay uses separate MCP clients for the same roles.
@@ -110,16 +125,9 @@ forSigner. Report the returned revision, then wait for the next turn.
 Do not read credential files or private keys.
 ```
 
-For another local Streamable HTTP MCP client, use the endpoint in
-`next.json` and supply that role's code privately as a bearer token using
-the client's secret configuration. For example, in the private output
-directory, the following starts a Claude Code session for the CEO.
-
-```bash
-export ASEXEC_PRACTICE_ACCESS="$(<Fake-CEO.code)"
-export ASEXEC_PRACTICE_URL="$(python3 -c 'import json; print(json.load(open("next.json"))["endpoint"])')"
-claude --strict-mcp-config --mcp-config '{"mcpServers":{"asexec_practice":{"type":"http","url":"${ASEXEC_PRACTICE_URL}","headers":{"Authorization":"Bearer ${ASEXEC_PRACTICE_ACCESS}"}}}}'
-```
+Each launcher starts the explicitly selected client with that role’s local
+`asexec_practice` server. Verify the pending read, exact packet and returned
+revision for every turn, including after a session resumes.
 
 Use only trusted test agents. The gateway gives all grants administrator
 access. Practice keys live on the test host and practice decisions use
@@ -128,7 +136,7 @@ The rehearsal does not establish real human consent.
 
 ## What the checks prove
 
-1. Import only the fixture source. MCP creates a snapshot with its promises.
+1. Use the supplied fixture promises. MCP saves them with the source in a snapshot.
    The UI saves the plan and adds the promises individually.
 2. Confirm every save requested the commitments, and check each role's exact packet before it signs.
    Shared duties stay pending until every listed signer approves.

@@ -74,7 +74,7 @@ mv ~/.asexec/claude ~/.asexec/claude.old
    server, skip to step 2.
 
    ```sh
-   bash scripts/practice.sh start
+   ASEXEC_REVIEWER=codex bash scripts/practice.sh start
    ```
 
 2. In a second terminal, show your sign-in code. Open **http://127.0.0.1:8787** and paste it.
@@ -92,7 +92,9 @@ mv ~/.asexec/claude ~/.asexec/claude.old
 This is practice only, so Codex can add plans, submit evidence and sign as the fictional
 people without asking each time.
 
-Done. Everything runs on your computer. There is no cloud backup.
+For an import, choose **Add plan**, paste the text and let Codex draft the promises.
+A Google Doc link also needs Google Drive connected to Codex.
+Everything runs on your computer. There is no cloud backup.
 
 | To | Do this |
 | --- | --- |

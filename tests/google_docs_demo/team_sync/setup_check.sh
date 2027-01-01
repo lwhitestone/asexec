@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
-# Run the real Claude Code setup in a fresh copy of this checkout. No stand-ins and no model.
+# Run the selected setup in a fresh copy of this checkout. No stand-ins and no model.
 # It uses its own register, port and Claude settings, so the live setup stays untouched.
 set -euo pipefail
 umask 077
+case "${1:-}" in
+    codex|claude) harness=$1 ;;
+    *) echo "Pass codex or claude explicitly." >&2; exit 2 ;;
+esac
 source="$(git rev-parse --show-toplevel)"
 mkdir -p "$HOME/.asexec/tests"
 out=$(mktemp -d "$HOME/.asexec/tests/SETUP-XXXXXXXX")
@@ -17,7 +21,7 @@ launch() { bash "$repo/scripts/claude.sh" "$@"; }
 finish() {
     local code=$?
     [[ -z "$blocker" ]] || kill "$blocker" 2>/dev/null || true
-    launch stop >/dev/null 2>&1 || true
+    if [[ "$harness" == claude ]]; then launch stop >/dev/null 2>&1 || true; fi
     [[ $code == 0 ]] && echo 'PASS setup' || echo "FAIL setup. See $out" >&2
 }
 trap finish EXIT
@@ -51,6 +55,11 @@ git -C "$repo" add -A
 commit one
 cd "$repo"
 
+if [[ "$harness" == codex ]]; then
+    python3 tests/google_docs_demo/team_sync/practice_gateway.py "$out"
+    exit
+fi
+
 launch setup
 launch status
 [[ $(login "$ASEXEC_HOME/browser.code") == 303 ]] || die 'The sign-in code was refused'
@@ -83,7 +92,7 @@ launch status
 ! cmp -s "$out/old.code" "$ASEXEC_HOME/browser.code" || die 'Renew kept the old code'
 [[ $(login "$ASEXEC_HOME/browser.code") == 303 && $(mcp "$ASEXEC_HOME/agent.code") == 200 ]] ||
     die 'The renewed codes do not work'
-ok 'Expired codes are reported and renewed'
+ok 'Invalid browser code is reported and renewed'
 
 launch checkpoint >/dev/null
 launch verify "$ASEXEC_HOME/checkpoint.json"

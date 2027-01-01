@@ -19,7 +19,7 @@ Do not extract Claude's login token or try to enable Artifacts in `claude -p`.
 
 **If you are Codex**
 
-1. Run `bash scripts/practice.sh start` in the background, unless it is already running on 8787.
+1. Run `ASEXEC_REVIEWER=codex bash scripts/practice.sh start` in the background, unless it is already running on 8787.
 2. Tell the user to do steps 2 and 3 of the Codex section themselves. Step 3 opens a new session.
 
 **Practice is pre-approved.** In a practice register, and in the tests below, the owner has
@@ -54,7 +54,13 @@ for the gateway.
 
 For isolated MCP and dashboard tests, use the
 [coordinator and individual agent prompts](tests/google_docs_demo/team_sync/AGENT_PROMPTS.md).
-After changing setup, importing or signing, run `run.sh SETUP` and `run.sh IMPORT` there.
+Use the active harness explicitly for tests. In Codex set `HARNESS=codex`.
+In Claude Code set `HARNESS=claude`. There is no default or automatic fallback.
+Report BLOCKED if the harness is unknown or unavailable. For Agent 3 run
+`bash run.sh MCP --handoffs --harness "$HARNESS"`. After changing setup, importing
+or signing, also run `bash run.sh SETUP --harness "$HARNESS"`,
+`bash run.sh PRACTICE --harness "$HARNESS"` and
+`bash run.sh IMPORT --harness "$HARNESS"` from that directory.
 They use the real launcher and model. Unit tests alone have missed broken imports.
 The test runner starts its own practice server. These tests need no persistent
 client setup or backup.
