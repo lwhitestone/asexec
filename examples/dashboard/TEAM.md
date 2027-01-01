@@ -321,3 +321,8 @@ It edits the same promise first through MCP and then in the open browser,
 checks both revisions and audit accounts, and confirms that a simultaneous
 edit preserves an unsaved draft and blocks the stale save. Close a stale
 editor to load the newer version before reapplying your changes.
+
+For the complete eight-role AI Evaluator rehearsal, see the
+[two-way dashboard and MCP tests](../../tests/google_docs_demo/team_sync/README.md).
+Run either direction with automatic practice signatures or hand each MCP
+signing request to the assigned role's agent.

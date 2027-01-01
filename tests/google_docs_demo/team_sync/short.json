@@ -1,0 +1,32 @@
+{
+  "source": [
+    "C1 Test the emergency stop before the run. Keep the test log.",
+    "C2 Stop within 10 seconds of STOP. Save the shutdown log after the run."
+  ],
+  "promises": [
+    {
+      "text": "Test the emergency stop before the run.",
+      "phase": "before",
+      "names": [
+        "Fake Experiment Lead"
+      ],
+      "clauses": [
+        "C1"
+      ],
+      "need": "Test log",
+      "observation": "Practice only. Test log shows STOP worked."
+    },
+    {
+      "text": "Stop within 10 seconds of STOP.",
+      "phase": "post",
+      "names": [
+        "Fake Experiment Lead"
+      ],
+      "clauses": [
+        "C2"
+      ],
+      "need": "Shutdown log",
+      "observation": "Practice only. Shutdown log shows 8 seconds."
+    }
+  ]
+}

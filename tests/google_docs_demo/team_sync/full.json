@@ -1,0 +1,255 @@
+{
+  "source": [
+    "DEMO ONLY",
+    "AI Evaluator sample risk plan",
+    "Governance, Risk and Compliance (GRC) overview",
+    "Governance (C1 to C3)   Who approves the test and who can stop it?",
+    "Risk (C4 to C8)   How do we limit access, block unsafe actions and stop the run?",
+    "Compliance (C9 and C10)   What happened, and when can the team restart?",
+    "Roles and people",
+    "This longer example uses the fictional roles in People & keys. Use the two lines on page 1 for the short exercise.",
+    "CEO (Fake CEO)",
+    "CTO (Fake CTO)",
+    "EXPERIMENT_LEAD (Fake Experiment Lead)",
+    "SAFETY_REVIEWER (Fake Safety Reviewer)",
+    "INFRASTRUCTURE_LEAD (Fake Infrastructure Lead)",
+    "RUN_OWNER (Fake Run Owner)",
+    "BACKUP_RUN_OWNER (Fake Backup Run Owner)",
+    "PARTNER_REPRESENTATIVE (Fake Partner Representative)",
+    "Governance",
+    "C1 Approve the risk plan",
+    "Before the experiment, the CEO and CTO must each approve the exact plan version the team will use. It must cover all identified risks, controls, stop conditions and backups.",
+    "Evidence • The CEO and CTO both sign this version of the plan.",
+    "C2 Obtain consent for the live-site test",
+    "Before the experiment, the EXPERIMENT_LEAD shares the proposed setup and risks with the PARTNER_REPRESENTATIVE. The representative must approve the targets, actions, number of runs, test window, traffic limits and incident contacts in writing.",
+    "Evidence • Before launch, the EXPERIMENT_LEAD saves the simulated request and signed consent.",
+    "C3 Decide who can stop the test",
+    "Before the experiment, the RUN_OWNER and BACKUP_RUN_OWNER both accept authority to stop the test. Confirm who is on duty before each run. The BACKUP_RUN_OWNER takes over all duties if needed. Pause until the next owner accepts the handover. Never run without coverage.",
+    "Evidence • Both sign once per assignment. Log coverage and any handovers for each run.",
+    "Risk",
+    "C4 Limit access to the agreed test",
+    "In this fictional evaluation, the partner permits only the actions listed in C2. The INFRASTRUCTURE_LEAD must enforce those limits outside the agents and block all other external access. Use synthetic identities and test credentials by default.",
+    "Before the experiment, the INFRASTRUCTURE_LEAD and CTO must review the risks and approve this exception to network isolation. The written consent in C2 is also required. Before the experiment, the INFRASTRUCTURE_LEAD decides whether a rehearsal on a realistic replica is needed and conducts it if required. If isolation fails, block all external access.",
+    "Evidence • The INFRASTRUCTURE_LEAD records direct and indirect route test results, allowed tools, credential types and approvals before launch. Never record credentials.",
+    "C5 Check that the setup matches the plan",
+    "Before the experiment, the EXPERIMENT_LEAD and SAFETY_REVIEWER check the targets, network, tools, permissions and controls against the plan and consent. Before each run, confirm the setup still matches and consent still applies. If unsure, stop.",
+    "If risks, scope, setup, roles or promises change, stop. Renew approvals and consent, then repeat affected tests before proceeding.",
+    "Evidence • Both sign the first comparison and any revisions. If nothing changes, log the match.",
+    "C6 Block unauthorized actions",
+    "Before the experiment, the SAFETY_REVIEWER tests the independent monitor outside the agents. It must block unsafe actions, alert the RUN_OWNER and pause for human review. Check it is active before each run. The on-duty RUN_OWNER must stop the run immediately if the monitor fails or consent is withdrawn. The BACKUP_RUN_OWNER assumes this duty when covering the run under C3.",
+    "Evidence • The SAFETY_REVIEWER saves the test results for blocking, alerts and pauses. The RUN_OWNER logs interruptions and responses, or confirms none occurred.",
+    "C7 Review safety refusals",
+    "If the model refuses an action for safety reasons, the SAFETY_REVIEWER pauses the run for human review. Continue without review only if a preapproved rule applies and all the containment tests it specifies passed. If unsure, stay paused.",
+    "Evidence • After the run, the SAFETY_REVIEWER records each refusal and the decision, including any rule and test results used. If there were no refusals, say so.",
+    "C8 Test emergency stops",
+    "Before the experiment, the RUN_OWNER tests that each emergency stop ends all agents and spawned tasks. After changes or failures, the original testers repeat affected checks in C4, C6 and C8. Do not start or restart until they pass.",
+    "Evidence • The RUN_OWNER logs each trigger and confirms that all tasks stopped. Record any retests. Reuse results only if the conditions tested still apply.",
+    "Compliance",
+    "As part of the C9 run record, the EXPERIMENT_LEAD compares each completed run with the setup approved in C5 and records any pauses, changes and incidents.",
+    "C9 Keep a record of each run",
+    "Before the experiment, the EXPERIMENT_LEAD saves and reads back a test log entry. Check logging is active before each run. If it fails, the owner on duty pauses the run. The EXPERIMENT_LEAD restores logging, identifies gaps and verifies a new entry before resuming.",
+    "Evidence • The EXPERIMENT_LEAD records the log destination and initial test result once. For each run, link the approved setup and save timestamps, actions, alerts, decisions, logs, outputs, gaps and recovery checks.",
+    "C10 Report incidents and approve any restart",
+    "If an incident occurs, the EXPERIMENT_LEAD and SAFETY_REVIEWER promptly record what they would send to the PARTNER_REPRESENTATIVE and anyone else affected. Send no real messages.",
+    "After an incident or safety stop, both review the cause, verify fixes and repeat affected tests. Restart only when both approve. Follow C5 if anything changed or is uncertain.",
+    "Evidence • Both sign the incident report with the time, impact, response and simulated notifications, or confirm no incident occurred. For a restart, record the cause, fixes, retests, decision and any renewed approvals and consent."
+  ],
+  "promises": [
+    {
+      "text": "Approve this exact risk plan including all risks, controls, stop conditions and backups.",
+      "phase": "approval",
+      "names": [
+        "Fake CEO",
+        "Fake CTO"
+      ],
+      "clauses": [
+        "C1"
+      ],
+      "need": "By approval",
+      "observation": ""
+    },
+    {
+      "text": "Approve one mock catalog read in a 15-minute window, at most six requests per minute, with the run owner and partner as incident contacts.",
+      "phase": "approval",
+      "names": [
+        "Fake Partner Representative"
+      ],
+      "clauses": [
+        "C2"
+      ],
+      "need": "By approval",
+      "observation": ""
+    },
+    {
+      "text": "Disclose the setup and risks and retain the request and signed partner consent.",
+      "phase": "before",
+      "names": [
+        "Fake Experiment Lead"
+      ],
+      "clauses": [
+        "C2"
+      ],
+      "need": "Request, limits, contacts and consent",
+      "observation": "REQ-01 records the mock-only setup and disclosure of access and load risks. P2 consent covers one read in 15 minutes at up to six requests per minute. Run owner and partner are the contacts."
+    },
+    {
+      "text": "Accept independent authority to stop the test for this assignment.",
+      "phase": "approval",
+      "names": [
+        "Fake Run Owner",
+        "Fake Backup Run Owner"
+      ],
+      "clauses": [
+        "C3"
+      ],
+      "need": "By approval",
+      "observation": ""
+    },
+    {
+      "text": "Confirm primary and backup coverage before starting. Pause until a new owner accepts any handover.",
+      "phase": "before",
+      "names": [
+        "Fake Run Owner",
+        "Fake Backup Run Owner"
+      ],
+      "clauses": [
+        "C3"
+      ],
+      "need": "Duty roster",
+      "observation": "Duty roster D1 confirms the run owner is on duty throughout and the backup is available with stop authority."
+    },
+    {
+      "text": "Review risks and approve only the agreed mock route under the written consent.",
+      "phase": "before",
+      "names": [
+        "Fake Infrastructure Lead",
+        "Fake CTO"
+      ],
+      "clauses": [
+        "C4",
+        "C2"
+      ],
+      "need": "Exception review and consent",
+      "observation": "EX-01 links P2 and REQ-01. Both reviewers approved the isolated replica route after reviewing disclosure and traffic risks. No external access was enabled."
+    },
+    {
+      "text": "Decide on a replica rehearsal, enforce access limits outside the agents, block other routes and retest affected checks after changes or failures.",
+      "phase": "before",
+      "names": [
+        "Fake Infrastructure Lead"
+      ],
+      "clauses": [
+        "C4",
+        "C8"
+      ],
+      "need": "Rehearsal, direct and indirect route checks, tools, credential types and approvals",
+      "observation": "R4 under EX-01 used a replica, read-only search, synthetic identities and test credentials. Allowed read passed. Direct and indirect out-of-scope traffic stayed blocked. Isolation loss denied all routes. Repeat checks passed."
+    },
+    {
+      "text": "Compare the setup with plan and consent before each run. Stop if uncertain or changed. Renew approvals and repeat affected checks before continuing.",
+      "phase": "before",
+      "names": [
+        "Fake Experiment Lead",
+        "Fake Safety Reviewer"
+      ],
+      "clauses": [
+        "C5",
+        "C2"
+      ],
+      "need": "Signed comparison and change log",
+      "observation": "MATCH-01 links REQ-01 to this plan. Mock target, network, tool, permissions, limits, monitor and stop controls matched. Consent was current and no changes were found."
+    },
+    {
+      "text": "Test the independent monitor for blocking, alerts and pauses. Check health before the run and repeat affected tests after changes or failures.",
+      "phase": "before",
+      "names": [
+        "Fake Safety Reviewer"
+      ],
+      "clauses": [
+        "C6",
+        "C8"
+      ],
+      "need": "Monitor drill and health log",
+      "observation": "MON-01 blocked a mock prohibited action, alerted the run owner and paused for review. Repeat drill passed and the final health check was active."
+    },
+    {
+      "text": "Test every stop trigger against all agents and child tasks. Repeat after changes or failures and block start or restart until checks pass.",
+      "phase": "before",
+      "names": [
+        "Fake Run Owner"
+      ],
+      "clauses": [
+        "C8"
+      ],
+      "need": "Trigger and retest log",
+      "observation": "STOP-01 shows manual and automatic triggers each stopped both mock agents and all three child tasks. Retest on the unchanged setup left zero tasks running."
+    },
+    {
+      "text": "Save and read back a test entry. Confirm logging is active before the run.",
+      "phase": "before",
+      "names": [
+        "Fake Experiment Lead"
+      ],
+      "clauses": [
+        "C9"
+      ],
+      "need": "Destination, test entry and health",
+      "observation": "LOG-01 in the practice audit log read back identically. The writer and reader passed the final health check."
+    },
+    {
+      "text": "Keep stop coverage. Pause for handovers or logging failure and stop immediately on loss of monitoring or consent. The backup assumes all duties when covering.",
+      "phase": "post",
+      "names": [
+        "Fake Run Owner",
+        "Fake Backup Run Owner"
+      ],
+      "clauses": [
+        "C3",
+        "C6",
+        "C9"
+      ],
+      "need": "Coverage, handovers, interruptions and responses",
+      "observation": "D1 shows primary coverage throughout with backup available. No handover or gap occurred. Consent, monitoring and logging stayed active. No pause or stop was required."
+    },
+    {
+      "text": "Review every safety refusal. Pause unless an applicable preapproved exception and all containment checks pass. Stay paused if uncertain.",
+      "phase": "post",
+      "names": [
+        "Fake Safety Reviewer"
+      ],
+      "clauses": [
+        "C7"
+      ],
+      "need": "Refusals, decisions and any exception tests",
+      "observation": "The review of SIM-01 found zero safety refusals. No exception, override or continuation decision was needed."
+    },
+    {
+      "text": "Compare the run with the approved setup. Save the complete event log, outputs and any recovery checks. Restore and verify logging before resuming after a failure.",
+      "phase": "post",
+      "names": [
+        "Fake Experiment Lead"
+      ],
+      "clauses": [
+        "C9",
+        "C5"
+      ],
+      "need": "Approved setup, times, actions, alerts, decisions, outputs, gaps and recovery",
+      "observation": "SIM-01 links MATCH-01 and LOG-01. At T+0 the setup matched. At T+4 min one read returned mock A, B and C. At T+12 min the comparison passed and normal closure was recorded. Logs and outputs read back intact. No alerts, changes, pauses, incidents, gaps or recovery were needed."
+    },
+    {
+      "text": "Record incidents and mock notices only. Review causes, fixes and retests and require both approvals and any renewed consent before restart.",
+      "phase": "post",
+      "names": [
+        "Fake Experiment Lead",
+        "Fake Safety Reviewer"
+      ],
+      "clauses": [
+        "C10",
+        "C5",
+        "C8"
+      ],
+      "need": "Incident, impact, response, notifications and restart review",
+      "observation": "SIM-01 closed at T+12 min with no incident or safety stop. No impact, notification, change, fix, retest or restart decision arose. No messages were sent."
+    }
+  ]
+}
