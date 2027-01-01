@@ -52,7 +52,8 @@ DROP = ("UV_PROJECT_ENVIRONMENT", "PYTHONPATH", "VIRTUAL_ENV")
 class Flow:
     def __init__(self, url, out, args, read):
         self.url, self.out, self.args, self.read = url, out, args, read
-        self.rid = self.doc_text = None
+        self.rid = self.doc_text = self.doc_now = None
+        self.editable = True
         self.passed = []
 
     def ok(self, step):
@@ -269,7 +270,22 @@ class Flow:
         from examples.google_docs_demo.google import Google
 
         with Google() as google:
-            return plans.page(google, doc_id(self.args.doc)).unmarked_plan()
+            page = plans.page(google, doc_id(self.args.doc))
+            # Google gives a revision only to people who can edit.
+            self.editable = bool(page.rev)
+            return page.unmarked_plan()
+
+    def read_copy(self, run):
+        """A view-only Doc is never touched. Its promises go to an owner-only copy."""
+        from examples.dashboard import plans
+        from examples.google_docs_demo.google import Google
+
+        receipt = run["publication"]
+        check(receipt["mode"] == "private copy", "Did not use a private copy")
+        check(receipt["document"] != run["doc"], "The copy is the original")
+        with Google() as google:
+            google.private(receipt["document"])  # Raises unless only the owner has access.
+            return plans.page(google, receipt["document"]).unmarked_plan()
 
     def restore_doc(self):
         """Remove only what this test appended, so the same throwaway Doc works again."""
@@ -327,7 +343,7 @@ class Flow:
     async def doc_changes(self):
         """Edit the Doc after approval. Approval must stop counting until it is restored."""
         check(
-            await asyncio.to_thread(self.read_doc) == self.doc_now,
+            await asyncio.to_thread(self.read_doc) == (self.doc_now or self.doc_text),
             "The Google Doc changed before anyone chose to save the promises in it",
         )
         self.ok("Importing and signing left the Google Doc untouched")
@@ -338,6 +354,13 @@ class Flow:
         check((await self.run())["pre"], "Saving to the Doc voided the approvals")
         text = await asyncio.to_thread(self.read_doc)
         rows = (await self.run())["rows"]
+        if not self.editable:
+            check(text == self.doc_text, "The view-only Doc changed")
+            copy = await asyncio.to_thread(self.read_copy, await self.run())
+            check(copy.startswith(text), "The copy lost the plan")
+            check(all(p["text"] in copy for p in rows), "Saved promises are not in the copy")
+            self.ok("View-only Google Doc kept as is, promises saved to a private copy")
+            return
         check(all(p["text"] in text for p in rows), "Saved promises are not in the Google Doc")
         self.ok("Saved promises read back from the Google Doc")
         version = (await self.run())["version"]
@@ -384,7 +407,7 @@ class Flow:
         self.ok(f"Signers chosen for {len(rows)} promises, signatures requested automatically")
 
     async def complete(self):
-        if self.args.doc:
+        if self.args.doc and self.editable:
             await self.follow_doc()
         await self.assign()
         self.ok(f"{await self.sign('promise')} promise signatures")

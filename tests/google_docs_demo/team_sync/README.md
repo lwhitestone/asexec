@@ -30,10 +30,10 @@ bash tests/google_docs_demo/team_sync/run.sh IMPORT --doc "THROWAWAY_DOC_LINK" -
 | SETUP | Launcher, fresh checkout, codes, MCP registration, backup file, crash, restart, port change | Accepting Claude Code's trust prompt. Storing the backup in an Artifact. |
 | IMPORT | Launcher, model, browser clicks, people's own key files, AI evidence check, then a separate Claude Code session importing through MCP | Wording quality. A person must read the promises. The evidence text is invented. |
 | IMPORT --doc | All of the above up to the draft, from a Google Doc. Read only | Anything after the draft |
-| --write-doc | The Doc flow to the end. Edits the Doc, and the promises must follow with no clicks | View-only Docs saved to a private copy |
+| --write-doc | The Doc flow to the end. Edits the Doc, and the promises must follow with no clicks. With a view-only Doc, checks the private copy instead | Importing from a Codex session |
 
-`--write-doc` needs a throwaway Doc you can edit that holds only these three lines. The test
-removes what it added.
+`--write-doc` needs a throwaway Doc that holds only these three lines. The test removes what
+it added. To test view-only, lock the Doc in Google Docs first. Delete the private copy after.
 
 ```text
 C1 Before testing, the CEO approves this plan.
