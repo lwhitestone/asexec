@@ -5,11 +5,11 @@ umask 077
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/../../.."
 usage() {
-  echo "Usage: bash $0 MCP|UI [--short] [--headed] [--out PATH] [--handoffs --harness codex|claude] | SETUP|PRACTICE|IMPORT --harness codex|claude [IMPORT options]" >&2
+  echo "Usage: bash $0 MCP|UI [--short] [--headed] [--out PATH] [--handoffs --harness codex|claude] | SETUP|PRACTICE|IMPORT --harness codex|claude [IMPORT options] | DEMO --harness claude" >&2
   exit 2
 }
 case "${1:-}" in
-  SETUP|PRACTICE|IMPORT) need_harness=yes ;;
+  SETUP|PRACTICE|IMPORT|DEMO) need_harness=yes ;;
   MCP|UI) need_harness=no ;;
   *) usage ;;
 esac
@@ -46,6 +46,7 @@ case "$1" in
     exec bash "$here/setup_check.sh" "$harness" ;;
   MCP|UI) script=replay.py ;;
   IMPORT) script=import_check.py ;;
+  DEMO) script=demo_check.py ;;
 esac
 command -v uv >/dev/null || { echo "Install uv first." >&2; exit 1; }
 unset PYTHONPATH VIRTUAL_ENV
@@ -56,5 +57,5 @@ if [[ " $* " == *" --headed "* ]]; then
 else
   "${run[@]}" python -m playwright install chromium --only-shell
 fi
-[ "$1" != IMPORT ] || { shift; export PYTHONPATH="$PWD"; }
+[[ "$1" != IMPORT && "$1" != DEMO ]] || { shift; export PYTHONPATH="$PWD:$here"; }
 exec "${run[@]}" python -u "$here/$script" "$@"

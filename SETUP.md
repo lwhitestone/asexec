@@ -120,6 +120,7 @@ Everything runs on your computer. There is no cloud backup.
 ## Next
 
 - [Try the exercise](examples/google_docs_demo/QUICKSTART.md)
+- [Give the full demo](examples/google_docs_demo/DEMO.md), dashboard and Claude together
 - [Set up a real team](examples/dashboard/TEAM.md)
 
 Sign-in codes expire after 30 days. Never paste a code into a chat.
