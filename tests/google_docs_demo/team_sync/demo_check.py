@@ -18,7 +18,7 @@ from practice_gateway import PRACTICE, environment, gateway
 from examples.dashboard.board import Board
 
 GUIDE = Path("examples/google_docs_demo/DEMO.md").read_text()
-PLAN = re.search(r"```text\n(.+?)```", GUIDE, re.S)[1].strip()
+PLAN = "\n".join(re.findall(r"^ *(C\d .+)$", GUIDE, re.M))
 SAY = re.findall(r"^> (.+)$", GUIDE, re.M)
 RUN, LOG, REPORT = (
     re.search(pattern, GUIDE)[1]

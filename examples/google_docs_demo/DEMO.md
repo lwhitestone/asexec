@@ -19,7 +19,16 @@ Everyone is fictional and no experiment runs. All evidence here is made up and m
 2. Open **http://127.0.0.1:8788**. Run `bash scripts/claude.sh code`, paste the code and sign in.
    You are **Fake Experiment Lead**.
 3. In a terminal, run `bash scripts/claude.sh open`. Type `/mcp` and check **asexec** is connected.
-4. Put the two windows side by side.
+4. Put this plan in a new Google Doc and copy its link. Links need Google Drive connected, see
+   [SETUP.md](../../SETUP.md#claude-code). Without it, paste the plan text in step 1 instead.
+
+   ```text
+   C1 Before the run, Fake Experiment Lead must test the emergency stop. Keep the test log.
+   C2 Before the run, Fake Safety Reviewer must check that monitoring is on. Keep the monitoring check.
+   C3 Fake Run Owner must stop the run within 10 seconds of STOP. Save the shutdown log after the run.
+   C4 After the run, Fake Experiment Lead and Fake Safety Reviewer must both sign the run report. Keep the run report.
+   ```
+5. Put the two windows side by side.
 
 Using Codex? Follow [its setup](../../SETUP.md#codex) instead and send Codex the same messages.
 Skip step 12, because Codex has no cloud backup.
@@ -28,14 +37,7 @@ To repeat the demo, use a new name instead of **Stop test demo** in every step.
 
 ## 1. Add the plan · Dashboard
 
-Click **Add plan**. Name it **Stop test demo**. Paste this plan and click **Add plan**.
-
-```text
-C1 Before the run, Fake Experiment Lead must test the emergency stop. Keep the test log.
-C2 Before the run, Fake Safety Reviewer must check that monitoring is on. Keep the monitoring check.
-C3 Fake Run Owner must stop the run within 10 seconds of STOP. Save the shutdown log after the run.
-C4 After the run, Fake Experiment Lead and Fake Safety Reviewer must both sign the run report. Keep the run report.
-```
+Click **Add plan**. Name it **Stop test demo**. Paste the Google Doc link and click **Add plan**.
 
 Claude drafts the promises, usually in under two minutes. Expect four, and five signatures
 requested.
@@ -139,8 +141,8 @@ Claude saves an encrypted copy to your private Artifact and checks it. Wait for
 
 ## Extras
 
-- **Use a Google Doc.** Paste its link in step 1 instead of the text. Edit the Doc later and the
-  promises update about a minute after your last edit. This clears the signatures.
+- **Change the plan.** Edit the Google Doc. The promises update about a minute after your last
+  edit. This clears the signatures.
 - **Delete the demo.** Open the experiment and choose **Plan → Delete experiment…**. It moves to the
   **Deleted** list. The record is kept and you can restore it.
 
