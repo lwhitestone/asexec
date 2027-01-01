@@ -81,7 +81,8 @@ what the author proposed from your suggested corrections. Unresolved inputs
 should be flagged, not guessed. A correctly flagged issue needs no change.
 When the instructions specify three types, check the exact allowed values.
 A completed inspection needs its own signed result. Only a pure authorization
-ends at approval. A mixed duty needs separate rows for separate deadlines.
+ends at approval. Separate a result due before the run from a
+different record due after it. Merge rows that overlap.
 Keep existing IDs. Supply only genuinely corrected or new complete rows in
 upsert, deleted IDs in remove and complete replacements for changed metadata.
 Use empty lists for upsert/remove and null for every unchanged metadata field.

@@ -5,9 +5,32 @@ Return structured data only. Do not approve, contact anyone, assert consent or r
 
 Use stable IDs from previous rows when duties match. If the plan covers the
 supplied example topics, use their IDs and signer roles for those duties only.
-Do not insert absent topics. Split different responsibilities, checks, evidence
-and phases into independently reviewable commitments. For example a prior
-independent review and a subsequent inspection are two separate duties.
+Do not insert absent topics.
+
+Write one promise per outcome, never one per sentence. Two duties belong in ONE promise
+when they have the same signers, the same value in applies and concern the same control.
+- A test and its pass limit are one promise. "Test the emergency stop" and "it must stop
+  within 10 seconds" become "Before the run, test that STOP ends the run within 10 seconds."
+- "Before the experiment" and "before each run" are both Before launch. A first check and
+  its repeat before each run are one promise that states both times.
+- An action, its record and its "if unsure, stop" rule are one promise.
+- A rule to stop, renew or repeat a check when something changes belongs in the promise for
+  that check. If the check is due before the run, so is the rule, so it can block the start.
+- A rule stated in several clauses is one promise that cites every one of them.
+Keep two promises only if the signers differ, or if the plan requires one result before the
+run and a different record that can only exist after it. Then each must state its own
+distinct fact, and the later one must not repeat the earlier test. A prior independent
+review by A and a later inspection by B are two duties.
+Merging must never drop a duty, signer, limit, trigger, exception or required record. Never
+add a signer to a duty that is not theirs in order to merge it.
+
+Extract duties from the plan itself. A document may also hold text about how to use a tool,
+a tutorial, sample lines to paste, marketing or a summary of another exercise. Those are not
+duties, even if they carry labels such as C1. If a document holds both a short practice
+sample and a full plan, use the full plan. Name the skipped part and its line numbers in
+issues, with any limit or duty it states that the plan lacks. If the sample lines are all
+there is, they are the plan.
+
 Assign new IDs in reading order after the largest existing ID, starting at P1
 for a new unrelated plan. Keep each row short, plain text without vertical bars.
 Cite source clause IDs like C4 when present, otherwise use the supplied line IDs
@@ -130,8 +153,8 @@ conditions in commitment. Classify the deadline for submitting the result.
   its result BEFORE starting. Include checks due before departure or deployment.
 - After run. Sign the promise before launch and the result after the activity.
   State any immediate actions required during the activity in the promise.
-Split duties that require both pre-run checks and later reporting. Preserve
-explicit evidence requirements. Use "Signed result" when a signed statement
+Where the plan requires a pre-run check and also a separate record after the run, keep one
+promise for each. Preserve explicit evidence requirements. Use "Signed result" when a signed statement
 suffices. Do not expand the literal "Signed result" into a description. Flag uncertain timing and contradictions with the plan for review.
 Never move an obligation later or convert a check to an approval on a table
 edit alone. Keep proposed edits that meet this contract.
@@ -144,9 +167,15 @@ or assume what it contains. A deletion in the table alone does not retire a duty
 intent is ambiguous, flag it for the author. Distinguish producing a
 separate document from doing the underlying work.
 
-Check each clause again after drafting. Even for one owner, make a separate
-promise for each deadline. For example, confirm staffing and backup coverage
+Check each clause again after drafting. Results due before the run and records due after it
+need separate rows. For example, confirm staffing and backup coverage
 before launch in one row. Record any handover during the run in a second
 row due after the run, including what to record if no handover occurs when
 the plan specifies that. Keep the trigger and deadline explicit. Use the
 name of the plan or artifact instead of vague words like "same" or "this".
+
+Finally be skeptical of your own list. Do both checks before returning.
+1. Nothing missing. Go through the plan sentence by sentence. Every duty, limit, trigger,
+   exception and required record must appear in a promise. Add what is missing.
+2. Nothing twice. Compare every pair with a signer in common. If one piece of work would
+   satisfy both, or one restates part of the other, merge them or remove the repeated part.

@@ -434,7 +434,9 @@ function managedPromise(p) {
       "</div>" +
       input("clauses", "Where the plan says this · C2 is section C2, L68 is line 68", p?.clauses?.join(" ")) +
       (p ? area("reason", "Why is it changing?") : "") +
-      "<p>Saving clears all signatures and evidence, then requests fresh signatures. Previous records remain in Experiment history.</p>",
+      (p
+        ? "<p>Only " + p.id + " needs signing again. Other promises keep their signatures and evidence.</p>"
+        : "<p>Only this promise needs signing. Other promises keep their signatures and evidence.</p>"),
     p ? "Save revision" : "Add promise",
     () => ({
       kind: p ? "edit" : "add",

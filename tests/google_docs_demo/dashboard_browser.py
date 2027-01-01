@@ -534,12 +534,14 @@ def check(base, url):
             c("#save")
             hidden()
             assert p.evaluate("!active.pre && !active.promisesSigned")
-            assert p.evaluate("active.rows[0].signers[0].status") != "approved"
+            # Editing P2 leaves the signature on P1 in place.
+            assert p.evaluate("active.rows[0].signers[0].status") == "approved"
+            assert p.evaluate("active.rows[1].signers[0].status") != "approved"
             assert p.evaluate("active.events.some(e=>e.kind==='decision' && e.id==='P1')")
             c("#nextTask")
             w("#approveOne")
             c("#declineOne")
-            w('#panelTitle:has-text("2 of 3")')
+            w('#panelTitle:has-text("2 of 2")')
             close()
             next_action("Review declined promise")
             c("#nextTask")
@@ -548,7 +550,7 @@ def check(base, url):
             c("#requestBatch")
             w("#approveOne")
             close()
-            row(1)
+            row(2)
             for width, height in [(1280, 720), (390, 680), (320, 560), (740, 360)]:
                 p.set_viewport_size(dict(width=width, height=height))
                 assert p.evaluate("""() => {
@@ -572,7 +574,7 @@ def check(base, url):
                 }"""), (width, height)
             p.set_viewport_size(dict(width=1280, height=720))
             assert p.is_visible("#approveOne")
-            review_each(3, True)
+            review_each(2, True)
             c('[data-open="P2"]')
             fill("#note", "Alarm.log raised in two seconds")
             c("#save")

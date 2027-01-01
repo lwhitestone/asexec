@@ -651,8 +651,8 @@ TOOLS = {
         ("edit", "revise"),
         (
             "Supply id, text, phase, names separated by commas, need, clauses and "
-            "reason. Clears all signatures and requests them again. Use revise for a legacy "
-            "import."
+            "reason. Clears and requests again the signatures of this promise only. Use "
+            "revise for a legacy import."
         ),
     ),
     "delete_promise": (

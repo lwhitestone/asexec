@@ -224,6 +224,53 @@ def test_identity_forgery_and_replay(case):
     assert len(t.app.view()["people"][0]["history"]) == 1
 
 
+def test_an_edit_keeps_other_signatures(case):
+    """Signing P1 must survive changes to other promises, but not to P1 or the plan."""
+    t = case
+    t.approve()
+
+    def signed():
+        return [p["id"] for p in t.r["rows"] if p["signers"][0]["status"] == "approved"]
+
+    def fields(pid, text):
+        return dict(id=pid, text=text, phase="before", names=t.person, need="Log", reason="Fix")
+
+    receipt = t.r["rows"][0]["signers"][0]["promiseReceipt"]
+    t.do("edit", **fields("P2", "Check the alarm twice."))
+    assert signed() == ["P1", "P3"] and not t.r["promisesSigned"]
+    assert [p["id"] for p in t.r["rows"] if p["signers"][0]["packets"]] == ["P2"]
+    t.do("decide", decisions=[t.decision("P2")])
+    assert t.r["promisesSigned"]
+    t.do("result", id="P2", note="Alarm reached 92 dB", outcome="fulfilled")
+    t.do("decide", decisions=[t.decision("P2", "evidence")])
+    assert t.r["pre"]
+    t.do("add", text="Call the site.", phase="approval", names=t.person)
+    assert signed() == ["P1", "P2", "P3"] and not t.r["pre"]
+    assert t.r["rows"][1]["signers"][0]["result"] == "fulfilled"
+    t.do("decide", decisions=[t.decision("P4")])
+    assert t.r["pre"] and t.r["rows"][0]["signers"][0]["promiseReceipt"] == receipt
+    people = {t.person: t.app.view()["people"][0]}
+    for change in (dict(plan="0" * 64), dict(title="Other"), dict(doc="other")):
+        forged = deepcopy(t.r)
+        forged.update(change)
+        board.evaluate(forged, people)
+        assert not forged["promisesSigned"] and not forged["pre"]
+    for field, value in (("text", "Different"), ("need", "Less")):
+        forged = deepcopy(t.r)
+        forged["rows"][0][field] = value
+        board.evaluate(forged, people)
+        assert forged["rows"][0]["signers"][0]["status"] == "stale"
+    # Editing a promise back to its old words still needs a new signature.
+    old = t.r["rows"][0]["text"]
+    for text in ("Something else.", old):
+        t.do("edit", **dict(fields("P1", text), phase="approval"))
+        assert signed() == ["P2", "P3", "P4"]
+    forged = deepcopy(t.r)
+    forged["rows"][0]["signers"][0]["promiseReceipt"] = receipt
+    board.evaluate(forged, people)
+    assert forged["rows"][0]["signers"][0]["status"] == "stale"
+
+
 def test_signed_deletion_and_history(case):
     t = case
     t.approve()
@@ -234,7 +281,8 @@ def test_signed_deletion_and_history(case):
             t.do("withdrawDelete", id="P2")
         else:
             t.do("decide", decisions=[t.decision("P2", "delete", choice)])
-    assert len(t.r["rows"]) == 2 and not t.r["promisesSigned"]
+    # The other two promises did not change, so their signatures still count.
+    assert len(t.r["rows"]) == 2 and t.r["promisesSigned"]
     assert t.r["history"][-1]["new"] is None
     assert len([e for e in t.r["events"] if e["kind"] == "decision"]) == 5
     t.do("add", text="Check the replacement.", phase="before", names=t.person, need="New log")
@@ -858,11 +906,12 @@ def test_requests_follow_every_change_and_never_write_the_doc(case, monkeypatch)
     t.do("edit", id="P2", text="Check it.", phase="before", names=t.person, need="L", reason="x")
     t.do("decide", decisions=[t.decision("P2", choice="decline")])
     declined = t.r["rows"][1]["promiseRequest"]
-    t.do("decide", decisions=[t.decision("P1")])
+    t.do("edit", id="P3", text="File it.", phase="post", names=t.person, need="L", reason="x")
+    t.do("decide", decisions=[t.decision("P3")])
     assert t.r["rows"][1]["promiseRequest"] == declined
     t.ask()
     assert t.r["rows"][1]["promiseRequest"] != declined
-    t.do("decide", decisions=[t.decision("P2"), t.decision("P3")])
+    t.do("decide", decisions=[t.decision("P2")])
     assert t.r["promisesSigned"] and not t.r["pre"]
     t.do("result", id="P2", note="Alarm reached 92 dB", outcome="fulfilled")
     assert t.r["rows"][1]["evidenceRequest"] and not t.r["pre"]

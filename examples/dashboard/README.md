@@ -108,8 +108,8 @@ to choose another signer. Source labels also match words in the plan.
 
 There is no separate step to request signatures. They go out when a plan is imported, a
 promise is added or changed, a missing signer or key is supplied, or evidence is saved.
-Each change to a promise clears all signatures and requests them again, so finish editing
-before signing. Only a declined item waits for you to edit it or ask again.
+Changing a promise clears and requests again the signatures of that promise only. The others
+keep theirs. If the plan itself changes, everyone signs again. Only a declined item waits for you to edit it or ask again.
 
 Importing and signing never change the linked Doc. To keep a copy there, open the plan and
 choose **Save promises to Google Doc**. It appends a versioned snapshot
@@ -126,7 +126,7 @@ Red marks failed checks, declines and destructive controls. Select either
 status card to inspect the counts. Only the next action uses a solid blue button.
 **Edit** (E) stays beside the signing controls while the promise is editable.
 **Cancel** returns to the same assignment. Saving a revised promise requires
-fresh signatures and evidence for the register. Use **Edit evidence** to
+fresh signatures and evidence for that promise only. Use **Edit evidence** to
 correct just the evidence. The promise itself is locked after the run.
 Read the full promise before signing. Its short title helps you find it in the table.
 **Auto-sync on** checks for saved changes every three seconds while the
