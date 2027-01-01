@@ -10,6 +10,7 @@ def passages(plan):
     """Use the same one-based line numbers as the agent. Keep clause bodies verbatim."""
     lines = plan.splitlines()
     result = {f"L{i}": s for i, s in enumerate(lines, 1) if s.strip()}
+    blocks = {}
     heads = list(re.finditer(r"(?m)^[ \t]*(C\d+)\b", plan))
     for i, match in enumerate(heads):
         stop = heads[i + 1].start() if i + 1 < len(heads) else len(plan)
@@ -18,8 +19,12 @@ def passages(plan):
         end = re.search(r"(?im)^Evidence\s*[•:][^\n]*", block)
         if end:
             block = block[: end.end()]
-        key = match[1]
-        result[key] = (result[key] + "\n" if key in result else "") + block
+        blocks.setdefault(match[1], []).append((bool(end), block))
+    for key, found in blocks.items():
+        # A guide may quote C1 before the plan defines it. Where a label repeats, show the
+        # complete clause. Otherwise a quoted line would swallow all the text after it.
+        complete = [b for ended, b in found if ended]
+        result[key] = "\n".join(dict.fromkeys(complete or [b for _, b in found]))
     for line in lines:
         for key in set(re.findall(r"\bC\d+\b", line)) - result.keys():
             result[key] = line

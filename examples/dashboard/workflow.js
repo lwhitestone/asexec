@@ -432,7 +432,7 @@ function managedPromise(p) {
       '<div id="requirement">' +
       input("need", "Evidence required", p?.need) +
       "</div>" +
-      input("clauses", "Source labels · search by label or passage", p?.clauses?.join(" ")) +
+      input("clauses", "Where the plan says this · C2 is section C2, L68 is line 68", p?.clauses?.join(" ")) +
       (p ? area("reason", "Why is it changing?") : "") +
       "<p>Saving clears all signatures and evidence, then requests fresh signatures. Previous records remain in Experiment history.</p>",
     p ? "Save revision" : "Add promise",
@@ -1681,16 +1681,26 @@ function choices(id, values) {
     null,
   );
 }
+// C2 is a section the plan numbered itself. L68 is simply line 68 of the plan.
+const passageName = (key) => key.replace(/^L(?=\d+$)/, "Line ");
 function sourceText(p, expanded = false) {
   if (!p.clauses?.length) return "";
-  const passages = p.clauses
+  const text = (key) => active.sources?.[key]?.trim();
+  // A cited line that is already inside a cited section adds nothing.
+  const clauses = p.clauses.filter(
+    (key) =>
+      !/^L\d+$/.test(key) ||
+      !text(key) ||
+      !p.clauses.some((other) => /^C\d+$/.test(other) && text(other)?.includes(text(key))),
+  );
+  const passages = clauses
     .map((key) => {
       const value = Object.hasOwn(active.sources || {}, key)
         ? active.sources[key]
         : "Passage unavailable for this label.";
       return (
         '<div class="passage"><b>' +
-        escape(key) +
+        escape(passageName(key)) +
         "</b><blockquote>" +
         escape(value) +
         "</blockquote></div>"
@@ -1701,7 +1711,7 @@ function sourceText(p, expanded = false) {
     '<details class="source" ' +
     (expanded ? "open" : "") +
     "><summary>Source · " +
-    escape(p.clauses.join(", ")) +
+    escape(clauses.map(passageName).join(", ")) +
     "</summary>" +
     passages +
     "</details>"

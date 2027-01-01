@@ -87,6 +87,17 @@ def test_passages():
     assert "C2" not in found["C1"]
 
 
+def test_repeated_label_shows_the_complete_clause():
+    """A guide that quotes C1 and C2 first must not pour its text into the real clauses."""
+    guide = "C1 Short.\nC2 Shorter.\n2. Open the guide\nC2 Shorter.\nMany more steps\n"
+    clause = "C2 Obtain consent\nPat must ask.\nEvidence • Signed consent"
+    found = plans.passages(guide + PLAN + "\n" + clause + "\nAnything else")
+    assert found["C1"] == plans.passages(PLAN)["C1"]
+    assert found["C2"] == clause
+    assert found["L2"] == "C2 Shorter."
+    assert "Many more steps" in plans.passages(guide)["C2"]
+
+
 @pytest.mark.parametrize("editable", [False, True])
 def test_publication(setup, editable):
     client, run, history = setup

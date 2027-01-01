@@ -1527,6 +1527,8 @@ class Board:
                     )
         for r in state["runs"]:
             evaluate(r, roster(state))
+            if r.get("sourceText") and r.get("sources"):
+                r["sources"] = plans.passages(r["sourceText"])
             if self.storage or any(e["kind"] == "updateSource" for e in r["events"]):
                 r["currentComments"] = current_comments(r)
             if r.get("managed") and r.get("plan"):
