@@ -45,3 +45,8 @@ Claude Code only. This needs an interactive Claude Code session with the Artifac
 
 `bash scripts/check.sh`, and `uv run --extra team pytest tests/google_docs_demo/test_team.py`
 for the gateway.
+
+For isolated MCP and dashboard tests, use the
+[coordinator and individual agent prompts](tests/google_docs_demo/team_sync/AGENT_PROMPTS.md).
+The test runner starts its own practice server. These tests need no persistent
+client setup or backup.

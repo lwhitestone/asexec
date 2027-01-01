@@ -5,7 +5,7 @@ independently verifiable.**
 
 **Set up: [Claude Code](SETUP.md#claude-code) · [Codex](SETUP.md#codex)**
 
-[Practice exercise](examples/google_docs_demo/QUICKSTART.md) · [60-second walkthrough](examples/dashboard/demo/README.md) · [Private team and MCP quickstart](examples/dashboard/TEAM.md) · [Experiment dashboard](examples/dashboard/README.md) · [Google Docs quickstart](examples/google_docs_demo/QUICKSTART.md) · [Signing rules](examples/google_docs_demo/SPECIFICATION.md)
+[Practice exercise](examples/google_docs_demo/QUICKSTART.md) · [Agent test prompts](tests/google_docs_demo/team_sync/AGENT_PROMPTS.md) · [60-second walkthrough](examples/dashboard/demo/README.md) · [Private team and MCP quickstart](examples/dashboard/TEAM.md) · [Experiment dashboard](examples/dashboard/README.md) · [Google Docs quickstart](examples/google_docs_demo/QUICKSTART.md) · [Signing rules](examples/google_docs_demo/SPECIFICATION.md)
 
 ## Overview
 

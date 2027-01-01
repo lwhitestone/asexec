@@ -6,32 +6,17 @@ separate MCP client checks every save. Both stop at the first mismatch.
 
 ## Copy to an agent
 
-### Test 1 · MCP writes, UI checks
+Give one coordinator the [master prompt](AGENT_PROMPTS.md#master-prompt) to
+run all three tests and compare the results. To assign tests individually, copy
+[Agent 1 for MCP writes](AGENT_PROMPTS.md#agent-1),
+[Agent 2 for UI writes](AGENT_PROMPTS.md#agent-2) or
+[Agent 3 for independent signing](AGENT_PROMPTS.md#agent-3).
 
-```text
-In the AsExec checkout, read tests/google_docs_demo/team_sync/README.md.
-Record git rev-parse HEAD, then run
+## Run directly
+
+```bash
 bash tests/google_docs_demo/team_sync/run.sh MCP
-Use the full C1–C10 practice plan and the eight separate practice identities.
-Keep the observer tab open. Do not manually reload it or repair the board.
-Confirm 46 passing checkpoints, 39 signatures, no pending requests,
-Ready to run Yes and Fully complete Yes. Return the commit, exit code,
-result.json, green.png and the last sync.jsonl line. If it fails, report
-the first failing action and last verified revision. Never share codes or keys.
-```
-
-### Test 2 · UI writes, MCP checks
-
-```text
-In the AsExec checkout, read tests/google_docs_demo/team_sync/README.md.
-Record git rev-parse HEAD, then run
 bash tests/google_docs_demo/team_sync/run.sh UI
-Use a new full practice register. All edits and approvals must use the
-browser. Use MCP only to read back each saved change. Confirm 61 passing
-checkpoints, 39 signatures, no pending requests and two green Yes statuses.
-Return the commit, exit code, result.json, green.png and the last sync.jsonl
-line. If it fails, report the first failing action and last verified revision.
-Never share codes or keys.
 ```
 
 ## Setup and variants
