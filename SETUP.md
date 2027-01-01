@@ -29,7 +29,7 @@ fictional practice people.
 4. Tell Claude: **Save an AsExec checkpoint.**
 
 **Import a plan.** Choose **Add plan**, name it, then paste a Google Doc link or the plan
-text. Click **Add plan**. Claude drafts the promises. Most plans take a minute or two, long
+text. Click **Add plan**. Claude drafts the promises. Most plans take under two minutes, very long
 ones up to ten. Signatures are requested automatically once every promise has a signer.
 If the plan gives only a job title, AsExec asks you who signs.
 

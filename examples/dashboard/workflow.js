@@ -155,7 +155,7 @@ function agentProgress(action) {
       identity: "Recording your name",
       snapshot: "Saving the source plan",
       updateSource: "Reading the revised plan and rebuilding promises",
-      addPlan: "Drafting the promises · long plans can take 10 minutes",
+      addPlan: "Drafting the promises · usually under 2 minutes",
       report: "Reviewing evidence and requesting signatures",
       remind: "Posting reminders in the dashboard",
       document: "Adding the Google Doc",
