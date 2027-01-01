@@ -212,6 +212,8 @@ pair locally with `uv run asexec keygen --out my-key` or the local browser
 generator. Verify the full key ID with the person independently before
 approval. Private signing keys stay on the signer's device. Approved
 administrators can explicitly **Sign for** an assignment with their own key.
+Administrator mode is always on here. Open **See what’s unsigned → All pending requests**
+and choose **Sign for**.
 The signed packet binds the original request and the audit names both people.
 For stronger isolation from the web host, use the [offline signer](README.md#agent-commands).
 

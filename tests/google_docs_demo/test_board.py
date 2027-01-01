@@ -1101,11 +1101,20 @@ def test_fake_administrator_deletion_and_migration(case):
         forSigner="Fake CEO",
         fakeChoice=choice,
     )
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match="tick Act as Administrator, click Apply"):
         t.app.execute(action, "owner")
-    t.app.execute(
-        dict(action, administrator=True), "owner", channel="local browser", owner_session=True
-    )
+
+    def submit(**extra):
+        t.app.execute(
+            dict(action, administrator=True) | extra,
+            "owner",
+            channel="local browser",
+            owner_session=True,
+        )
+
+    with pytest.raises(ValueError, match="P2 is not waiting for Fake CEO. It may already be"):
+        submit(fakeChoice=dict(choice, id="P2"))
+    submit()
     assert len(t.r["rows"]) == 2 and t.r["history"][-1]["id"] == "P1"
     assert any(e.get("forSigner") == "Fake CEO" for e in t.r["events"])
     with t.app.transaction() as v:

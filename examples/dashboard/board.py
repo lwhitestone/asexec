@@ -943,6 +943,14 @@ def remember(run, p, reason, at, new=None):
     )
 
 
+def need_admin(admin, name):
+    require(
+        admin,
+        f"Turn on Administrator mode to sign for {name}. Click your name at the top right, "
+        "tick Act as Administrator, click Apply, then choose Sign for again.",
+    )
+
+
 def decide(run, a, people, at, actor, *, admin=False):
     decisions = a["decisions"]
     require(
@@ -954,9 +962,10 @@ def decide(run, a, people, at, actor, *, admin=False):
     )
     target = a.get("forSigner")
     if target is not None:
+        need_admin(admin, target)
         require(
-            admin and len(decisions) == 1 and isinstance(target, str) and target in people,
-            "Administrator mode is required for a single assigned request.",
+            len(decisions) == 1 and isinstance(target, str) and target in people,
+            "Sign one request at a time for another person.",
         )
         require(
             actor in people
@@ -2238,7 +2247,12 @@ class Board:
                     None,
                 )
                 if "forSigner" in a:
-                    require(admin and payload, "Use Administrator mode with a pending request.")
+                    need_admin(admin, a["forSigner"])
+                    require(
+                        payload,
+                        f"Nothing to sign. {choice['id']} is not waiting for {a['forSigner']}. "
+                        "It may already be signed. Refresh to see what is left.",
+                    )
                     payload = administrator_packet(payload, person)
                 require(
                     payload and payload == choice["payload"],

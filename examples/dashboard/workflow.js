@@ -1239,11 +1239,14 @@ function decisions(kind, rows, session, cover, fromRow = false) {
       .filter((s) => s.packets?.[kind])
       .map((s) => ({ id: p.id, name: s.name, kind, payload: s.packets[kind] })),
   );
-  const admin =
-    administrator &&
-    [...demoPeople, ...directoryUsers].find(
-      (p) => p.name === operator && ["Approved", "Demo"].includes(p.status),
-    );
+  const me = [...demoPeople, ...directoryUsers].find(
+    (p) => p.name === operator && ["Approved", "Demo"].includes(p.status),
+  );
+  const admin = administrator && me;
+  const offerAdmin =
+    !administrator &&
+    me &&
+    pending.some((x) => x.name !== operator && (!me.demo || fakePerson(x.name)));
   const canCover = (x) =>
     admin &&
     x.name !== operator &&
@@ -1371,6 +1374,11 @@ function decisions(kind, rows, session, cover, fromRow = false) {
           list +
           "</details>"
         : "") +
+      (offerAdmin && !current
+        ? '<section id="offerAdmin"><p>Signing for someone else? Turn on Administrator mode. You sign with your own key, and the history shows you signed for them.</p>' +
+          button("turnOnAdmin", "Turn on Administrator mode") +
+          "</section>"
+        : "") +
       (administrator && !cover && pending.some((x) => x.name !== operator)
         ? sub(
             !admin
@@ -1458,6 +1466,12 @@ function decisions(kind, rows, session, cover, fromRow = false) {
     .querySelectorAll("[data-review]")
     .forEach((b) => (b.onclick = () => show(+b.dataset.review)));
   if ($("continueTask")) $("continueTask").onclick = doNext;
+  if ($("turnOnAdmin"))
+    $("turnOnAdmin").onclick = async () => {
+      const ids = rows.map((p) => p.id);
+      if (await switchOperator(operator, true))
+        decisions(kind, active.rows.filter((p) => ids.includes(p.id)));
+    };
   for (const copy of drawer.querySelectorAll("[data-copy]"))
     copy.onclick = async () => {
       const text = copy.previousElementSibling;
@@ -1997,37 +2011,41 @@ function chooseOperator() {
       $("error").textContent = "Enter your name (up to 100 characters).";
       return;
     }
-    busy = true;
-    const stop = agentProgress({ kind: "identity" });
-    try {
-      await sendBoard({
-        kind: "activity",
-        operator: name,
-        administrator: elevated,
-        description:
-          (operator
-            ? "Switched from " + operator + (administrator ? " (Administrator)" : "")
-            : "Selected name") +
-          " · " +
-          (elevated ? "Administrator" : "Standard"),
-      });
-      teamKey = null;
-      if (operator !== name) promiseSorts.clear();
-      operator = name;
-      administrator = elevated;
-      sessionStorage.setItem("asexec-operator", name);
-      showOperator();
-      drawer.close();
-      if (active) detail();
-      else if (showingPeople()) showPeople(directoryUsers);
-      else portfolio();
-    } catch (e) {
-      fail(e);
-    } finally {
-      stop();
-      busy = false;
-    }
+    await switchOperator(name, elevated);
   };
+}
+async function switchOperator(name, elevated) {
+  busy = true;
+  const stop = agentProgress({ kind: "identity" });
+  try {
+    await sendBoard({
+      kind: "activity",
+      operator: name,
+      administrator: elevated,
+      description:
+        (operator
+          ? "Switched from " + operator + (administrator ? " (Administrator)" : "")
+          : "Selected name") +
+        " · " +
+        (elevated ? "Administrator" : "Standard"),
+    });
+    teamKey = null;
+    if (operator !== name) promiseSorts.clear();
+    operator = name;
+    administrator = elevated;
+    sessionStorage.setItem("asexec-operator", name);
+    showOperator();
+    drawer.close();
+    if (active) detail();
+    else if (showingPeople()) showPeople(directoryUsers);
+    else portfolio();
+    return true;
+  } catch (e) {
+    fail(e);
+  } finally {
+    stop();
+    busy = false;
+  }
 }
 function activityLabel(e, r = active) {
   const name = displayActor(e.actor, r) || "Unknown";
