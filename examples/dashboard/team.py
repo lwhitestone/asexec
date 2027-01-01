@@ -701,7 +701,8 @@ TOOLS = {
     ),
     "record_run": (
         ("beginPost",),
-        "Supply reference and finished ISO timestamp with timezone after the run.",
+        "After the run, supply reference (a few words saying which run it was, plus a run ID or"
+        " results link if there is one) and finished (ISO timestamp with timezone).",
     ),
     "manage_people": (
         (

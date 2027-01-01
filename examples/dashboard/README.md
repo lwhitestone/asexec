@@ -65,7 +65,7 @@ No email is sent. No button launches an experiment.
 | --- | --- | --- |
 | Review plan | **Add plan** with a name, a single-tab Google Docs link. The agent extracts promises and checks them until three consecutive reviews agree. Signatures are requested as soon as every promise has a signer with an approved key. Edit any promise that is wrong. | Check every assigned promise, including duties after the run. Sign or decline it. |
 | Before run | Check the status for missing decisions or evidence. | After all promises are signed, enter each required outcome and observation. **Save & request signatures** submits the report. The agent checks team evidence. Assigned signers review and sign. Readiness updates automatically. |
-| After run | Choose **Record completed run** and enter the reference and UTC finish time. Earlier promises and evidence are locked. | Record the remaining evidence and request signatures. Verification runs automatically. |
+| After run | Choose **Record completed run** and say in a few words which run it was and enter the UTC finish time. A run ID or results link is optional. Earlier promises and evidence are locked. | Record the remaining evidence and request signatures. Verification runs automatically. |
 
 Open an experiment. Read the status on the left and click the blue button on the right,
 or press **W**. After each approval the next

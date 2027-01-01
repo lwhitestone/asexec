@@ -979,8 +979,9 @@ function workflowStep(i) {
       panel(
         "After run",
         "<p>Ready to run. Recording the finish locks earlier promises and evidence.</p>" +
-          (area("reference", "Completed external run · run ID and report reference") +
-            '<label for="finished">Actual finish time · UTC</label><input type="datetime-local" step="0.001" id="finished">' +
+          (area("reference", "Which run was this?") +
+            '<p class="sub">Describe it in a few words, for example “First agent test, stopped early”. If you have a run ID or a link to the results, add it. You do not need one.</p>' +
+            '<label for="finished">When did it finish? (UTC)</label><input type="datetime-local" step="0.001" id="finished">' +
             button("finishNow", "Use current time")) +
           errors(),
         button("beginPost", "Record completed run", "primary"),

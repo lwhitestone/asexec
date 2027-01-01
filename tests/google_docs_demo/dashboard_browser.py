@@ -622,6 +622,7 @@ def check(base, url):
             assert "Ready to run" in p.inner_text(".agent-complete")
             close()
             c("#nextTask")
+            assert "You do not need one" in p.inner_text("#drawer")
             fill("#reference", "Alarm test 80")
             c("#finishNow")
             c("#beginPost")

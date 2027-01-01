@@ -113,7 +113,7 @@ Use **Approve & sign** or press **A** to sign one item.
    **Decline** or **Skip**. Expand **All pending requests** to see the team.
    Record the outcomes and evidence. Choose **Save & request signatures**.
    The status updates automatically. The dashboard never starts a run.
-3. **After run** — use **Record completed run** with a reference and finish time.
+3. **After run** — use **Record completed run**. Say which run it was and when it finished.
    Collect the remaining signed evidence. Choose **View final report** when the status says **All done**. Open
    **Experiment history** to see decisions or **Workspace activity** for actions across experiments.
 
