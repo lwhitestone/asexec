@@ -2,16 +2,25 @@
 
 [Watch the 60-second video](AsExec.mp4) · [Download the subtitles](AsExec.srt) · [Try the practice exercise](../../google_docs_demo/QUICKSTART.md)
 
-Who's responsible for each step of the risk plan? How do you know it was done?
-Each person signs a promise, then signs the evidence that shows they kept it.
+## Walkthrough script
 
-Use the dashboard or ask an agent through MCP for any step. Switch between
-them whenever you like. Both update the same record.
+A risk plan tells us what should happen. How do we know our team followed it?
+AsExec links each person’s signed promise to signed evidence of what they did.
 
-This example follows one promise. The experiment lead signs the ten-second
-limit before the run, then checks and signs the shutdown log afterward.
-The dashboard shows **Ready to run** after the first signature and
-**Fully complete** after the run and the second signature.
+Our team is testing a tool that scores AI answers. On command, it must stop
+within 10 seconds. As test lead, I’m responsible for that check. I ask Codex
+to draft my promise.
+
+I open it in the dashboard. I can do any step here or through my AI agent.
+Both update the same record. I check the wording against our plan and sign
+with my private key.
+
+With the promise signed, we’re ready to run. I send the stop command. The
+evaluator stops in 24 milliseconds. That’s well under 10 seconds.
+
+I ask Codex to attach the shutdown log. It appears beside my promise. I check
+the recorded time and sign the log. Now my team can verify who did what and
+when.
 
 ## What the agent knew
 

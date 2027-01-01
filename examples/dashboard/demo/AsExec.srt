@@ -1,83 +1,83 @@
 1
-00:00:00,000 --> 00:00:02,500
-I’m leading this test.
+00:00:00,000 --> 00:00:03,000
+A risk plan tells us what should happen.
 
 2
-00:00:02,500 --> 00:00:06,300
-Here’s my part of the risk plan.
+00:00:03,000 --> 00:00:06,300
+How do we know our team followed it?
 
 3
-00:00:06,300 --> 00:00:08,800
-First I sign a promise.
+00:00:06,300 --> 00:00:09,300
+AsExec links each person’s signed promise
 
 4
-00:00:08,800 --> 00:00:12,200
-After the run, I sign the evidence.
+00:00:09,300 --> 00:00:12,400
+to signed evidence of what they did.
 
 5
-00:00:12,200 --> 00:00:14,800
-I can do any step in the dashboard
+00:00:12,400 --> 00:00:15,400
+Our team is testing a tool that scores AI answers.
 
 6
-00:00:14,800 --> 00:00:18,000
-or ask my agent through MCP.
+00:00:15,400 --> 00:00:18,100
+On command, it must stop within 10 seconds.
 
 7
-00:00:18,000 --> 00:00:21,400
-I’ll ask Codex to turn the plan into a promise
+00:00:18,100 --> 00:00:21,200
+As test lead, I’m responsible for that check.
 
 8
-00:00:21,400 --> 00:00:24,200
-and send it to me to sign.
+00:00:21,200 --> 00:00:24,200
+I ask Codex to draft my promise.
 
 9
-00:00:24,200 --> 00:00:26,800
-There’s my experiment.
+00:00:24,200 --> 00:00:26,500
+I open it in the dashboard.
 
 10
-00:00:26,800 --> 00:00:29,600
-I have one promise to review.
+00:00:26,500 --> 00:00:29,400
+I can do any step here or through my AI agent.
 
 11
-00:00:29,600 --> 00:00:33,000
-I check the plan and choose my private key.
+00:00:29,400 --> 00:00:31,400
+Both update the same record.
 
 12
-00:00:33,000 --> 00:00:36,400
-I promise to stop the worker within 10 seconds.
+00:00:31,400 --> 00:00:33,800
+I check the wording against our plan
 
 13
-00:00:36,400 --> 00:00:39,700
-We’re ready to run. I’ll save the shutdown log.
+00:00:33,800 --> 00:00:36,400
+and sign with my private key.
 
 14
+00:00:36,400 --> 00:00:39,700
+With the promise signed, we’re ready to run.
+
+15
 00:00:39,700 --> 00:00:41,500
 I send the stop command.
 
-15
-00:00:41,500 --> 00:00:43,800
-The worker exits in 24 milliseconds.
-
 16
-00:00:43,800 --> 00:00:46,400
-I ask Codex to attach the log
+00:00:41,500 --> 00:00:43,900
+The evaluator stops in 24 milliseconds.
 
 17
-00:00:46,400 --> 00:00:49,300
-and request my signature.
+00:00:43,900 --> 00:00:46,100
+That’s well under 10 seconds.
 
 18
-00:00:49,300 --> 00:00:52,000
-The log appears on my dashboard.
+00:00:46,100 --> 00:00:49,300
+I ask Codex to attach the shutdown log.
 
 19
-00:00:52,000 --> 00:00:54,600
-24 milliseconds is under the 10-second limit.
+00:00:49,300 --> 00:00:52,000
+It appears beside my promise.
 
 20
-00:00:54,600 --> 00:00:56,200
-I sign the log.
+00:00:52,000 --> 00:00:56,200
+I check the recorded time and sign the log.
 
 21
 00:00:56,200 --> 00:01:00,000
-My team can now see both signed records.
+Now my team can verify who did what and when.
