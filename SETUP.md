@@ -29,7 +29,14 @@ fictional practice people.
 4. Tell Claude: **Save an AsExec checkpoint.**
 
 **Import a plan.** Choose **Add plan**, name it, then paste a Google Doc link or the plan
-text. Click **Add plan**. Claude drafts the promises for you to review in a minute or two.
+text. Click **Add plan**. Claude drafts the promises. Most plans take a minute or two, long
+ones up to ten. Signatures are requested automatically once every promise has a signer.
+If the plan gives only a job title, AsExec asks you who signs.
+
+**Change the plan.** Edit the Google Doc. The promises update by themselves about a minute
+after your last edit and new signatures are requested. This clears earlier signatures. Undo
+the edit within that minute to keep them. Nothing changes after the run is recorded.
+
 Google Doc links also need the Codex CLI, signed in with `codex login` to an account with
 Google Drive connected. Without it, paste the text.
 
@@ -40,6 +47,8 @@ encrypted backups in a private Artifact.
 | --- | --- |
 | Start after a reboot | `bash scripts/claude.sh start` |
 | Check or stop it | `bash scripts/claude.sh status` or `stop` |
+| Load new code after `git pull` | `bash scripts/claude.sh restart` |
+| Get new codes after 30 days | `bash scripts/claude.sh renew` |
 | Back up | Tell Claude: Save an AsExec checkpoint. It is not automatic. |
 | Protect backups | Keep a copy of `~/.asexec/claude/register/storage.key` in a password manager. Backups cannot be read without it. |
 | Start over | Run the commands below, then repeat steps 1 to 4. |
@@ -78,6 +87,7 @@ Done. Everything runs on your computer. There is no cloud backup.
 | To | Do this |
 | --- | --- |
 | Start after a reboot | Repeat steps 1 and 3. |
+| Load new code after `git pull` | Press Ctrl+C in the server terminal, then repeat steps 1 and 3. |
 | Stop it | Press Ctrl+C in the server terminal. |
 | Start over | Stop it, run `mv ~/.asexec/stop-practice ~/.asexec/stop-practice.old`, then repeat. |
 

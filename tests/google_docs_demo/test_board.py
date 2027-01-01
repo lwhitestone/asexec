@@ -94,6 +94,16 @@ class Case:
         self.app.execute(dict(kind="approveKey", keyid=self.kid), "administrator", admin=True)
 
     def ask(self, phase="promise"):
+        """Requests go out with the change that makes them due. Only a decline needs another."""
+        key = "promiseRequest" if phase == "promise" else "evidenceRequest"
+        rows = [p for p in self.r["rows"] if phase == "promise" or p["phase"] == phase]
+        declined = any(
+            s["status"] == "rejected" if phase == "promise" else s["resultAt"] and not s["result"]
+            for p in rows
+            for s in p["signers"]
+        )
+        if rows and all(p.get(key) for p in rows) and not declined:
+            return
         self.do("request", accept=True, phase=phase)
 
     def decision(self, id, kind="promise", choice="approve"):
@@ -161,7 +171,7 @@ def test_team_and_receipts(case):
     assert not t.r["pre"] and not t.r["post"]
     assert not any(s["packets"] for p in t.r["rows"] for s in p["signers"])
     with pytest.raises(ValueError, match="frozen"):
-        t.ask()
+        t.do("request", accept=True, phase="promise")
     assert any(e.get("receipt") for e in t.r["events"])
 
 
@@ -175,6 +185,7 @@ def test_identity_forgery_and_replay(case):
     t.grant()
     t.ask()
     d = t.decision("P1")
+    first_request = t.r["rows"][0]["promiseRequest"]
     for bad in [
         dict(signature="ab" * 64),
         dict(id="P2"),
@@ -196,8 +207,7 @@ def test_identity_forgery_and_replay(case):
         phase="approval",
         reason="Revised",
     )
-    assert not t.r["pre"] and not t.r["rows"][0].get("promiseRequest")
-    t.ask()
+    assert not t.r["pre"] and t.r["rows"][0]["promiseRequest"]["id"] != first_request["id"]
     with pytest.raises(ValueError):
         t.do("decide", decisions=[d])
     t.do("decide", decisions=[t.decision("P1", "promise", "decline")])
@@ -229,9 +239,11 @@ def test_signed_deletion_and_history(case):
     assert len([e for e in t.r["events"] if e["kind"] == "decision"]) == 5
     t.do("add", text="Check the replacement.", phase="before", names=t.person, need="New log")
     assert t.r["rows"][-1]["id"] == "P4"
+    decision = t.decision("P4")
     t.doc += "\nChanges"
-    t.ask()
+    t.do("decide", decisions=[decision])
     assert t.r["sourceChanged"] and not t.r["pre"]
+    assert t.r["rows"][-1]["signers"][0]["status"] == "pending"
 
 
 def test_verification_and_locking(case):
@@ -404,8 +416,11 @@ def test_browser_and_cli_authority_and_batch(case):
         action = dict(kind=kind, run=t.rid, revision=t.r["revision"], operator="Pat Organizer")
         t.app.execute(action | fields, "device", channel="local browser")
 
-    browser("request", phase="promise", accept=True)
-    assert [e["kind"] for e in t.r["events"][-2:]] == ["approval", "request"]
+    assert t.r["events"][-1]["kind"] == "request" and t.r["events"][-1]["automatic"]
+    # Nobody reviewed this request, so the history must not claim an approval.
+    assert not any(e["kind"] == "approval" for e in t.r["events"])
+    with pytest.raises(policy.RuleError, match="already requested"):
+        browser("request", phase="promise", accept=True)
     approvals = [t.decision(f"P{i}") for i in range(1, 4)]
     damaged = deepcopy(approvals)
     damaged[0]["signature"] = "00" * 64
@@ -556,7 +571,10 @@ def test_imported_revisions_preserve_previous_decisions(case, kind):
     t.do(kind, startRevision=True, **args)
     assert not t.r["pre"] and not t.r["post"] and not t.r["finished"]
     assert t.r["version"] == prior["version"] + 1
-    assert t.r["events"][-2]["previousRegister"]["rows"] == prior["rows"]
+    revision = next(e for e in t.r["events"] if "previousRegister" in e)
+    assert revision["previousRegister"]["rows"] == prior["rows"]
+    # A pending deletion holds the other requests until it is decided.
+    assert all(bool(p.get("promiseRequest")) == (kind != "delete") for p in t.r["rows"])
     assert not any(s.get("promiseReceipt") for p in t.r["rows"] for s in p["signers"])
 
 
@@ -770,6 +788,138 @@ def test_directory_in_extraction_and_plan_scoped_names(case, monkeypatch):
     )
 
 
+@pytest.mark.parametrize(
+    "actors", [["Morgan Tester"], ["external"], [], ["Morgan Tester", "Casey Named"]]
+)
+def test_import_leaves_unnamed_signers_unassigned(case, monkeypatch, actors):
+    """Agents guess a person, or nobody, for "the Engineer". Neither may fail or assign."""
+
+    def model(prompt, job, schema):
+        reply = model_response(prompt, job, schema)
+        if schema is board.DashboardProposal:
+            for row in reply.promises:
+                row.actors = ["Casey Named"]
+            reply.promises[0].actors = list(actors)
+            reply.promises[0].commitment = "The Engineer must approve the external audit plan."
+        return reply
+
+    monkeypatch.setattr(policy, "ask", model)
+    case.upload()
+    case.grant()
+    text = (
+        "C1 The Engineer approves the external audit plan with Casey Named."
+        "\nC2 Casey Named checks the alarm.\nC3 Casey Named reports."
+    )
+    case.rid = case.app.execute(dict(kind="addPlan", title="Titles", source=text), case.actor)
+    first, *others = case.r["rows"]
+    assert first["signers"] == []
+    assert all([s["name"] for s in p["signers"]] == ["Casey Named"] for p in others)
+    note = next(n for n in case.r["review"] if n.startswith("P1 has no signer."))
+    assert "Morgan Tester is Engineer" in note
+    assert "P1 · assign a signer" in case.r["blockers"]
+    assert not (case.r["promisesSigned"] or case.r["pre"] or case.r["post"])
+    with pytest.raises(policy.RuleError, match="P1 needs approved signer keys"):
+        case.ask()
+    for p in case.r["rows"]:
+        fields = dict(text=p["text"], phase=p["phase"], need=p["need"], reason="Assign.")
+        with pytest.raises(policy.RuleError):
+            case.do("edit", id=p["id"], names="", clauses="C1", **fields)
+        case.do("edit", id=p["id"], names=case.person, clauses="C1", **fields)
+    assert not any("has no signer" in n for n in case.r["review"])
+    assert not any("assign a signer" in b for b in case.r["blockers"])
+    case.ask()
+    case.do("decide", decisions=[case.decision(f"P{i}") for i in range(1, 4)])
+    assert case.r["promisesSigned"]
+
+
+def test_requests_follow_every_change_and_never_write_the_doc(case, monkeypatch):
+    t = case
+    published = []
+    monkeypatch.setattr(
+        board.plans,
+        "publish",
+        lambda run, _: (
+            published.append(run["id"]),
+            run.update(publication=dict(mode="source"), publishedVersion=run["version"]),
+        ),
+    )
+
+    def requests():
+        return [p.get("promiseRequest") for p in t.r["rows"]]
+
+    t.upload()
+    assert requests() == [None] * 3
+    t.grant()
+    assert all(requests()), "approving the last missing key must send the requests"
+    decisions = [t.decision(f"P{i}") for i in range(1, 4)]
+    t.do("comment", id="P1", note="A comment changes nothing")
+    t.do("decide", decisions=decisions)
+    # A declined promise waits for a person. Nothing asks the signer again by itself.
+    t.do("edit", id="P2", text="Check it.", phase="before", names=t.person, need="L", reason="x")
+    t.do("decide", decisions=[t.decision("P2", choice="decline")])
+    declined = t.r["rows"][1]["promiseRequest"]
+    t.do("decide", decisions=[t.decision("P1")])
+    assert t.r["rows"][1]["promiseRequest"] == declined
+    t.ask()
+    assert t.r["rows"][1]["promiseRequest"] != declined
+    t.do("decide", decisions=[t.decision("P2"), t.decision("P3")])
+    assert t.r["promisesSigned"] and not t.r["pre"]
+    t.do("result", id="P2", note="Alarm reached 92 dB", outcome="fulfilled")
+    assert t.r["rows"][1]["evidenceRequest"] and not t.r["pre"]
+    assert not published, "only an explicit action may write to the Google Doc"
+    t.do("publish")
+    assert published == [t.rid] and t.r["promisesSigned"]
+    with pytest.raises(policy.RuleError, match="Already saved"):
+        t.do("publish")
+
+
+@pytest.mark.parametrize("changed", [False, True])
+def test_others_can_work_while_a_plan_is_drafted(case, monkeypatch, changed):
+    """Drafting takes minutes. It must not lock the register or use an outdated directory."""
+    from threading import Thread
+
+    t = case
+    drafts = []
+
+    def model(prompt, job, schema):
+        if schema is board.DashboardProposal:
+            drafts.append([p["name"] for p in job["directory"]])
+            if len(drafts) == 1:
+                work = t.upload if changed else lambda: t.do("comment", id="P1", note="Hello")
+                other = Thread(target=lambda: (work(), changed and t.grant()), daemon=True)
+                other.start()
+                other.join(5)
+                assert not other.is_alive(), "The register was locked while drafting"
+        return model_response(prompt, job, schema)
+
+    monkeypatch.setattr(policy, "ask", model)
+    action = dict(kind="addPlan", title="Second", source=t.doc, operationId="once")
+    rid = t.app.execute(action, t.actor)
+    assert t.app.execute(action, t.actor) == rid, "a retry must not import twice"
+    first, second = t.app.view()["runs"]
+    assert second["id"] == rid and len(second["rows"]) == 3
+    assert len(drafts) == (2 if changed else 1)
+    assert (t.person in drafts[-1]) == changed
+    if not changed:
+        assert any(e["kind"] == "comment" for e in first["events"])
+
+
+def test_failed_evidence_review_saves_nothing(case, monkeypatch):
+    t = case
+    t.approve()
+    before = t.r
+
+    def model(prompt, job, schema):
+        if schema is reviews.EvidenceReview:
+            return reviews.EvidenceReview(missing=["P2"])
+        return model_response(prompt, job, schema)
+
+    monkeypatch.setattr(policy, "ask", model)
+    with pytest.raises(policy.RuleError, match="Clarify the evidence for P2"):
+        t.do("result", id="P2", note="Looked at something else", outcome="fulfilled")
+    assert t.r == before
+
+
 def test_remind_only_pending_and_keep_request(case):
     t = case
     t.upload()
@@ -977,8 +1127,10 @@ def test_refresh_linked_doc_in_place(case):
     assert len(t.app.view()["runs"]) == 1 and current["version"] == old["version"] + 1
     assert not current.get("sourceChanged") and not current["currentComments"]
     assert not current["pre"] and not current["promisesSigned"] and not current["readyCheck"]
-    assert not any(p.get("promiseRequest") or p.get("record") for p in current["rows"])
-    event = current["events"][-1]
+    assert not any(p.get("record") for p in current["rows"])
+    assert not any(s.get("promiseReceipt") for p in current["rows"] for s in p["signers"])
+    event, asked = current["events"][-2:]
+    assert asked["kind"] == "request" and asked["automatic"]
     assert event["kind"] == "updateSource" and event["actor"] == t.actor
     assert event["previousSource"] == old["sourceText"] and event["source"] == t.doc
     assert event["before"]["P2"]["signers"][0]["evidenceReceipt"]
@@ -995,7 +1147,7 @@ def test_refresh_never_guesses_or_commits_a_moving_source(case, monkeypatch):
         t.app.execute(dict(a, run=t.rid), t.actor)
     with pytest.raises(ValueError, match="No open"):
         t.app.execute(dict(a, url=LINK.replace("test-document", "other-document")), t.actor)
-    versions = iter([t.doc + "\nC4 Change.", t.doc])
+    versions = iter([t.doc + "\nC4 Change."] * 2 + [t.doc])
     monkeypatch.setattr(board, "read_plan", lambda doc: next(versions))
     with pytest.raises(ValueError, match="during extraction"):
         t.app.execute(a, t.actor)

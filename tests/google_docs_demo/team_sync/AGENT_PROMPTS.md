@@ -9,7 +9,7 @@ the [signer prompt](README.md#use-each-persons-own-agent-for-signatures) and res
 | [Agent 1](#agent-1) | MCP clients | Open dashboard |
 | [Agent 2](#agent-2) | Browser sessions | Read-only MCP queries |
 | [Agent 3](#agent-3) | MCP coordinator and eight independent signing sessions | Open dashboard |
-| [Agent 4](#agent-4) | Browser import with the real model | Read-only MCP queries |
+| [Agent 4](#agent-4) | Real launcher, browser and a Claude Code session | MCP queries and the dashboard |
 
 ## Master prompt
 
@@ -28,13 +28,13 @@ Verify their reported SHAs match before comparing runs.
 2. Then run Agent 3 (independent signatures) on a host that can launch
    separate local signing sessions. Keep its register and credentials on
    that host. If this is unavailable, mark Agent 3 BLOCKED and explain why.
-3. Run Agent 4 (plan import). Ask the user for a Google Doc link if none was
+3. Run Agent 4 (setup and plan import). Ask the user for a Google Doc link if none was
    given. Without one, report the Google Doc import as NOT TESTED.
 4. Use the full C1–C10 fixture for Agents 1 to 3. Leave the live team, Google Doc,
    application and tests untouched. Use only the runner's private databases.
 5. For Agents 1 to 3 check result.json, every sync.jsonl entry, signatures.csv and the two
    screenshots for each completed run. Require exit 0, all checks passing
-   (46 / 61 / 46 respectively), 15 promises, 8 signing accounts, 39 signatures
+   (45 / 60 / 45 respectively), 15 promises, 8 signing accounts, 39 signatures
    (22 commitments, 11 before, 6 after), zero pending and both gates green.
    Compare outcomes by promise, signer and stage. Run IDs, timestamps and
    revisions can differ. Require confirmation of eight independent sessions
@@ -69,7 +69,7 @@ signatures, readiness, simulated finish, after-run evidence and its signatures.
 Keep the observer open. Verify each saved change appears without a manual
 reload. Check that both gates turn green only after their requirements pass.
 
-Expect exit 0, 46 passing checks, 15 promises, 39 signatures, zero pending,
+Expect exit 0, 45 passing checks, 15 promises, 39 signatures, zero pending,
 Ready to run Yes and Fully complete Yes. Report the SHA, exit code, any
 delays or mismatches and the first failing step and last verified revision
 if applicable. Return available result.json, sync.jsonl, signatures.csv,
@@ -96,7 +96,7 @@ finish, after-run evidence and signatures. After each save, verify MCP's
 experiment, pending, checks and history queries agree with the browser.
 Use MCP only for reads. Check the final audit against MCP history and rows.
 
-Expect exit 0, 61 passing checks, 15 promises, 39 signatures, zero pending,
+Expect exit 0, 60 passing checks, 15 promises, 39 signatures, zero pending,
 Ready to run Yes and Fully complete Yes. Report the SHA, exit code, any
 delays or mismatches and the first failing step and last verified revision
 if applicable. Return available result.json, sync.jsonl, signatures.csv,
@@ -129,7 +129,7 @@ mismatch. Wait for the dashboard check before dispatching the next request.
 
 Track the role, promise, stage and returned revision for each approval.
 Verify readiness after the before-run evidence and completion after the
-simulated finish and after-run evidence. Expect exit 0, 46 passing checks,
+simulated finish and after-run evidence. Expect exit 0, 45 passing checks,
 15 promises, eight independent signing sessions, 39 signatures, zero pending
 and both gates green. Report the SHA, exit code, session count by role,
 any mismatch, first failing step and last verified revision. Return available
@@ -141,25 +141,27 @@ codes, keys, launchers and the full output directory private.
 ## Agent 4
 
 ```text
-Test importing a risk plan into AsExec the way a new user would.
+Test setting up AsExec and importing a risk plan the way a new user would.
 
 Clone https://github.com/jifflund/asexec.git on feat/google-docs-seven-step-demo
 in a fresh directory. Check out the coordinator's SHA if supplied. Record
 git rev-parse HEAD. Read tests/google_docs_demo/team_sync/README.md and run
 from the repository root:
 
+bash tests/google_docs_demo/team_sync/run.sh SETUP
 bash tests/google_docs_demo/team_sync/run.sh IMPORT
 
 If you have a Google Doc link, also run:
 
 bash tests/google_docs_demo/team_sync/run.sh IMPORT --doc "GOOGLE_DOC_LINK"
 
+Add --write-doc only if the user says the Doc is a throwaway. It edits the Doc.
+
 These use the real model and take a few minutes. Do not supply promises or
-substitute a fixture. Expect exit 0, a visible link field, drafted promises,
-every numbered clause cited and the same promises in the dashboard and MCP.
-Read import.png and compare the promises with the plan. Report the SHA, exit
-codes, promise and clause counts, seconds, unmatched signers and any promise
-that looks wrong. Report a missing link as NOT TESTED, never as a pass.
+substitute a fixture. Expect exit 0 and a PASS line for every step. Read
+import.png and compare the promises with the plan. Report the SHA, exit
+codes, every PASS or FAIL line, promise and clause counts, seconds and any
+promise that looks wrong. Report a missing link as NOT TESTED, never as a pass.
 Return result.json and import.png. Never share credentials or keys.
 ```
 

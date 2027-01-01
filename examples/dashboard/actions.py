@@ -101,6 +101,12 @@ class Request(Change):
     evidenceIds: list[str] | None = None
 
 
+class Publish(Change):
+    """Append the current promises to the linked Google Doc, or a private copy if view-only."""
+
+    kind: Literal["publish"]
+
+
 class Remind(Change):
     kind: Literal["remind"]
     requestKind: Literal["promise", "delete", "evidence"]
@@ -221,7 +227,7 @@ class ChangeComment(Change):
 
 
 SCHEMAS = {
-    "manage_experiment": UpdateSource | UpdateSavedPlan | UpdatePlan | Archive,
+    "manage_experiment": UpdateSource | UpdateSavedPlan | UpdatePlan | Archive | Publish,
     "delete_evidence": RemoveEvidence,
     "create_experiment": Snapshot | Document | AddPlan | Extract,
     "add_promise": Add,

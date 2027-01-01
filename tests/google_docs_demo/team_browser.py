@@ -119,11 +119,12 @@ async def check(root, command, url, account):
         await page.fill("#text", browser_text)
         await page.fill("#reason", "Specify the time zone")
         await page.click("#save")
-        await page.locator("#panelTitle", has_text="Promise P2").wait_for()
-        await page.click("#close")
+        await page.locator("dialog[open]").wait_for(state="hidden")
         from_browser = await call("get_promise", run=rid, promise="P2")
         assert from_browser["promise"]["text"] == browser_text
-        assert from_browser["revision"] == state["revision"] + 1
+        # The edit and its automatic signature request are one save with two history entries.
+        assert from_browser["revision"] == state["revision"] + 2
+        assert from_browser["promise"]["signers"][0]["packets"]["promise"]
         state["revision"] = from_browser["revision"]
         history = await call("get_history", run=rid)
         edits = [e for e in history["events"] if e["kind"] == "edit"]
@@ -159,11 +160,23 @@ async def check(root, command, url, account):
         )
         await act("comment", "deleteComment", commentSeq=seq, reason="Resolved")
         assert not (await call("get_screen", screen="comments", run=rid))["items"]
-        await act("request_signatures", "request", phase="promise", accept=True)
+        # Saving already requested the signatures. Asking twice must not reset them.
+        again = dict(
+            kind="request",
+            run=rid,
+            revision=state["revision"],
+            operationId=uuid.uuid4().hex,
+            phase="promise",
+            accept=True,
+        )
+        seen.add("request_signatures")
+        reply = await session.call_tool("request_signatures", dict(action=again))
+        assert reply.isError and "already requested" in reply.content[0].text
         assert (await call("get_screen", screen="pending", mine=True, run=rid))["total"] == 2
         packet = await call("get_signing_packet", run=rid, promise="P1", kind="promise")
         assert json.loads(packet["payload"])["title"] == "QA review"
-        await live_row.filter(has_text=row["text"]).wait_for()
+        # Sign only once the open page shows the latest revision. Older ones are refused.
+        await page.wait_for_function("(n) => active.revision === n", arg=state["revision"])
         await page.locator("#nextTask", has_text="sign").wait_for()
         await page.click("#nextTask")
         for _ in range(2):
@@ -285,8 +298,11 @@ async def check(root, command, url, account):
                 await page.click("#back")
                 await page.click("#planInfo")
                 await page.click("#extract")
-            await page.wait_for_selector("#requestBatch")
+            # The import itself requests the signatures. Nothing is left to approve first.
+            await page.wait_for_selector("#openSigning")
+            assert not await page.is_visible("#requestBatch")
             assert await page.evaluate("active.rows.length") == 3
+            assert await page.evaluate("active.rows.every((p) => p.promiseRequest)")
             await page.click("#close")
         # Exercise the URL-only action through real MCP and watch the open browser.
         source = root / "source.txt"
@@ -298,7 +314,7 @@ async def check(root, command, url, account):
         await page.fill("#sourcePlan", LINK)
         await page.fill("#docName", "Linked plan")
         await page.click("#extractPlan")
-        await page.wait_for_selector("#requestBatch")
+        await page.wait_for_selector("#openSigning")
         await page.click("#close")
         linked = await page.evaluate("active.id")
         source.write_text(text + "\nC4 Changed in the document.")
@@ -315,7 +331,7 @@ async def check(root, command, url, account):
         await page.fill("#docURL", LINK + "?tab=t.0")
         assert not await page.is_visible("#docName")
         await page.keyboard.press("Control+Enter")
-        await page.wait_for_selector("#requestBatch")
+        await page.wait_for_selector("#openSigning")
         await page.click("#close")
         assert await page.evaluate("active.id") == linked
         saved = await call("get_experiment", run=linked)

@@ -135,6 +135,8 @@ data. Use the exact directory name for a person identified in the plan.
 Never substitute someone else because of a similar title, name or number.
 If a named owner has no match, preserve their name and flag that they need
 an approved key or explicit reassignment. Never invent a person or a duty.
+A job title alone does not name a person, even when the directory lists that title.
+Leave actors empty for that duty unless the plan itself says who holds the title.
 """
     proposal = policy.ask(instructions, inputs, DashboardProposal).model_dump()
 
@@ -159,6 +161,66 @@ when no material change is needed. Never sign or assert approval.""",
         result = reviews._loop(Path(tmp), "proposal", proposal, review)
         receipt = json.loads((Path(tmp) / "reviews.jsonl").read_text())
     return result, receipt
+
+
+_ready = threading.local()
+
+
+def _draft_key(plan, people):
+    return digest([plan, sorted((n, p["title"]) for n, p in people.items())])
+
+
+def drafted(plan, people):
+    """Use the draft made before the register was locked, if it is for this exact input."""
+    key, draft = getattr(_ready, "draft", None) or (None, None)
+    return draft if key == _draft_key(plan, people) else drafting(plan, people)
+
+
+def drafting(plan, people):
+    with explained(
+        "The agent could not draft the promises. Check that Claude Code or Codex is signed"
+        " in on the gateway computer, then try again."
+    ):
+        return reviewed_proposal(plan, people)
+
+
+def display_source(plan, people):
+    aliases = drafts.name_map(
+        plan, {n: p["displayName"] for n, p in people.items() if p.get("displayName")}
+    )
+    return aliases, drafts.display(plan, aliases)
+
+
+def unassign(plan, rows, people):
+    """Keep only signers the plan names. Leave the whole promise unassigned otherwise.
+
+    Dropping one of several signers would silently weaken the promise, and choosing a person
+    from a job title would invent an assignment. An unassigned promise blocks every gate.
+    """
+    notes = []
+    for row in rows:
+        names = list({policy.name_key(n): n.strip() for n in row["actors"] if n.strip()}.values())
+        absent = [
+            n for n in names if policy.name_key(n) == "external" or not policy.names_in(plan, n)
+        ]
+        row["actors"] = [] if absent else names
+        if row["actors"]:
+            continue
+        note = row["id"] + " has no signer. The plan does not name the person."
+        if absent:
+            note += " The agent suggested " + ", ".join(names) + "."
+        titled = sorted(
+            {
+                f"{display_name(people, n)} is {title}"
+                for n, p in people.items()
+                for title in re.split(r"\s*[,;/]\s*", p["title"])
+                if title and policy.names_in(row["commitment"], title)
+            }
+        )
+        if titled:
+            note += " In People, " + ", ".join(titled) + "."
+        notes.append(note + " Choose a signer.")
+    return notes
 
 
 @contextmanager
@@ -190,6 +252,23 @@ def doc_id(url):
 
 def source_token(run):
     return digest([run["id"], run["revision"], run["plan"]])
+
+
+def follows_doc(run):
+    """Promises follow a linked Doc until the run is recorded."""
+    return bool(
+        run.get("managed")
+        and run.get("plan")
+        and run.get("sourceType") != "snapshot"
+        and not any(run.get(k) for k in ("imported", "archived", "runRecord", "finished"))
+    )
+
+
+def resolve_automatic(runs, action):
+    """The gateway follows each experiment itself, so the same Doc can serve several."""
+    run = lookup(runs, action["run"])
+    require(follows_doc(run), "This experiment no longer follows its Google Doc.")
+    return dict(action, revision=run["revision"])
 
 
 def resolve_source(runs, action):
@@ -640,11 +719,11 @@ def reset(run):
             s.pop("evidenceReceipt", None)
 
 
-def make_row(pid, text, phase, names, need, clauses):
+def make_row(pid, text, phase, names, need, clauses, *, unassigned=False):
     require(
         phase in PHASES
         and isinstance(names, list)
-        and names
+        and (names or unassigned)
         and all(isinstance(n, str) for n in names)
         and len(names) == len({n.strip().casefold() for n in names}),
         "Choose a phase and distinct required signers.",
@@ -663,6 +742,36 @@ def make_row(pid, text, phase, names, need, clauses):
 
 def request_id(actor, at):
     return dict(actor=actor, at=at, id=secrets.token_hex(16))
+
+
+# Actions that can leave signatures due. Declined items wait for an edit or an explicit request.
+REQUESTING = {
+    *("snapshot", "addPlan", "extract", "add", "edit", "revise", "updateSource", "updatePlan"),
+    *("restore", "withdrawDelete", "decide", "result", "approveKey"),
+}
+
+
+def due(run, people):
+    """List the requests to send now. Promises wait until each has signers with approved keys,
+    because a later assignment changes the register and would void earlier signatures."""
+    rows = run["rows"]
+    if (
+        not run.get("managed")
+        or not run.get("plan")
+        or any(run.get(k) for k in ("imported", "archived", "sourceChanged"))
+        or any(p.get("deleteRequest") for p in rows)
+        or not all(p["signers"] and all(s["name"] in people for s in p["signers"]) for p in rows)
+    ):
+        return []
+    if not run.get("runRecord") and any(not p.get("promiseRequest") for p in rows):
+        return [dict(phase="promise")]
+    phase = "post" if run.get("runRecord") else "before"
+    ids = [
+        p["id"]
+        for p in rows
+        if p["phase"] == phase and p["note"] and p.get("record") and not p.get("evidenceRequest")
+    ]
+    return [dict(phase=phase, evidenceIds=ids)] if ids and run["promisesSigned"] else []
 
 
 def ask(run, a, actor, at, people):
@@ -730,7 +839,7 @@ def ask(run, a, actor, at, people):
             s.pop(kind + "Receipt", None)
         p[kind + "Request"] = request_id(actor, at)
         asked.append(p["id"])
-    require(asked, "No new requests. Open the signing step for pending decisions.")
+    require(asked, "Signatures are already requested. Open the signing step for pending decisions.")
     return asked
 
 
@@ -881,17 +990,13 @@ def record(run, p, a, actor, at, people):
         run["readyCheck"] = None
 
 
-def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
+def mutate(run, a, actor, at, people, published, *, admin=False, check=None, automatic=False):
     def source():
         if run.get("sourceType") == "snapshot":
             return run["sourceText"]
         raw = check[1].result() if check and check[0] == run["doc"] else read_plan(run["doc"])
         # Reconcile a successful insert followed by a lost Google response.
-        if (
-            a["kind"] == "request"
-            and a.get("phase") == "promise"
-            and run.get("publishedVersion") != run["version"]
-        ):
+        if a["kind"] == "publish" and run["rows"] and run.get("publishedVersion") != run["version"]:
             raw = raw.removesuffix(plans.snapshot(run))
         return plans.original(raw, published.get(run["doc"], []))
 
@@ -932,18 +1037,12 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
             run["readyCheck"] = None
             for key in ("sourceChanged", "publication", "publishedVersion", "copyDoc"):
                 run.pop(key, None)
-        aliases = drafts.name_map(
-            plan, {n: p["displayName"] for n, p in people.items() if p.get("displayName")}
-        )
-        display_plan = drafts.display(plan, aliases)
-        with explained(
-            "The agent could not draft the promises. Check that Claude Code or Codex is signed"
-            " in on the gateway computer, then try again."
-        ):
-            proposal, run["agentReview"] = reviewed_proposal(display_plan, people)
+        aliases, display_plan = display_source(plan, people)
+        proposal, run["agentReview"] = deepcopy(drafted(display_plan, people))
         # Titles are display aids. Keep the established evidence and signing contracts intact.
         titles = {p["id"]: field(p.pop("title"), 100) for p in proposal["promises"]}
         rows = proposal["promises"]
+        unassigned = unassign(display_plan, rows, people)
         require(
             digest(source()) == digest(plan),
             "Source changed during extraction. Extract again.",
@@ -960,8 +1059,15 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
             displayAliases=aliases,
             sources=plans.passages(plan),
             read=timestamp(),
-            review=proposal["issues"]
-            + policy.practice_issues(display_plan, rows, proposal, None, None, commitments=True)
+            review=unassigned
+            + proposal["issues"]
+            + [
+                issue
+                for issue in policy.practice_issues(
+                    display_plan, rows, proposal, None, None, commitments=True
+                )
+                if not issue.endswith(" needs an authorized signer.")
+            ]
             + policy.approval_notes(rows),
             agentSummary=proposal["summary"],
         )
@@ -973,13 +1079,14 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
                 [display_name(people, name) for name in r["actors"]],
                 r["evidence"],
                 r["clauses"],
+                unassigned=True,
             )
             for r in rows
         ]
         for row in run["rows"]:
             row["summary"] = titles[row["id"]]
         run["nextId"] = max(int(r["id"][1:]) for r in rows) + 1
-        return "Review the extracted promises, timing and signer assignments."
+        return "Check the extracted promises, timing and signer assignments."
     require(run.get("plan"), "Extract promises first.")
     if run.get("sourceChanged") and kind != "withdrawDelete":
         require(
@@ -988,18 +1095,35 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
         require(digest(source()) == run["plan"], "Restore the source used for the recorded run.")
         run.pop("sourceChanged")
         evaluate(run, people)
-    if kind in ("request", "verifyPre", "beginPost", "verifyPost", "decide"):
+    if kind == "request" and automatic:
+        # Every signature checks the source again, so sending the request need not.
+        return a["phase"] + " · " + ", ".join(ask(run, a, actor, at, people))
+    if kind in (
+        "request",
+        "publish",
+        "checkSource",
+        "verifyPre",
+        "beginPost",
+        "verifyPost",
+        "decide",
+    ):
         if digest(source()) != run["plan"]:
             run.update(sourceChanged=True, readyCheck=None)
             return "Source changed. Signatures no longer count. Review the source plan."
     if kind == "request":
-        ids = ask(run, a, actor, at, people)
-        if a["phase"] == "promise" and run.get("sourceType") != "snapshot":
-            plans.publish(run, published)
-        return a["phase"] + " · " + ", ".join(ids)
+        return a["phase"] + " · " + ", ".join(ask(run, a, actor, at, people))
+    if kind == "publish":
+        require(run.get("sourceType") != "snapshot", "This plan has no Google Doc.")
+        require(run["rows"] and run["editable"], "Save the promises before recording the run.")
+        require(all(p["signers"] for p in run["rows"]), "Choose a signer for every promise first.")
+        require(run.get("publishedVersion") != run["version"], "Already saved to the Google Doc.")
+        plans.publish(run, published)
+        return "Saved to the " + run["publication"]["mode"]
     if kind == "decide":
         decide(run, a, people, at, actor, admin=admin)
         return "Verified signed decisions"
+    if kind == "checkSource":
+        return "No change in the Google Doc"
     if kind == "verifyPre":
         run["readyCheck"] = (run.get("readyCheck") or timestamp()) if run["pre"] else None
         return "Ready to run" if run["pre"] else "Work needed before run"
@@ -1083,6 +1207,8 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
     if kind == "edit":
         require(p and specification(row) != specification(p), "Change the promise first.")
         remember(run, p, field(a["reason"]), at, row["text"])
+        # Saving an edit always names a signer, so the import note no longer applies.
+        run["review"] = [n for n in run["review"] if not n.startswith(pid + " has no signer.")]
         run["rows"][run["rows"].index(p)] = row
     else:
         require(run["nextId"] <= 999, "The register is full.")
@@ -1186,6 +1312,7 @@ def start_revision(run, a, published, actor, at):
             [aliases.get(n, n) for n in specification(p)["names"]],
             drafts.display(p["need"], aliases) or "Signed evidence",
             p["clauses"],
+            unassigned=True,
         )
         for p in run["rows"]
     ]
@@ -1427,6 +1554,44 @@ class Board:
             archive=archive,
         )
 
+    def _draft(self, a, key, automatic=False):
+        """Draft promises before taking the lock. A model needs minutes, and others must be able
+        to read and save meanwhile. The transaction repeats every check and drafts again if the
+        plan or people changed. Anything unusual returns None and fails there with its reason.
+        """
+        try:
+            state = json.loads(self.raw())
+            if key in state.get("operations", {}):
+                return None
+            people = roster(state)
+            text = None
+            if a["kind"] == "addPlan":
+                field(a["title"], 160)
+                require(bool(a.get("url")) != bool(a.get("source")), "Choose one source.")
+                doc = doc_id(a["url"]) if a.get("url") else None
+                text = a.get("source")
+            else:
+                linked = a["kind"] == "updateSource"
+                resolve = resolve_automatic if automatic else resolve_source
+                action = resolve(state["runs"], a) if linked else a
+                run = lookup(state["runs"], action["run"])
+                doc, text = run["doc"], run.get("sourceText")
+                require(action["revision"] == run["revision"] and run["managed"], "Changed.")
+                require(linked or not run["rows"], "Already extracted.")
+                require(not any(p.get("deleteRequest") for p in run["rows"]), "Pending deletion.")
+                if run.get("sourceType") == "snapshot":
+                    doc = None
+            if doc:
+                require(self.allowed_docs is None or doc in self.allowed_docs, "Not allowed.")
+                text = plans.original(read_plan(doc), state.get("published", {}).get(doc, []))
+                if a["kind"] == "updateSource" and digest(text) == run["plan"]:
+                    return None
+            field(text, 100000)
+            plan = display_source(text, people)[1]
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            return None
+        return _draft_key(plan, people), drafting(plan, people)
+
     def execute(
         self,
         a,
@@ -1465,8 +1630,14 @@ class Board:
                 actor = field(a.get("operator"), 100)
                 require(actor.isprintable(), "Enter your name on one line.")
                 identity = (
-                    "authenticated" if channel in ("MCP", "team browser") else "self-reported"
+                    "authenticated"
+                    if channel in ("MCP", "team browser")
+                    else "automatic"
+                    if channel == "automatic"
+                    else "self-reported"
                 )
+            if kind in ("addPlan", "extract", "updateSource"):
+                _ready.draft = self._draft(a, key, channel == "automatic")
             check = None
             pending = self.pending_docs.get(a.get("run")) if isinstance(a.get("run"), str) else None
             if pending and channel in ("private site", "local browser"):
@@ -1490,7 +1661,9 @@ class Board:
                     return cached["run"]
                 if job and job in state["jobs"]:
                     return state["jobs"][job]
-                if kind == "updateSource" or (kind == "updatePlan" and "previousPlan" in a):
+                if channel == "automatic":
+                    a = resolve_automatic(state["runs"], a)
+                elif kind == "updateSource" or (kind == "updatePlan" and "previousPlan" in a):
                     a = resolve_source(state["runs"], a)
                 if (
                     self.allowed_docs is not None
@@ -1547,6 +1720,8 @@ class Board:
                             )
                             profile_owner = "enrolled:" + field(a["name"], 100)
                     rid = self._apply(state, a, actor, account, admin, profile_owner, check=check)
+                    if kind in REQUESTING:
+                        self._request_due(state, a, rid, actor, account)
                     description = kind
                 activity = state.setdefault("activity", [])
                 for r in state["runs"]:
@@ -1605,6 +1780,7 @@ class Board:
                     state["jobs"][job] = rid
                 return rid
         except Exception as exc:
+            _ready.draft = None
             # Keep failed attempts out of the signed state. Never log untrusted payloads or keys.
             with self.transaction(changed=False) as failed:
                 if key:
@@ -1636,6 +1812,24 @@ class Board:
                     )
                 )
             raise
+
+    def _request_due(self, state, a, rid, actor, account):
+        """Request signatures in the same transaction as the change that made them due."""
+        people = roster(state)
+        runs = [r for r in state["runs"] if r["id"] == rid]
+        if a["kind"] == "approveKey":
+            name = next(p["name"] for p in state["keys"] if p["keyid"] == a["keyid"])
+            runs = [
+                r
+                for r in state["runs"]
+                if not r.get("runRecord")
+                and any(s["name"] == name for p in r["rows"] for s in p["signers"])
+            ]
+        for run in runs:
+            evaluate(run, people)
+            for request in due(run, people):
+                request.update(kind="request", run=run["id"], revision=run["revision"], accept=True)
+                self._apply(state, request, actor, account, automatic=True)
 
     def _apply(
         self,
@@ -2035,6 +2229,7 @@ class Board:
                     state.setdefault("published", {}),
                     admin=admin,
                     check=check,
+                    automatic=automatic,
                 )
             )
             if kind == "delete":
@@ -2066,27 +2261,33 @@ class Board:
                 "verifyPre": "Checked readiness",
                 "verifyPost": "Checked completion",
                 "request": "Requested signatures",
+                "publish": "Saved promises to Google Docs",
+                "checkSource": "Checked the Google Doc",
             }[kind]
             if run.get("sourceChanged") and kind not in ("comment", "withdrawDelete"):
                 label = "Source changed · stopped " + kind
+                if kind == "checkSource":
+                    label = "The Google Doc changed · signatures paused"
             elif kind == "request":
                 what = {
                     "promise": "plan",
                     "before": "evidence before the run",
                     "post": "evidence after the run",
                 }[a["phase"]]
-                event(
-                    run,
-                    actor,
-                    run["checked"],
-                    "approval",
-                    "Approved " + what + " for signature requests",
-                    phase=a["phase"],
-                    version=run["version"],
-                    plan=run["plan"],
-                    ids=ids,
-                    register=register(run),
-                )
+                # Nobody reviewed an automatic request, so never record an approval for it.
+                if not automatic:
+                    event(
+                        run,
+                        actor,
+                        run["checked"],
+                        "approval",
+                        "Approved " + what + " for signature requests",
+                        phase=a["phase"],
+                        version=run["version"],
+                        plan=run["plan"],
+                        ids=ids,
+                        register=register(run),
+                    )
                 label += " for " + what
             event(
                 run,
@@ -2111,9 +2312,7 @@ class Board:
                 review=run.get("review") if kind in ("extract", "updateSource") else None,
                 agentReview=run.get("agentReview") if kind in ("extract", "updateSource") else None,
                 **source_history,
-                publication=run.get("publication")
-                if kind == "request" and a.get("phase") == "promise"
-                else None,
+                publication=run.get("publication") if kind == "publish" else None,
             )
 
             # decide and beginPost have just checked the live document. evaluate has

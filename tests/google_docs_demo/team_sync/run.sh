@@ -5,9 +5,10 @@ umask 077
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/../../.."
 case "${1:-}" in
+  SETUP) [ $# = 1 ] || { echo "SETUP takes no options." >&2; exit 2; }; exec bash "$here/setup_check.sh" ;;
   MCP|UI) script=replay.py ;;
   IMPORT) script=import_check.py ;;
-  *) echo "Usage: bash $0 MCP|UI [--short] [--headed] [--out NEW_PATH] [--handoffs] | IMPORT [--doc LINK] [--out NEW_PATH]" >&2; exit 2 ;;
+  *) echo "Usage: bash $0 MCP|UI [--short] [--headed] [--out NEW_PATH] [--handoffs] | SETUP | IMPORT [--doc LINK [--write-doc]]" >&2; exit 2 ;;
 esac
 command -v uv >/dev/null || { echo "Install uv first." >&2; exit 1; }
 unset PYTHONPATH VIRTUAL_ENV

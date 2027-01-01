@@ -57,14 +57,13 @@ A fake administrator can only cover fake people. All checks still apply.
 ## Workflow
 
 The organizer has three main actions when teammates supply the evidence.
-Anyone with dashboard access can review, edit, approve a request or request
-signatures. Each request needs its own signed decision. Requests
-appear in the dashboard. Share the experiment link internally when needed.
+Anyone with dashboard access can review and edit. AsExec requests signatures by itself.
+Each request needs its own signed decision. Requests appear in the dashboard. Share the experiment link internally when needed.
 No email is sent. No button launches an experiment.
 
 | Stage | Organizer | Team |
 | --- | --- | --- |
-| Review plan | **Add plan** with a name, a single-tab Google Docs link. The agent extracts promises and checks them until three consecutive reviews agree. Choose **Review promises** if you closed the review. Check the text, sources, signers, timing and warnings. Choose **Approve & request signatures**. | Check every assigned promise, including duties after the run. Sign or decline it. |
+| Review plan | **Add plan** with a name, a single-tab Google Docs link. The agent extracts promises and checks them until three consecutive reviews agree. Signatures are requested as soon as every promise has a signer with an approved key. Edit any promise that is wrong. | Check every assigned promise, including duties after the run. Sign or decline it. |
 | Before run | Check the status for missing decisions or evidence. | After all promises are signed, enter each required outcome and observation. **Save & request signatures** submits the report. The agent checks team evidence. Assigned signers review and sign. Readiness updates automatically. |
 | After run | Choose **Record completed run** and enter the reference and UTC finish time. Earlier promises and evidence are locked. | Record the remaining evidence and request signatures. Verification runs automatically. |
 
@@ -107,13 +106,18 @@ Expand **Source** to compare a promise with the original line or clause.
 When editing a promise, type a name or title, press Enter, and type a comma
 to choose another signer. Source labels also match words in the plan.
 
-Accepting the register with **Approve & request signatures** appends a versioned snapshot
-of duties, signer names, timing and evidence requirements to the linked Doc.
+There is no separate step to request signatures. They go out when a plan is imported, a
+promise is added or changed, a missing signer or key is supplied, or evidence is saved.
+Each change to a promise clears all signatures and requests them again, so finish editing
+before signing. Only a declined item waits for you to edit it or ask again.
+
+Importing and signing never change the linked Doc. To keep a copy there, open the plan and
+choose **Save promises to Google Doc**. It appends a versioned snapshot
+of duties, signer names, timing and evidence requirements.
 Anyone who can read it can see these details. Check its sharing settings first.
 With view-only access, the agent uses a private copy in My Drive. Open **Check details** and select **Plan and working copy**
-to see the original and the copy. A failed or conflicting write stops the
-request. The original plan remains the source for signature verification.
-Each accepted version is published once. Live decisions, evidence and edits
+to see the original and the copy. The original plan remains the source for signature verification.
+Each version is saved once. Live decisions, evidence and edits
 stay in the dashboard.
 
 Green means verified or complete. Amber **No** means work remains.
@@ -242,11 +246,11 @@ Use **Experiment history** to filter events or export the complete experiment JS
 **Edited & deleted** shows prior text and reasons. The record contains signer
 decisions, requests and timestamps. The workspace owner can change local files.
 Use access controls, backups and a separate append-only archive for independent
-audit retention. Before the run, choose **Plan → Update from source** or paste
-the same link in **Add plan**. AsExec matches one open experiment by document
-ID and extracts a new draft in place. Review the promises and collect fresh
-signatures and evidence. An ambiguous link leaves all experiments unchanged.
-Only accepted snapshots are appended to the document. After recording a run,
+audit retention. On the team gateway, promises follow a changed Google Doc
+[by themselves](TEAM.md#update-a-changed-plan). On this local dashboard choose **Plan →
+Update from source** before the run, or paste the same link in **Add plan**. Either way
+the promises are drafted again in place and new signatures are requested. An ambiguous
+link leaves all experiments unchanged. After recording a run,
 restore the exact original source to recheck it. A different plan needs a new run.
 
 ## Older experiments
@@ -304,7 +308,8 @@ evidence, signed decisions and outstanding requests stay in force.
 
 **People & keys** supplies the eligible signers and titles. Extraction flags
 unmatched names for enrollment or explicit reassignment. A similar job title
-is insufficient to assign a person. A missing or revoked key blocks signing.
+is insufficient to assign a person. The promise stays unassigned, and a note names the
+people who hold that title. Choose the signer under **Next**. A missing or revoked key blocks signing.
 For older fictional plans, each experiment maps legacy names to the matching
 fictional profile in promises, evidence and source excerpts. Expand **Exact
 request** or export the audit record to inspect the original data.
@@ -347,7 +352,8 @@ review at each acceptance or decision.
 | extract, verifyPre, verifyPost | None |
 | report | phase (before or post), accept true, entries with id, outcome and note for each missing evidence item. Saves and requests signatures together. |
 | activity | description, optional run ID. Records a client-reported interaction without changing the register. |
-| request | phase of promise, before or post, and accept set to true after review |
+| request | phase of promise, before or post, and accept true. Only to ask again after a decline. Other requests are automatic. |
+| publish | None. Appends the current promises to the linked Doc. |
 | decide | decisions array of signed decision objects, or one fakeChoice with id, kind, exact pending payload and explicit decision for the active fake operator |
 | result | id, outcome (fulfilled, violated, blocked or not verified), note, and reason for corrections |
 | beginPost | reference and finished (ISO 8601 timestamp with time zone) |

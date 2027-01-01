@@ -302,6 +302,145 @@ def test_browser_and_agent_http(gateway):
         ]
 
 
+DOC = "https://docs.google.com/document/d/test-document-1234567890/edit"
+
+
+@pytest.fixture
+def linked(tmp_path, monkeypatch):
+    """A gateway following one Doc. Only Google and the model are replaced."""
+    from test_board import model_response
+
+    doc = dict(text="C1 Fake CEO signs.\nC2 Check alarm.\nC3 Report anomalies.", drafts=0)
+
+    def read(_):
+        if doc.get("offline"):
+            raise OSError("no connection")
+        return doc["text"]
+
+    def model(prompt, job, schema):
+        if schema is board.DashboardProposal:
+            doc["drafts"] += 1
+            if doc.get("model_down"):
+                raise OSError("limit reached")
+        return model_response(prompt, job, schema)
+
+    monkeypatch.setattr(board, "read_plan", read)
+    monkeypatch.setattr(policy, "ask", model)
+    gateway = init(tmp_path)
+    gateway.docs = gateway.board.allowed_docs = frozenset([board.doc_id(DOC)])
+    person = gateway.access.verify(gateway.access.grant("Fake CEO")[1])
+
+    def add():
+        action = dict(kind="addPlan", operationId=uuid.uuid4().hex, title="Linked", url=DOC)
+        return gateway.change(person, action, "MCP")
+
+    return gateway, person, doc, add
+
+
+def test_promises_follow_the_doc(linked):
+    gateway, person, doc, add = linked
+    # Two experiments may share a Doc. Both must follow it.
+    add(), add()
+    runs = lambda: gateway.view(person)["runs"]  # noqa: E731
+    check = gateway.watcher.check
+    original, before = doc["text"], runs()
+    check()
+    assert runs() == before, "an unchanged Doc must leave no trace"
+    # An undone edit pauses the signatures, then restores them without a new draft.
+    doc["text"] += "\nC4 Typo"
+    check()
+    assert all(r["sourceChanged"] and r["version"] == 1 for r in runs())
+    doc["text"] = original
+    check()
+    assert not any(r.get("sourceChanged") for r in runs()) and doc["drafts"] == 2
+    assert [r["rows"] for r in runs()] == [r["rows"] for r in before]
+    # Nothing is drafted while someone is still typing.
+    for text in ("C4 Arch", "C4 Archive the log."):
+        doc["text"] = original + "\n" + text
+        check()
+        assert doc["drafts"] == 2
+    check()
+    assert doc["drafts"] == 4
+    for r in runs():
+        assert r["version"] == 2 and r["sources"]["C4"] == "C4 Archive the log."
+        assert all(p["promiseRequest"] for p in r["rows"]) and not r.get("sourceChanged")
+        assert r["events"][-1]["actor"] == "AsExec"
+        assert r["events"][-1]["identitySource"] == "automatic"
+    gateway.change(
+        person,
+        dict(
+            kind="archive",
+            operationId="a",
+            reason="Done",
+            run=runs()[0]["id"],
+            revision=runs()[0]["revision"],
+        ),
+        "MCP",
+    )
+    doc["text"] = original
+    check(), check()
+    assert [r["version"] for r in runs()] == [2, 3], "an archived experiment stays as it is"
+
+
+def test_doc_failures_are_shown_and_retried(linked, monkeypatch):
+    gateway, person, doc, add = linked
+    add()
+    run = lambda: gateway.view(person)["runs"][0]  # noqa: E731
+    check = gateway.watcher.check
+    doc["offline"] = True
+    check()
+    assert "Could not read the Google Doc" in run()["sourceStatus"]["error"]
+    doc["offline"] = False
+    check()
+    assert not run()["sourceStatus"]
+    doc.update(text=doc["text"] + "\nC4 New.", model_down=True)
+    check(), check()
+    assert "could not draft" in run()["sourceStatus"]["error"]
+    assert run()["sourceChanged"] and run()["version"] == 1 and not run()["pre"]
+    drafts = doc["drafts"]
+    check()
+    assert doc["drafts"] == drafts, "a failing model must not be called every 30 seconds"
+    later = time.monotonic() + 601
+    doc["model_down"] = False
+    monkeypatch.setattr("examples.dashboard.background.time.monotonic", lambda: later)
+    check()
+    assert run()["version"] == 2 and not run()["sourceStatus"]
+
+
+def test_slow_imports_survive_short_client_limits(linked, monkeypatch):
+    from threading import Event
+
+    gateway, person, doc, _ = linked
+    release, ask = Event(), policy.ask
+
+    def slow(prompt, job, schema):
+        assert release.wait(20)
+        return ask(prompt, job, schema)
+
+    monkeypatch.setattr(policy, "ask", slow)
+    monkeypatch.setattr(team, "ANSWER_SECONDS", 0.05)
+    action = dict(kind="addPlan", operationId="slow", title="Long", url=DOC)
+    call = lambda: gateway.tool(person, "create_experiment", dict(action=dict(action)))  # noqa: E731
+    for _ in range(3):
+        reply = call()
+        assert reply["drafting"] and not reply["saved"]
+    with pytest.raises(ValueError, match="already used"):
+        gateway.tool(person, "create_experiment", dict(action=action | dict(title="Other")))
+    browser = dict(action, operationId="browser")
+    job = gateway.dashboard(person, browser)["job"]
+    assert gateway.dashboard(person, browser)["job"] == job, "a resent save joins the first"
+    assert gateway.job(person, job) == {"done": False}
+    other = gateway.access.verify(gateway.access.grant("Fake CTO")[1])
+    with pytest.raises(policy.RuleError):
+        gateway.job(other, job)
+    release.set()
+    deadline = time.monotonic() + 20
+    while not (reply := call())["saved"] or not gateway.job(person, job)["done"]:
+        assert time.monotonic() < deadline
+    assert len(gateway.view(person)["runs"]) == 2 and doc["drafts"] == 2
+    assert gateway.job(person, job)["run"] != reply["run"]
+
+
 def test_equal_permissions_and_idempotency(gateway):
     def enroll(name):
         return gateway.access.verify(gateway.access.grant(name)[1])
@@ -313,7 +452,7 @@ def test_equal_permissions_and_idempotency(gateway):
     assert gateway.change(first, data, "MCP") == run
     with pytest.raises(policy.RuleError, match="already used"):
         gateway.change(first, data | {"title": "Changed"}, "MCP")
-    action = dict(kind="comment", id="P1", run=run, revision=1, note="Reviewed", operationId="post")
+    action = dict(kind="comment", id="P1", run=run, revision=2, note="Reviewed", operationId="post")
     gateway.change(second, action, "MCP")
     with pytest.raises(policy.RuleError, match="changed register"):
         gateway.change(first, action, "MCP")
@@ -361,8 +500,6 @@ def test_snapshot_signature_workflow(gateway, monkeypatch):
             ),
             "MCP",
         )
-
-    do("request", phase="promise", accept=True)
 
     def approve(index, kind):
         p = view()["rows"][index]
@@ -446,7 +583,7 @@ def test_real_signer_and_independent_agent(tmp_path):
         return gateway.view(a)["runs"][0]
 
     assert run()["sourceText"] == source
-    act(b, "request", run=rid, revision=1, phase="promise", accept=True)
+    assert run()["revision"] == 2 and run()["events"][-1]["automatic"]
     payload = run()["rows"][0]["signers"][0]["packets"]["promise"]
     receipt = sign(payload, private, "approve")
     other = keys.generate()[0]
@@ -553,7 +690,6 @@ def test_evidence_removal_and_new_plan(gateway):
         apply("decide", fakeChoice=choice)
         return choice
 
-    apply("request", phase="promise", accept=True)
     sign(0, "promise")
     sign(1, "promise")
     apply(
@@ -571,7 +707,8 @@ def test_evidence_removal_and_new_plan(gateway):
         apply("decide", fakeChoice=old)
     apply("updatePlan", source=SOURCE + "\nC3 Check time.", reason="Add a clause")
     assert not state()["promisesSigned"] and state()["version"] == 2
-    assert state()["events"][-1]["previousSource"] == SOURCE
+    assert state()["events"][-2]["previousSource"] == SOURCE
+    assert state()["events"][-1]["kind"] == "request"
 
 
 def test_quickstart_and_tool_contracts(gateway):

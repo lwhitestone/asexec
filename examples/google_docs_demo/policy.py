@@ -367,6 +367,9 @@ def agent(plan, previous=None, proposed=None, *, people=None, commitments=False)
     ).model_dump()
 
 
+MODEL_SECONDS = 1800  # One pass over a long plan can take many minutes.
+
+
 def ask(prompt, job, schema_type):
     """Every model call starts with a fresh context and no Google access."""
     with tempfile.TemporaryDirectory() as tmp:
@@ -399,7 +402,7 @@ def ask(prompt, job, schema_type):
                 input=prompt + "\n" + json.dumps(job),
                 text=True,
                 check=True,
-                timeout=300,
+                timeout=MODEL_SECONDS,
                 capture_output=True,
             )
             response = json.loads(result.stdout)
@@ -436,7 +439,7 @@ def ask(prompt, job, schema_type):
             cwd=tmp,
             text=True,
             check=True,
-            timeout=300,
+            timeout=MODEL_SECONDS,
             input=prompt + "\n" + json.dumps(job),
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
@@ -444,6 +447,11 @@ def ask(prompt, job, schema_type):
         raw = output.read_text()
         history.note("agent response", output=raw)
         return schema_type.model_validate_json(raw)
+
+
+def names_in(text, name):
+    """Find a whole name, not part of a longer word."""
+    return re.search(rf"(?<![\w'-]){re.escape(name_key(name))}(?![\w-])", name_key(text))
 
 
 def review_candidates(plan, response, people=None, *, authored=False, commitments=False):
@@ -484,8 +492,7 @@ def review_candidates(plan, response, people=None, *, authored=False, commitment
                     continue
                 name = NAMES.get(actor, actor) if example else actor
                 require(
-                    name_key(actor) != "external"
-                    and re.search(rf"(?<![\w'-]){re.escape(name_key(name))}(?![\w-])", source),
+                    name_key(actor) != "external" and names_in(source, name),
                     f"Review {row.id}. Proposed signer is absent from the source.",
                 )
         if not row.actors or (people and set(row.actors) - set(people)):

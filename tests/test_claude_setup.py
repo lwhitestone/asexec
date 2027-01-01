@@ -22,6 +22,7 @@ def test_launcher_enables_links_and_claude(tmp_path):
     scripts = {
         repo / ".venv/bin/python": f'#!/bin/sh\necho "$ASEXEC_REVIEWER $*" > "{started}"\n'
         "while :; do sleep 0.2; done\n",
+        bin_ / "uv": f'#!/bin/sh\necho "$*" > "{tmp_path / "synced"}"\n',
         bin_ / "curl": f'#!/bin/sh\n[ -s "{started}" ]\n',
     }
     for path, text in scripts.items():
@@ -40,6 +41,7 @@ def test_launcher_enables_links_and_claude(tmp_path):
         assert result.returncode == 0, result.stderr
         reviewer, *args = started.read_text().split()
         assert reviewer == "claude"
+        assert "--locked" in (tmp_path / "synced").read_text()
         assert "--allow-any-doc" in args and "--origin" not in args
     finally:
         run("stop")

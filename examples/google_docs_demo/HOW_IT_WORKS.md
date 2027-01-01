@@ -18,9 +18,9 @@ Do not run an experiment. Use only the practice observations the tester supplies
    the exact two source lines in `source` and two `promises`. Each has `text`,
    `names: ["Fake Experiment Lead"]` and one source label in `clauses`.
    C1 uses `phase=before` and `need=Test log`. C2 uses `phase=post` and
-   `need=Shutdown log`. Read back the draft with `get_experiment`. Wait for approval.
-2. With approval, call `request_signatures` using `kind=request`, `phase=promise`
-   and `accept=true`. Review and sign P1 and P2 individually as described below.
+   `need=Shutdown log`. Saving requests the signatures. Read it back with `get_experiment`.
+   Wait for approval.
+2. With approval, review and sign P1 and P2 individually as described below.
 3. For each approved observation call `submit_evidence` with `kind=report`,
    `accept=true`, the corresponding phase and one entry in `entries` with `id`,
    `outcome=fulfilled` and a clearly marked practice `note`. Review and sign the
@@ -86,20 +86,18 @@ assignment opens automatically. After the last approval, the dashboard opens
 the evidence form if needed or shows the next action. Click anywhere in
 **Next** to continue. While waiting, use **Review pending signatures** to
 see who owes which signature and send an in-app reminder.
-When a linked plan changes before the run, choose **Plan → Update from source**
-or give your agent the link. Both update the same experiment. AsExec matches
-the document ID and stops if it cannot identify exactly one open experiment.
-Review the replacement promises. Earlier signatures and evidence stay in history.
+When a linked plan changes before the run, the promises update by themselves about a
+minute after the last edit and new signatures are requested. Earlier signatures and evidence stay in history.
 Recorded runs keep their original plans.
 
 Administrators use the same flow. **Add plan** extracts the duties using the current directory.
-Check names and titles in **People & keys**. Resolve missing people or keys before signing. Anyone with access can approve
-and request signatures. Recording the end of an external run opens evidence collection after the run. The final required signatures trigger verification. Workspace activity
+Check names and titles in **People & keys**. Resolve missing people or keys before signing. Signatures are requested
+automatically. Recording the end of an external run opens evidence collection after the run. The final required signatures trigger verification. Workspace activity
 distinguishes the self-reported operator from each verified signer.
 An administrator can enroll people and verify keys. In **All pending requests**, an administrator can approve a single
 assignment using their own key. The record identifies the administrator
 and the person they covered. The agent reads the linked plan, proposes duties and checks team
-evidence. The operator checks the source passages and approves each request.
+evidence. Each signer checks the source passages before signing.
 Accepting a register appends its promises to the editable plan. A view-only
 plan uses a private copy. The dashboard keeps the live status and history. Signers see one assignment at a time. Approve & sign and Decline save individual decisions. Skip leaves an item pending. Other people’s assignments are read-only in standard mode. They review exact requests
 on their own devices and return signed decisions. The server verifies the

@@ -124,13 +124,13 @@ async function sendBoard(action) {
     response = await api(action, "/board");
   }
   if (response.job) {
-    for (let attempt = 0; attempt < 1510; attempt++) {
+    for (let attempt = 0; attempt < 4000; attempt++) {
       if (attempt) await new Promise((resolve) => setTimeout(resolve, attempt < 12 ? 65 : 900));
       const job = await api(null, "/job?id=" + response.job);
       if (job.error) throw Error(job.error);
       if (job.done) return job;
     }
-    throw Error("Still queued. Refresh before retrying.");
+    throw Error("Still drafting. The promises will appear here when they are ready.");
   }
   return response;
 }
@@ -155,7 +155,7 @@ function agentProgress(action) {
       identity: "Recording your name",
       snapshot: "Saving the source plan",
       updateSource: "Reading the revised plan and rebuilding promises",
-      addPlan: "Reading the plan and extracting promises",
+      addPlan: "Drafting the promises · long plans can take 10 minutes",
       report: "Reviewing evidence and requesting signatures",
       remind: "Posting reminders in the dashboard",
       document: "Adding the Google Doc",
@@ -202,6 +202,12 @@ function agentProgress(action) {
     controls.forEach((x) => (x.disabled = false));
   };
 }
+function extracted(r) {
+  const sent = r.rows.every((p) => p.promiseRequest);
+  return (
+    r.rows.length + " promises extracted · " + (sent ? "signatures requested" : "signers needed")
+  );
+}
 function completeAction(action) {
   const r = active;
   const n = action.fakeChoice ? 1 : action.decisions?.length;
@@ -211,17 +217,15 @@ function completeAction(action) {
         snapshot: "Plan saved",
         updateSource: r.events.at(-1)?.kind === "restoreSource"
           ? "Original source restored · signatures checked"
-          : r.title + " updated · review the new promises",
-        addPlan: r.rows.length + " promises extracted · ready for review",
-        revise: "New revision ready for review",
+          : r.title + " updated · " + extracted(r),
+        addPlan: extracted(r),
+        revise: "New revision started",
         report: "Evidence recorded · signatures requested",
         remind: "Reminders sent in the dashboard",
         document: "Plan added · ready to extract",
-        extract: r.rows.length + " promises extracted · ready for review",
-        request:
-          action.phase === "promise" && r.publication
-            ? "Requests created · saved to " + r.publication.mode
-            : "Signature requests created",
+        extract: extracted(r),
+        request: "Signature requests created",
+        publish: "Promises saved to the " + (r.publication?.mode === "private copy" ? "private copy" : "Google Doc"),
         decide:
           n +
           (n === 1 ? " signature verified" : " signatures verified") +
@@ -232,7 +236,7 @@ function completeAction(action) {
               : r.readyCheck && !r.runRecord
                 ? " · ready to run"
                 : ""),
-        result: "Evidence saved · ready for review",
+        result: "Evidence saved · signatures requested",
         verifyPre: r.pre ? "Ready to run" : "Work needed before run",
         beginPost: "Run recorded",
         verifyPost: r.simulationComplete
@@ -266,6 +270,7 @@ async function dispatch(action, afterSave) {
     openRun(run);
     saved = true;
     if (active.sourceChanged || action.kind.startsWith("verify")) return checks();
+    if (action.kind === "publish") return workflowStep(0);
     if (action.kind === "updateSource" && active.events.at(-1)?.kind === "restoreSource") return checks();
     if (afterSave) return afterSave();
     if (action.kind === "snapshot") return doNext();
@@ -290,6 +295,9 @@ async function dispatch(action, afterSave) {
         [...main.querySelectorAll("tr[data-id]")].findIndex((tr) => tr.dataset.id === p.id),
         true,
       );
+      // Another change would void a signature, so never open signing straight after a change.
+      if (["add", "edit"].includes(action.kind))
+        return nextTask(active).step === "assign" ? doNext() : undefined;
       inspect(p);
       if (action.kind === "comment" && $("reviewDetails")) $("reviewDetails").open = true;
     }
@@ -302,7 +310,7 @@ async function dispatch(action, afterSave) {
   }
 }
 const updateNotice =
-  "If the source changed, this replaces the current promises with a new draft. Review it and collect fresh signatures and evidence. Previous versions stay in history.";
+  "Changes in this Doc update the promises by themselves, about a minute after the last edit. New signatures are then requested. Previous versions stay in history.";
 function canUpdateSource(r) {
   return (
     r.managed &&
@@ -450,7 +458,7 @@ function managedPromise(p) {
       "</div>" +
       input("clauses", "Source labels · search by label or passage", p?.clauses?.join(" ")) +
       (p ? area("reason", "Why is it changing?") : "") +
-      "<p>Changing the register requires fresh signatures and evidence for the new version. Previous records remain in Experiment history.</p>",
+      "<p>Saving clears all signatures and evidence, then requests fresh signatures. Previous records remain in Experiment history.</p>",
     p ? "Save revision" : "Add promise",
     () => ({
       kind: p ? "edit" : "add",
@@ -471,7 +479,7 @@ function managedPromise(p) {
 const workflow = [
   ["Plan", "View the plan or update it from its source."],
   ["Extract", "Ask the agent to identify promises, timing, signers and evidence."],
-  ["Request", "Review the register and request all promise signatures."],
+  ["Promises", "Read the promises. Signature requests are sent automatically."],
   ["Sign promises", "Approve or decline individual promises as the assigned signer."],
   [
     "Before run · Evidence",
@@ -538,8 +546,13 @@ function nextTask(r) {
       "The source plan changed",
       r.runRecord
         ? "Restore the original document, then check it again."
-        : "Update the promises from the linked document.",
-      "Review changed plan",
+        : r.sourceStatus?.error ||
+            (r.sourceStatus?.updating
+              ? "Updating the promises now. New signatures are then requested. Nothing to do."
+              : r.sourceStatus
+                ? "The promises update by themselves about a minute after the last edit. Nothing to do."
+                : "Update the promises from the linked document."),
+      r.runRecord || !r.sourceStatus ? "Review changed plan" : "View plan",
       0,
       null,
       "blocked",
@@ -703,7 +716,7 @@ function nextTask(r) {
     const changed = r.version > 1 || r.rows.some((p) => p.edited);
     return task(
       changed ? "Review the revised promises" : "Check " + quantity(rows.length, "promise"),
-      "Check the wording and signers, then request signatures.",
+      "These signatures have not been requested yet.",
       changed ? "Review changes" : "Review promises",
       2,
     );
@@ -747,6 +760,9 @@ function workflowBar(next) {
     '<section class="workflow" aria-label="Next step"><span class="next-label">Next</span>' +
     '<div id="nextReason">' +
     guidance(next) +
+    (active?.sourceStatus?.error && !active.sourceChanged
+      ? '<p class="alert">' + escape(active.sourceStatus.error) + "</p>"
+      : "") +
     "</div>" +
     '<button id="nextTask" aria-describedby="nextReason" class="primary">' +
     escape(next.label) +
@@ -830,6 +846,14 @@ function workflowStep(i) {
     phase = i < 6 ? "before" : "post";
   if (i === 0) {
     const update = canUpdateSource(r);
+    const publish =
+      r.managed &&
+      r.editable &&
+      r.sourceType !== "snapshot" &&
+      !r.sourceChanged &&
+      r.publishedVersion !== r.version &&
+      r.rows.length > 0 &&
+      r.rows.every((p) => p.signers.length);
     panel(
       "Plan",
       r.sourceType === "snapshot"
@@ -841,15 +865,20 @@ function workflowStep(i) {
             jsonBlock("Plan SHA-256", r.plan) +
             "</section>"
         : `<section><h2>${escape(r.title)}</h2><a href="https://docs.google.com/document/d/${escape(r.doc)}/edit" rel="noreferrer" target="_blank">Open source plan ↗</a>${r.publication ? "<p>Accepted promises · v" + r.publishedVersion + " · " + r.publication.mode + "</p>" + (r.publication.mode === "private copy" ? '<a target="_blank" rel="noreferrer" href="https://docs.google.com/document/d/' + escape(r.publication.document) + '/edit">Open working copy ↗</a>' : "") : ""}${r.plan ? jsonBlock("Plan SHA-256", r.plan) : ""}</section>` +
+            (r.sourceStatus?.error ? "<p class=alert>" + escape(r.sourceStatus.error) + "</p>" : "") +
             (update ? "<p>" + updateNotice + "</p>" : "") +
+            (publish
+              ? "<p>Optional · Save the promises at the end of this Doc, or in a private copy if it is view-only. Anyone with access to it can read the promises and signer names.</p>"
+              : "") +
             errors(),
       (teamGateway
         ? button("archivePlan", r.archived ? "Restore…" : "Archive…") +
           (r.sourceType === "snapshot" && r.editable ? button("editPlan", "Edit plan…") : "")
         : "") +
+        (publish ? button("publish", "Save promises to Google Doc") : "") +
         (r.sourceChanged ? "" : button("newDoc", "Add plan")) +
         (canExtract(r) ? button("extract", "Extract promises", "primary") : "") +
-        (update ? button("updateSource", "Update from source", "primary") : "") +
+        (update ? button("updateSource", r.sourceStatus ? "Update now" : "Update from source") : "") +
         (r.runRecord && r.sourceChanged
           ? button("verifySource", "Check original source", "primary")
           : ""),
@@ -857,6 +886,7 @@ function workflowStep(i) {
     if ($("archivePlan"))
       $("archivePlan").onclick = () => managePlan(r.archived ? "restore" : "archive");
     if ($("editPlan")) $("editPlan").onclick = () => managePlan("updatePlan");
+    if ($("publish")) $("publish").onclick = () => dispatch({ kind: "publish" });
     if ($("newDoc")) $("newDoc").onclick = addDocument;
     if ($("extract")) $("extract").onclick = () => dispatch({ kind: "extract" });
     if (update)
@@ -877,7 +907,7 @@ function workflowStep(i) {
     if (r.plan && !canExtract(r)) return reviewBatch("promise");
     panel(
       "Extract promises",
-      "<p>Read the plan, propose one duty per deadline and flag unclear assignments. Review before requesting signatures.</p>" +
+      "<p>Read the plan, propose one duty per deadline and flag unclear assignments. Signatures are requested once every promise has a signer with an approved key.</p>" +
         errors(),
       button("extract", "Extract promises", "primary"),
     );
@@ -980,15 +1010,10 @@ function reviewBatch(phase) {
         : blocked
           ? guidance(next) + "</section>"
           : editable && due
-            ? "<p>Check each item and its signers. Request signatures when everything is correct.</p></section>"
+            ? promise
+              ? "<p>Edit a promise to change it, or request the missing signatures again.</p></section>"
+              : "<p>Saving requests the evidence signatures.</p></section>"
             : "</section>") +
-      (promise &&
-      active.sourceType !== "snapshot" &&
-      due &&
-      editable &&
-      active.publishedVersion !== active.version
-        ? "<p>Accepting appends this register version to the source Doc or a private copy if view-only. Anyone with access to that Doc can read the promises and signer names.</p>"
-        : "") +
       rows
         .map(
           (p) => `<section><h3>${p.id} · ${phases[p.phase]}</h3><p>${escape(describe(p.text))}</p>
@@ -1018,10 +1043,10 @@ function reviewBatch(phase) {
           ? button(
               "requestBatch",
               promise
-                ? "Approve & request signatures"
+                ? "Request signatures"
                 : gaps
                   ? "Save & request signatures"
-                  : "Approve & request signatures",
+                  : "Request signatures",
               "primary",
             )
           : pending
@@ -1880,7 +1905,7 @@ function chooseOperator() {
           (administrator ? "checked" : "") +
           "> Act as Administrator</label>" +
           '<div class="role-guide" id="roleGuide"><h3>Leave this off for everyday work</h3>' +
-          "<p>Anyone can add a plan, edit promises, record evidence and request signatures.</p>" +
+          "<p>Anyone can add a plan, edit promises and record evidence. Signature requests are automatic.</p>" +
           "<h3>Turn it on to manage people and approvals</h3>" +
           "<p>You can add another person, approve their public key or withdraw someone else’s deletion request.</p>" +
           "<h3>Who signs?</h3><p>Normally you sign your own requests. As Administrator, choose Sign for beside a pending request. While reviewing your own work, open More details to see All pending requests. Use your own key. History shows who signed, for example “Fake Safety Reviewer, as Administrator, signed for Fake CEO.”</p></div>"

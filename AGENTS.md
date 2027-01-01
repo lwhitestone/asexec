@@ -48,5 +48,7 @@ for the gateway.
 
 For isolated MCP and dashboard tests, use the
 [coordinator and individual agent prompts](tests/google_docs_demo/team_sync/AGENT_PROMPTS.md).
+After changing setup, importing or signing, run `run.sh SETUP` and `run.sh IMPORT` there.
+They use the real launcher and model. Unit tests alone have missed broken imports.
 The test runner starts its own practice server. These tests need no persistent
 client setup or backup.

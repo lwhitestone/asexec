@@ -64,6 +64,11 @@ Use **Approve & sign** or press **A** to sign one item.
 
 Use the active directory during extraction and require approved keys for
 every assigned signer before requesting signatures. Flag unmatched names.
+Request signatures automatically in the same transaction that makes them due.
+Record these requests as automatic and never as a person's approval. An unassigned
+promise blocks every gate. Ask again after a decline only on request.
+Write to a linked Doc only on an explicit action. Follow changes to a linked
+Doc automatically until the run is recorded, and show any failure to do so.
 Never substitute another person by title. Use experiment-specific aliases
 for legacy fictional names in display text and source excerpts. Preserve
 original requests, signatures, source text and audit exports.

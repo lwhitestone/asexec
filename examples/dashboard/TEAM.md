@@ -37,9 +37,8 @@ asexec_team serve
    the sign-in form. The name comes from the credential. Click it to sign out.
 2. In a second terminal, connect one agent using the instructions below.
    Ask it to create a practice register from the sample in this guide.
-3. Open the new experiment. Follow **Next** to check the promise and
-   **Approve & request**. Under **Review & sign**, review the original line and
-   approve one promise. Ask the agent to check **Ready to run**.
+3. Open the new experiment. The signature is already requested. Choose
+   **Review & sign**, check the original line and approve the promise. Ask the agent to check **Ready to run**.
 4. In practice only, record a fictional completion time after readiness and
    a clearly labeled practice reference. Check **Fully complete**. This
    example requires only approval. The dashboard never executes a run.
@@ -86,7 +85,7 @@ Try this prompt with the connected agent.
 > “C1 Inspect the disconnected replica before testing.” Add one approval
 > promise, “Approve inspection on the disconnected replica”, assigned to
 > Fake CEO and cite C1. Show me the experiment ID and check it in the list.
-> Stop before requesting signatures.
+> Do not sign anything.
 
 ## Start a team register
 
@@ -247,13 +246,13 @@ the current state, resolve the conflict, then use a new ID.
 
 | Screen or task | MCP tools and actions |
 | --- | --- |
-| Home and Plan | `list_experiments`, `get_experiment`, `create_experiment` with `snapshot`, `document`, `extract` or `addPlan`. Use `manage_experiment` with `updateSource`, `updatePlan`, `archive` or `restore`. A changed saved plan resets signatures and evidence. Archiving preserves history. |
+| Home and Plan | `list_experiments`, `get_experiment`, `create_experiment` with `snapshot`, `document`, `extract` or `addPlan`. Drafting can take ten minutes. While the reply says `drafting`, repeat the same call with the same `operationId`. Use `manage_experiment` with `updateSource`, `updatePlan`, `archive`, `restore` or `publish`, which saves the promises to the linked Doc. A changed saved plan resets signatures and evidence. Archiving preserves history. |
 | Tables, source, details and status | `get_screen` with `experiments`, `archive`, `people`, `directoryHistory`, `plan`, `promises`, `evidence`, `pending`, `checks`, `drafts`, `comments`, `history`, `changes` or `activity`. Use `query`, `sort`, `descending`, `phase`, `mine`, `open_only`, `promise`, `offset` and `limit` as applicable. Sorting accepts the dashboard column keys, including `signed`, `stage`, `promiseSignatures`, `evidenceSignatures` and `profile`. |
 | Promises | `get_promise`, `add_promise`, `edit_promise`, `delete_promise`. Request deletion with a signer and reason. Use `withdrawDelete` to cancel. Signed approval moves the original to history. Editing changes the whole signed register version. |
 | Discussion | `comment` with `comment`, `editComment` or `deleteComment`. Use the original comment sequence and a reason for revisions. |
-| Requests | `request_signatures` with `request` after review or `remind` for in-app reminders. List pending assignments with `get_screen`, `screen=pending`, `mine=true`. Skip by leaving the item pending. |
+| Requests | Sent automatically when every promise has a signer with an approved key and when evidence is saved. Use `request_signatures` with `request` only to ask again after a decline, or `remind` for in-app reminders. List pending assignments with `get_screen`, `screen=pending`, `mine=true`. Skip by leaving the item pending. |
 | Review and sign | `get_signing_packet` exports the exact payload for a promise, deletion or evidence. For one administrator approval, set `signer` to the assigned person and `cover=true`. Use `submit_signature` with signed receipts and the returned `forSigner` when covering someone. |
-| Evidence | `submit_evidence` with `result` to save or correct one item, or `report` to save and request signatures together. Set `entriesOnly=true` to request just those entries. `delete_evidence` removes the current evidence and signatures. Include a reason when replacing or removing. |
+| Evidence | `submit_evidence` with `result` to save or correct one item, or `report` for a whole stage. Both request the signatures. Set `entriesOnly=true` to report only some entries. `delete_evidence` removes the current evidence and signatures. Include a reason when replacing or removing. |
 | Completion | `verify_experiment` with `verifyPre` or `verifyPost`. `record_run` with `beginPost`, a reference and an actual finish time with zone. Earlier decisions freeze at that point. |
 | People & keys | `list_people`, `manage_people` with `upload`, `approveKey`, `editPerson`, `replaceKey`, `removeKey`, `revokeKey` or `deletePerson`. The public file can be copied from the directory. Removing a person or key does not revoke their gateway credential. |
 | Audit | `get_history`, `get_activity`, `export_audit`. Use the paged tools for large histories. The full export includes directory changes and experiment events. |
@@ -298,8 +297,13 @@ are external side effects. Inspect the document and history after ambiguous fail
 
 ### Update a changed plan
 
-Choose **Plan → Update from source**, or paste the same link in **Add plan**.
-AsExec shows the matched experiment. No name or experiment ID is needed.
+For a linked Google Doc, do nothing. The gateway checks each linked Doc every 30 seconds
+until its run is recorded. A change pauses the signatures at once. When the text has stayed
+the same for one more check, the promises update and new signatures are requested. Undoing
+the edit before then restores the signatures. If the Doc cannot be read or drafting fails,
+the dashboard shows the reason. Drafting is retried after ten minutes.
+
+To update at once choose **Plan → Update now**, or paste the same link in **Add plan**.
 An agent can call `manage_experiment` with this action, using a new operation ID.
 
 ```json
@@ -308,8 +312,7 @@ An agent can call `manage_experiment` with this action, using a new operation ID
 
 AsExec matches the authorized document ID to one open experiment. No match or
 multiple matches stops the update. A changed document replaces the current
-promises with a draft. Check assignments and any manual edits before requesting
-new signatures. Previous versions, evidence and decisions stay in history.
+promises, including manual edits, and requests new signatures. Previous versions, evidence and decisions stay in history.
 An unchanged source leaves the current approvals intact. Recorded runs stay frozen.
 
 For pasted text, use **Plan → Edit plan**. An agent can send `updatePlan`

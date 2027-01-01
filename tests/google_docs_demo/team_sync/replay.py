@@ -413,11 +413,6 @@ async def ui_change(page, selector, label):
     await checkpoint(label, page, view)
 
 
-async def close_panel(page):
-    if await page.locator("dialog[open] #close").count():
-        await page.click("dialog[open] #close")
-
-
 async def open_as(name):
     p = await login(name)
     await p.click('tr[data-id="' + rid + '"]')
@@ -426,8 +421,10 @@ async def open_as(name):
 
 
 async def import_plan():
-    global created, step
+    global created, requested, step
     step = "Save source plan"
+    # Each save requests the promise signatures itself. There is no separate step.
+    requested = True
     if MODE == "MCP":
         created = len(rows)
         await mcp_change(
@@ -458,45 +455,37 @@ async def import_plan():
             await p.locator("#clauses").press("Tab")
             created += 1
             await ui_change(p, "#save", step)
-            await p.locator("#panelTitle", has_text="Promise " + pid).wait_for()
-            await close_panel(p)
+            await p.locator("dialog[open]").wait_for(state="hidden")
         await p.context.close()
 
 
 async def request(stage):
-    global requested, step
-    step = "Request " + stage + " signatures"
-    if stage == "promise":
-        requested = True
-    else:
-        reports.add(stage)
+    global step
+    step = "Save " + stage + " evidence"
+    reports.add(stage)
     if MODE == "MCP":
-        if stage == "promise":
-            await mcp_change(LEAD, "request_signatures", "request", step, phase=stage, accept=True)
-        else:
-            entries = [
-                dict(id=pid, note=notes[pid], outcome="fulfilled", simulated=True)
-                for pid, x in rows.items()
-                if x["phase"] == stage
-            ]
-            await mcp_change(
-                LEAD,
-                "submit_evidence",
-                "report",
-                step,
-                entries=entries,
-                phase=stage,
-                accept=True,
-                simulated=True,
-            )
+        entries = [
+            dict(id=pid, note=notes[pid], outcome="fulfilled", simulated=True)
+            for pid, x in rows.items()
+            if x["phase"] == stage
+        ]
+        await mcp_change(
+            LEAD,
+            "submit_evidence",
+            "report",
+            step,
+            entries=entries,
+            phase=stage,
+            accept=True,
+            simulated=True,
+        )
     else:
         p = await open_as(LEAD)
         await p.click("#nextTask")
-        if stage != "promise":
-            for pid, x in rows.items():
-                if x["phase"] == stage:
-                    await p.select_option("#outcome" + pid, "fulfilled")
-                    await p.fill("#note" + pid, notes[pid])
+        for pid, x in rows.items():
+            if x["phase"] == stage:
+                await p.select_option("#outcome" + pid, "fulfilled")
+                await p.fill("#note" + pid, notes[pid])
         await ui_change(p, "#requestBatch", step)
         await p.context.close()
 
@@ -740,7 +729,8 @@ async def run():
             if stage == "post":
                 await verify("Pre")
                 await record()
-            await request(stage)
+            if stage != "promise":
+                await request(stage)
             await sign_stage(stage)
         await verify("Post")
         await finish()

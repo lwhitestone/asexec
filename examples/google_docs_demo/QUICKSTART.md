@@ -26,14 +26,14 @@ open with its panels closed to see each saved change in about three seconds.
 
 1. “Read the practice instructions in examples/google_docs_demo/HOW_IT_WORKS.md.
    Use asexec MCP to list experiments and people. Create AI Evaluator MCP from the
-   two source lines below. Assign both to Fake Experiment Lead. Show me the draft and stop.”
+   two source lines below. Assign both to Fake Experiment Lead. Show me the promises and stop.”
 
    ```text
    C1 Test the emergency stop before the run. Keep the test log.
    C2 Stop within 10 seconds of STOP. Save the shutdown log after the run.
    ```
 
-2. “I approve these two promises and assignments. Request both signatures. Sign each
+2. “I approve these two promises and assignments. Sign each
    as Fake Experiment Lead in practice only. Submit the simulated test log for C1
    as fulfilled. STOP worked. I approve that evidence. Sign it and verify readiness. Stop.”
 3. Check **Ready to run** is **Yes**. “Record a fictional run ending now, reference
@@ -46,15 +46,15 @@ open with its panels closed to see each saved change in about three seconds.
 1. Choose **Add plan**, name it **AI Evaluator UI**, paste both source lines above
    and click **Save without promises**. The first promise form opens.
 2. Fill in each row below. Use **Fake Experiment Lead** for both. Click **Add promise**
-   each time. Close the first detail view and click **+ Promise** to add the second.
+   each time. Click **+ Promise** to add the second.
 
    | Promise | Due | Evidence required | Source |
    | --- | --- | --- | --- |
    | Test the emergency stop before the run. | Before run | Test log | C1 |
    | Stop within 10 seconds of STOP. | After run | Shutdown log | C2 |
 
-3. Follow **Next** to review the changes. Click **Approve & request signatures**,
-   then **Approve & sign** once for each promise. Close the summary if it opens.
+3. Follow **Next**. The signatures are already requested. Click **Approve & sign** once
+   for each promise. Close the summary if it opens.
 4. Choose **Record evidence**, select **Fulfilled** and enter “Practice only. Test
    log shows STOP worked.” Click **Save & request signatures**, then **Approve & sign**.
 5. When **Ready to run** says **Yes**, choose **Record completed run**. Enter
@@ -75,9 +75,9 @@ to extract promises. Open the experiment and follow **Next**. Sign with
 your own key. Check **Ready to run** before running anything outside AsExec,
 then record the completed run and check **Fully complete**.
 
-If a linked document changes before the run, choose **Plan → Update from source**
-or ask your agent to [update from the link](../dashboard/TEAM.md#update-a-changed-plan).
-Review the new promises and collect fresh signatures. For pasted text, use **Plan → Edit plan**.
+If a linked document changes before the run, the promises
+[update by themselves](../dashboard/TEAM.md#update-a-changed-plan) and new signatures are
+requested. For pasted text, use **Plan → Edit plan**.
 
 The following instructions cover the separate Google Docs preview.
 
@@ -106,8 +106,9 @@ request information, other assignments and the exact signing record.
 Use **Approve & sign** or press **A** to sign one item.
 
 1. **Review plan** — **Add plan** reads a Google Doc and extracts promises.
-   Review the source, assignments and sharing settings. **Approve & request signatures**
-   adds the register and signer names to the Doc or a private copy if view-only.
+   Check the assignments. Signatures are requested automatically. **Save promises to
+   Google Doc** in the plan panel is optional. It adds the register and signer names to the
+   Doc, or to a private copy if view-only.
 2. **Before run** — review each assignment. Choose **Approve & sign**,
    **Decline** or **Skip**. Expand **All pending requests** to see the team.
    Record the outcomes and evidence. Choose **Save & request signatures**.

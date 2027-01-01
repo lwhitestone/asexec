@@ -7,27 +7,42 @@ separate MCP client checks every save. Both stop at the first mismatch.
 ## Copy to an agent
 
 Give one coordinator the [master prompt](AGENT_PROMPTS.md#master-prompt) to
-run all four tests and compare the results. To assign tests individually, copy
+run all tests and compare the results. To assign tests individually, copy
 [Agent 1 for MCP writes](AGENT_PROMPTS.md#agent-1),
 [Agent 2 for UI writes](AGENT_PROMPTS.md#agent-2) or
 [Agent 3 for independent signing](AGENT_PROMPTS.md#agent-3).
-[Agent 4](AGENT_PROMPTS.md#agent-4) checks importing a plan with the real model.
+[Agent 4](AGENT_PROMPTS.md#agent-4) checks setup and importing with the real launcher and model.
 
 ## Run directly
 
 ```bash
 bash tests/google_docs_demo/team_sync/run.sh MCP
 bash tests/google_docs_demo/team_sync/run.sh UI
+bash tests/google_docs_demo/team_sync/run.sh SETUP
 bash tests/google_docs_demo/team_sync/run.sh IMPORT
 bash tests/google_docs_demo/team_sync/run.sh IMPORT --doc "GOOGLE_DOC_LINK"
+bash tests/google_docs_demo/team_sync/run.sh IMPORT --doc "THROWAWAY_DOC_LINK" --write-doc
 ```
 
-**MCP and UI do not test importing.** They supply finished promises, so they pass even if
-the link field is missing or no promises are drafted. IMPORT starts from a plan alone. It
-uses **Add plan** in the browser, waits for the real model to draft promises and checks
-them against MCP. It needs a signed-in Claude Code, or Codex with `ASEXEC_REVIEWER=codex`.
-`--doc` also needs Codex with Google Drive connected. The plan is sent to that model.
-It checks that every numbered clause is cited. A person must still review the wording.
+| Test | What is real | What it does not prove |
+| --- | --- | --- |
+| MCP, UI | Gateway, browser, MCP, practice signatures | Importing. The promises are supplied. |
+| SETUP | Launcher, fresh checkout, codes, MCP registration, backup file, crash, restart, port change | Accepting Claude Code's trust prompt. Storing the backup in an Artifact. |
+| IMPORT | Launcher, model, browser clicks, people's own key files, AI evidence check, then a separate Claude Code session importing through MCP | Wording quality. A person must read the promises. The evidence text is invented. |
+| IMPORT --doc | All of the above up to the draft, from a Google Doc. Read only | Anything after the draft |
+| --write-doc | The Doc flow to the end. Edits the Doc, and the promises must follow with no clicks | View-only Docs saved to a private copy |
+
+`--write-doc` needs a throwaway Doc you can edit that holds only these three lines. The test
+removes what it added.
+
+```text
+C1 Before testing, the CEO approves this plan.
+C2 Before the run, the Experiment Lead tests the emergency stop and keeps the test log.
+C3 After the run, the Safety Reviewer confirms the system stopped within 10 seconds and saves the shutdown log.
+```
+
+IMPORT needs a signed-in Claude Code. Set `ASEXEC_REVIEWER=codex` to draft with Codex
+instead. `--doc` also needs Codex with Google Drive connected. The plan is sent to that model.
 
 ## Setup and variants
 
@@ -54,7 +69,7 @@ bash tests/google_docs_demo/team_sync/run.sh UI --short
 
 | Practice case | Roles | Promises | Promise signatures | Before evidence signatures | After evidence signatures | MCP / UI checkpoints |
 |---|---:|---:|---:|---:|---:|---:|
-| [Full C1–C10](full.json) | 8 | 15 | 22 | 11 | 6 | 46 / 61 |
+| [Full C1–C10](full.json) | 8 | 15 | 22 | 11 | 6 | 45 / 60 |
 | [Short STOP check](short.json) | 1 | 2 | 2 | 1 | 1 | 11 / 13 |
 
 The short case uses 8 seconds against a 10-second limit. The full case divides
@@ -71,7 +86,7 @@ machine, start the coordinator and leave it running.
 bash tests/google_docs_demo/team_sync/run.sh MCP --handoffs
 ```
 
-The coordinator creates the register and requests the signatures over MCP.
+The coordinator creates the register over MCP, which requests the signatures.
 At each WAIT line, open the printed `start-Fake-...` launcher in another
 terminal or reuse that role's existing Codex session. Keep one session per
 role. Give that agent the prompt below. The coordinator waits up to 30 minutes
@@ -113,7 +128,7 @@ The rehearsal does not establish real human consent.
 
 1. Import only the fixture source. MCP creates a snapshot with its promises.
    The UI saves the plan and adds the promises individually.
-2. Request all commitments and check each role's exact packet before it signs.
+2. Confirm every save requested the commitments, and check each role's exact packet before it signs.
    Shared duties stay pending until every listed signer approves.
 3. Save the before-run evidence and request signatures in one transaction.
    Check that readiness stays false until the last required signature.
