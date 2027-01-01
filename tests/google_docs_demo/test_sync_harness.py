@@ -8,7 +8,7 @@ import pytest
 
 from examples.google_docs_demo import policy
 
-SYNC = Path(__file__).parents[1] / "tests/google_docs_demo/team_sync"
+SYNC = Path(__file__).parent / "team_sync"
 
 
 @pytest.mark.parametrize("mode", [["IMPORT"], ["SETUP"], ["PRACTICE"], ["MCP", "--handoffs"]])
