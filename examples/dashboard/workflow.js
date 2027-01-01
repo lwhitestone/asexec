@@ -314,6 +314,9 @@ function canUpdateSource(r) {
     !r.finished
   );
 }
+function canExtract(r) {
+  return r.sourceType === "snapshot" && r.editable && !r.archived && !r.rows.length;
+}
 function matchDocument() {
   const field = $("docURL");
   if (!field) return;
@@ -341,6 +344,7 @@ function matchDocument() {
       }
     }
     save.hidden = !!matches.length;
+    if ($("extractPlan")) $("extractPlan").hidden = !!matches.length;
     $("updateSource").hidden = !match;
     $("updateSource").onclick = match
       ? () => dispatch({ kind: "updateSource", url, sourceToken: match.sourceToken })
@@ -354,29 +358,47 @@ function addDocument() {
     panel(
       "Add plan",
       (linkedDocsEnabled
-        ? input("docURL", "Authorized Google Doc link · or paste the plan below")
+        ? input("docURL", "Google Doc link · or paste the plan below")
         : "") +
         input("docName", "Experiment name") +
         area("sourcePlan", "Plan text", "", 10) +
-        "<p id=addHelp>Save the original wording. Add promises here or ask your connected agent to add them. Each request is tied to this version.</p>" +
+        "<p id=addHelp>The agent reads the plan and drafts the promises for your review. This can take a few minutes. " +
+        (linkedDocsEnabled
+          ? "When you accept promises from a Google Doc, they are added to that Doc, or to a private copy if you only have view access. "
+          : "") +
+        "To write the promises yourself, choose <b>Save without promises</b>.</p>" +
         errors(),
       button("cancel", "Cancel") +
-        button("save", "Save plan", "primary") +
+        button("save", "Save without promises") +
+        button("extractPlan", "Add plan", "primary") +
         (linkedDocsEnabled
           ? '<button id="updateSource" class="primary" hidden>Update from source</button>'
           : ""),
     );
     $("cancel").onclick = () => drawer.close();
-    $("save").onclick = () => {
-      const title = $("docName").value,
-        url = $("docURL")?.value.trim(),
+    const submit = (extract) => {
+      const title = $("docName").value.trim();
+      let url = $("docURL")?.value.trim(),
         source = $("sourcePlan").value;
-      if (url && source.trim())
-        return fail(Error("Use a Google Doc link or paste the source text."));
-      return dispatch(
-        url ? { kind: "addPlan", title, url } : { kind: "snapshot", title, source },
-      );
+      // A Doc link pasted into the plan box is still a link.
+      if (linkedDocsEnabled && !url && /^https:\/\/docs\.google\.com\/\S+$/.test(source.trim())) {
+        url = source.trim();
+        source = "";
+      }
+      if (!title) return fail(Error("Name the experiment."));
+      if (!!url === !!source.trim())
+        return fail(
+          Error(
+            linkedDocsEnabled
+              ? "Use a Google Doc link or paste the plan text."
+              : "Paste the plan text.",
+          ),
+        );
+      if (url) return dispatch({ kind: extract ? "addPlan" : "document", title, url });
+      return dispatch({ kind: extract ? "addPlan" : "snapshot", title, source });
     };
+    $("save").onclick = () => submit(false);
+    $("extractPlan").onclick = () => submit(true);
     matchDocument();
     ($("docURL") || $("docName")).focus();
     return;
@@ -826,6 +848,7 @@ function workflowStep(i) {
           (r.sourceType === "snapshot" && r.editable ? button("editPlan", "Edit plan…") : "")
         : "") +
         (r.sourceChanged ? "" : button("newDoc", "Add plan")) +
+        (canExtract(r) ? button("extract", "Extract promises", "primary") : "") +
         (update ? button("updateSource", "Update from source", "primary") : "") +
         (r.runRecord && r.sourceChanged
           ? button("verifySource", "Check original source", "primary")
@@ -835,6 +858,7 @@ function workflowStep(i) {
       $("archivePlan").onclick = () => managePlan(r.archived ? "restore" : "archive");
     if ($("editPlan")) $("editPlan").onclick = () => managePlan("updatePlan");
     if ($("newDoc")) $("newDoc").onclick = addDocument;
+    if ($("extract")) $("extract").onclick = () => dispatch({ kind: "extract" });
     if (update)
       $("updateSource").onclick = () =>
         dispatch({
@@ -850,7 +874,7 @@ function workflowStep(i) {
     return reviewBatch(i <= 3 ? "promise" : i <= 5 ? "before" : "post");
   }
   if (i === 1 || !r.plan) {
-    if (r.plan) return reviewBatch("promise");
+    if (r.plan && !canExtract(r)) return reviewBatch("promise");
     panel(
       "Extract promises",
       "<p>Read the plan, propose one duty per deadline and flag unclear assignments. Review before requesting signatures.</p>" +

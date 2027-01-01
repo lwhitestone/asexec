@@ -9,11 +9,12 @@ the [signer prompt](README.md#use-each-persons-own-agent-for-signatures) and res
 | [Agent 1](#agent-1) | MCP clients | Open dashboard |
 | [Agent 2](#agent-2) | Browser sessions | Read-only MCP queries |
 | [Agent 3](#agent-3) | MCP coordinator and eight independent signing sessions | Open dashboard |
+| [Agent 4](#agent-4) | Browser import with the real model | Read-only MCP queries |
 
 ## Master prompt
 
 ```text
-Coordinate all three AsExec tests and give me one report.
+Coordinate all four AsExec tests and give me one report.
 
 Clone https://github.com/jifflund/asexec.git in a fresh directory on branch
 feat/google-docs-seven-step-demo. Record the full SHA from git rev-parse HEAD.
@@ -27,20 +28,24 @@ Verify their reported SHAs match before comparing runs.
 2. Then run Agent 3 (independent signatures) on a host that can launch
    separate local signing sessions. Keep its register and credentials on
    that host. If this is unavailable, mark Agent 3 BLOCKED and explain why.
-3. Use the full C1–C10 fixture each time. Leave the live team, Google Doc,
+3. Run Agent 4 (plan import). Ask the user for a Google Doc link if none was
+   given. Without one, report the Google Doc import as NOT TESTED.
+4. Use the full C1–C10 fixture for Agents 1 to 3. Leave the live team, Google Doc,
    application and tests untouched. Use only the runner's private databases.
-4. Check result.json, every sync.jsonl entry, signatures.csv and the two
+5. For Agents 1 to 3 check result.json, every sync.jsonl entry, signatures.csv and the two
    screenshots for each completed run. Require exit 0, all checks passing
    (46 / 61 / 46 respectively), 15 promises, 8 signing accounts, 39 signatures
    (22 commitments, 11 before, 6 after), zero pending and both gates green.
    Compare outcomes by promise, signer and stage. Run IDs, timestamps and
    revisions can differ. Require confirmation of eight independent sessions
    for Agent 3. Automated practice signatures alone cannot prove this.
-5. Return a table with one row per test showing PASS, FAIL or BLOCKED, SHA,
+6. Return a table with one row per test showing PASS, FAIL or BLOCKED, SHA,
    exit code, checks passed/expected, signatures, pending, Ready to run,
    Fully complete and links to the requested evidence. For any problem give
    the first failed action, last verified revision and observed mismatch or
-   missing prerequisite. Report overall PASS only if all three pass.
+   missing prerequisite. Report overall PASS only if all four pass.
+   Agents 1 to 3 supply finished promises. Never cite them as evidence that
+   importing a link or drafting promises works.
 
 Keep results separate by assignment. Never share codes, tokens, keys,
 launcher scripts or entire output directories. Label all runs as simulations.
@@ -131,6 +136,31 @@ any mismatch, first failing step and last verified revision. Return available
 result.json, sync.jsonl, signatures.csv, green.png and report.png. Use only
 the private practice register. Leave the code and tests unchanged. Keep
 codes, keys, launchers and the full output directory private.
+```
+
+## Agent 4
+
+```text
+Test importing a risk plan into AsExec the way a new user would.
+
+Clone https://github.com/jifflund/asexec.git on feat/google-docs-seven-step-demo
+in a fresh directory. Check out the coordinator's SHA if supplied. Record
+git rev-parse HEAD. Read tests/google_docs_demo/team_sync/README.md and run
+from the repository root:
+
+bash tests/google_docs_demo/team_sync/run.sh IMPORT
+
+If you have a Google Doc link, also run:
+
+bash tests/google_docs_demo/team_sync/run.sh IMPORT --doc "GOOGLE_DOC_LINK"
+
+These use the real model and take a few minutes. Do not supply promises or
+substitute a fixture. Expect exit 0, a visible link field, drafted promises,
+every numbered clause cited and the same promises in the dashboard and MCP.
+Read import.png and compare the promises with the plan. Report the SHA, exit
+codes, promise and clause counts, seconds, unmatched signers and any promise
+that looks wrong. Report a missing link as NOT TESTED, never as a pass.
+Return result.json and import.png. Never share credentials or keys.
 ```
 
 For a repeat of the original automated tests, give the agents the baseline

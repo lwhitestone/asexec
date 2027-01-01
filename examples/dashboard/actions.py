@@ -37,9 +37,18 @@ class Snapshot(Action):
 
 
 class Document(Action):
-    kind: Literal["document", "addPlan"]
+    kind: Literal["document"]
     title: str
     url: str
+
+
+class AddPlan(Action):
+    """Supply either url or source. The host's model extracts the promises."""
+
+    kind: Literal["addPlan"]
+    title: str
+    url: str | None = None
+    source: str | None = None
 
 
 class Extract(Change):
@@ -214,7 +223,7 @@ class ChangeComment(Change):
 SCHEMAS = {
     "manage_experiment": UpdateSource | UpdateSavedPlan | UpdatePlan | Archive,
     "delete_evidence": RemoveEvidence,
-    "create_experiment": Snapshot | Document | Extract,
+    "create_experiment": Snapshot | Document | AddPlan | Extract,
     "add_promise": Add,
     "edit_promise": Edit | Revise,
     "delete_promise": Delete | Withdraw,

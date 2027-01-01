@@ -285,11 +285,14 @@ space-separated. Use C1-style clauses or one-based line numbers such as L2.
 }
 ```
 
-A saved plan is an exact text snapshot. **Add plan** lets a person paste it.
-The connected agent can extract promises in the same call or add them later.
+A saved plan is an exact text snapshot. **Add plan** lets a person paste it and drafts
+the promises. **Save without promises** keeps the text only. Use **Plan → Extract promises**
+later, or let the connected agent add them.
 To access a live Google Doc, configure the [Google connector](../google_docs_demo/README.md#connect-once)
 on the host and explicitly pass `--allow-doc DOCUMENT_ID` to serve, once per
-authorized document. The link field then appears in **Add plan**. `addPlan` invokes extraction. Accepted promises go to the
+authorized document. On a gateway used only from its own computer, `--allow-any-doc`
+allows every Doc the host account can open. `scripts/claude.sh` uses it. The link field
+then appears in **Add plan**. `addPlan` invokes extraction. Accepted promises go to the
 editable original or to a private copy for a view-only source. Google writes
 are external side effects. Inspect the document and history after ambiguous failures.
 
@@ -317,7 +320,8 @@ wording and references against the new text. Both methods omit `run` and
 
 Live extraction and review of non-simulated evidence require a configured
 model on the host. The default is Codex. Set `ASEXEC_REVIEWER=claude` with
-Claude Code and its API credentials for Claude review. These steps transmit
+Claude Code for Claude review. It uses `ANTHROPIC_API_KEY` if set and the signed-in
+subscription otherwise. These steps transmit
 plan or evidence text to that model and may take longer than a local save.
 Only practice identities can submit simulated evidence.
 

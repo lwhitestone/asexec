@@ -1,0 +1,45 @@
+"""Check what the Claude launcher really starts. Gateway tests alone cannot see its flags."""
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+pytestmark = pytest.mark.skipif(not shutil.which("bash"), reason="setup requires Bash")
+
+
+def test_launcher_enables_links_and_claude(tmp_path):
+    repo, home, bin_ = (tmp_path / n for n in ("repo", "home", "bin"))
+    (repo / "scripts").mkdir(parents=True)
+    shutil.copy(Path(__file__).parents[1] / "scripts/claude.sh", repo / "scripts")
+    (home / "register").mkdir(parents=True)
+    (home / "register/storage.json").write_text("{}")
+    (repo / ".venv/bin").mkdir(parents=True)
+    bin_.mkdir()
+    started = tmp_path / "started"
+    scripts = {
+        repo / ".venv/bin/python": f'#!/bin/sh\necho "$ASEXEC_REVIEWER $*" > "{started}"\n'
+        "while :; do sleep 0.2; done\n",
+        bin_ / "curl": f'#!/bin/sh\n[ -s "{started}" ]\n',
+    }
+    for path, text in scripts.items():
+        path.write_text(text)
+        path.chmod(0o700)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("ASEXEC_")}
+    env.update(PATH=f"{bin_}{os.pathsep}{env['PATH']}", ASEXEC_HOME=str(home))
+
+    def run(command):
+        return subprocess.run(
+            ["bash", repo / "scripts/claude.sh", command], env=env, capture_output=True, text=True
+        )
+
+    try:
+        result = run("start")
+        assert result.returncode == 0, result.stderr
+        reviewer, *args = started.read_text().split()
+        assert reviewer == "claude"
+        assert "--allow-any-doc" in args and "--origin" not in args
+    finally:
+        run("stop")

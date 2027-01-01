@@ -44,7 +44,7 @@ open with its panels closed to see each saved change in about three seconds.
 ### Test with the browser
 
 1. Choose **Add plan**, name it **AI Evaluator UI**, paste both source lines above
-   and click **Save plan**. The first promise form opens.
+   and click **Save without promises**. The first promise form opens.
 2. Fill in each row below. Use **Fake Experiment Lead** for both. Click **Add promise**
    each time. Close the first detail view and click **+ Promise** to add the second.
 

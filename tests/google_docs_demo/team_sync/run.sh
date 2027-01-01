@@ -5,8 +5,9 @@ umask 077
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/../../.."
 case "${1:-}" in
-  MCP|UI) ;;
-  *) echo "Usage: bash $0 MCP|UI [--short] [--headed] [--out NEW_PATH] [--handoffs]" >&2; exit 2 ;;
+  MCP|UI) script=replay.py ;;
+  IMPORT) script=import_check.py ;;
+  *) echo "Usage: bash $0 MCP|UI [--short] [--headed] [--out NEW_PATH] [--handoffs] | IMPORT [--doc LINK] [--out NEW_PATH]" >&2; exit 2 ;;
 esac
 command -v uv >/dev/null || { echo "Install uv first." >&2; exit 1; }
 unset PYTHONPATH VIRTUAL_ENV
@@ -17,4 +18,5 @@ if [[ " $* " == *" --headed "* ]]; then
 else
   "${run[@]}" python -m playwright install chromium --only-shell
 fi
-exec "${run[@]}" python -u "$here/replay.py" "$@"
+[ "$1" != IMPORT ] || { shift; export PYTHONPATH="$PWD"; }
+exec "${run[@]}" python -u "$here/$script" "$@"

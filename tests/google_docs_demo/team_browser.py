@@ -270,15 +270,34 @@ async def check(root, command, url, account):
         assert (await call("get_screen", screen="experiments", query="Browser revision"))[
             "total"
         ] == 1
+        # Pasted text drafts promises at once, or later from a plan saved without them.
+        for later in (False, True):
+            await page.click("#home")
+            await page.click("#newDoc")
+            assert await page.is_visible("#docURL")
+            await page.fill("#docName", f"Pasted plan {later}")
+            await page.fill(
+                "#sourcePlan", "C1 Fake CEO signs.\nC2 Check the alarm.\nC3 Report anomalies."
+            )
+            await page.click("#save" if later else "#extractPlan")
+            if later:
+                await page.wait_for_selector("#names")
+                await page.click("#back")
+                await page.click("#planInfo")
+                await page.click("#extract")
+            await page.wait_for_selector("#requestBatch")
+            assert await page.evaluate("active.rows.length") == 3
+            await page.click("#close")
         # Exercise the URL-only action through real MCP and watch the open browser.
         source = root / "source.txt"
         text = "C1 Fake CEO signs.\nC2 Check the alarm.\nC3 Report anomalies."
         source.write_text(text)
         await page.click("#home")
         await page.click("#newDoc")
-        await page.fill("#docURL", LINK)
+        # People paste the link in either box. Both must import the document.
+        await page.fill("#sourcePlan", LINK)
         await page.fill("#docName", "Linked plan")
-        await page.click("#save")
+        await page.click("#extractPlan")
         await page.wait_for_selector("#requestBatch")
         await page.click("#close")
         linked = await page.evaluate("active.id")

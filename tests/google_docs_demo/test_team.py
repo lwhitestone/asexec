@@ -385,13 +385,19 @@ def test_snapshot_signature_workflow(gateway, monkeypatch):
     assert set(team.ACTIONS) == set().union(*(x[0] for x in team.TOOLS.values()))
 
 
-def test_claude_review_contract(monkeypatch):
+@pytest.mark.parametrize("key", [None, "test"])
+def test_claude_review_contract(monkeypatch, key):
     import subprocess
 
+    # Bare mode ignores a subscription login, so it is only right with an API key.
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    if key:
+        monkeypatch.setenv("ANTHROPIC_API_KEY", key)
     monkeypatch.setenv("ASEXEC_REVIEWER", "claude")
 
     def cli(command, **kw):
-        assert command[0] == "claude" and "--bare" in command and "--strict-mcp-config" in command
+        assert command[0] == "claude" and "--strict-mcp-config" in command
+        assert ("--bare" in command, "--safe-mode" in command) == (bool(key), not key)
         assert command[command.index("--tools") + 1] == ""
         assert kw["input"].startswith("Review")
         return subprocess.CompletedProcess(
@@ -604,6 +610,82 @@ def test_login_limits_and_discovery(gateway):
             assert c.post("/login", headers=h, data=dict(token="wrong")).status_code == 401
         assert c.post("/login", headers=h, data=dict(token="wrong")).status_code == 429
     assert "wrong" not in json.dumps(gateway.access.list(True))
+
+
+@pytest.mark.parametrize("channel", ["team browser", "MCP"])
+def test_pasted_plan_drafts_promises(gateway, monkeypatch, channel):
+    from pydantic import TypeAdapter
+    from test_board import model_response
+
+    from examples.dashboard.actions import SCHEMAS
+
+    person = gateway.access.verify(gateway.access.grant("Fake CEO")[1])
+    source = "C1 Fake CEO signs.\nC2 Check the alarm.\nC3 Report anomalies."
+    monkeypatch.setattr(policy, "ask", model_response)
+
+    def create(**action):
+        action["operationId"] = uuid.uuid4().hex
+        TypeAdapter(SCHEMAS["create_experiment"]).validate_python(action)
+        return gateway.change(person, action, channel)
+
+    rid = create(kind="addPlan", title="Pasted", source=source)
+    run = board.lookup(gateway.view(person)["runs"], rid)
+    assert run["rows"] and run["sourceText"] == source and run["sourceType"] == "snapshot"
+    assert {c for p in run["rows"] for c in p["clauses"]} == {"C1", "C2", "C3"}
+
+    # A plan saved without promises can be extracted later, once.
+    rid = create(kind="snapshot", title="Later", source=source)
+    create(kind="extract", run=rid, revision=1)
+    run = board.lookup(gateway.view(person)["runs"], rid)
+    assert run["rows"]
+    with pytest.raises(policy.RuleError, match="Already extracted"):
+        create(kind="extract", run=rid, revision=run["revision"])
+
+    for bad in (dict(), dict(source=source, url="https://docs.google.com/document/d/x/edit")):
+        with pytest.raises(policy.RuleError):
+            create(kind="addPlan", title="Bad", **bad)
+    with pytest.raises(policy.RuleError, match="link, not the plan text"):
+        create(kind="snapshot", title="Bad", source="https://docs.google.com/document/d/x/edit")
+
+
+def test_failed_import_gives_a_reason_and_saves_nothing(tmp_path, monkeypatch):
+    import subprocess
+
+    from test_board import LINK
+
+    init(tmp_path)
+    gateway = team.Gateway(tmp_path, "http://127.0.0.1:8788", any_doc=True)
+    person = gateway.access.verify(gateway.access.grant("Fake CEO")[1])
+
+    def fail(*args):
+        raise error
+
+    def add(**kw):
+        gateway.change(
+            person,
+            dict(kind="addPlan", title="Test", operationId=uuid.uuid4().hex, **kw),
+            "team browser",
+        )
+
+    monkeypatch.setattr(board, "read_plan", fail)
+    error = FileNotFoundError("codex")
+    with pytest.raises(policy.RuleError, match="Could not read the Google Doc.*Nothing was saved"):
+        add(url=LINK)
+    monkeypatch.setattr(policy, "ask", fail)
+    error = subprocess.CalledProcessError(1, "claude")
+    with pytest.raises(policy.RuleError, match="could not draft.*Nothing was saved"):
+        add(source="C1 Test.")
+    assert not gateway.view(person)["runs"]
+
+
+def test_any_doc_is_limited_to_this_computer(tmp_path):
+    init(tmp_path)
+    gateway = team.Gateway(tmp_path, "http://127.0.0.1:8788", any_doc=True)
+    person = gateway.access.verify(gateway.access.grant("Fake CEO")[1])
+    assert gateway.view(person)["linkedDocsEnabled"]
+    with pytest.raises(policy.RuleError, match="shared gateway"):
+        team.Gateway(tmp_path, ORIGIN, any_doc=True)
+    assert not team.Gateway(tmp_path, ORIGIN).view(person)["linkedDocsEnabled"]
 
 
 def test_mcp_link_updates_the_browser_and_checks_authorization(tmp_path, monkeypatch):

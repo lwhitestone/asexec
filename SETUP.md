@@ -28,6 +28,11 @@ fictional practice people.
    connect until you do. Type `/mcp`. **asexec** should be connected.
 4. Tell Claude: **Save an AsExec checkpoint.**
 
+**Import a plan.** Choose **Add plan**, name it, then paste a Google Doc link or the plan
+text. Click **Add plan**. Claude drafts the promises for you to review in a minute or two.
+Google Doc links also need the Codex CLI, signed in with `codex login` to an account with
+Google Drive connected. Without it, paste the text.
+
 Done. The dashboard, MCP and live database run on your computer. Your subscription holds
 encrypted backups in a private Artifact.
 

@@ -56,8 +56,10 @@ print(json.dumps(dict(type="http", url=sys.argv[1], headersHelper=shlex.join(sys
         [[ -f "$workspace/storage.json" ]] || fail 'Run bash scripts/claude.sh setup first.'
         if running; then echo "Already running at $url"; exit; fi
         ! curl -s -o /dev/null "$url/" || fail "Port $port is used by another program."
-        nohup .venv/bin/python -m examples.dashboard.team --workspace "$workspace" \
-            serve --port "$port" >"$base/server.log" 2>&1 </dev/null &
+        # Claude drafts promises. Google Doc links are read with the signed-in Codex Drive app.
+        ASEXEC_REVIEWER="${ASEXEC_REVIEWER:-claude}" nohup env -u CLAUDECODE -u CLAUDE_EFFORT \
+            .venv/bin/python -m examples.dashboard.team --workspace "$workspace" \
+            serve --port "$port" --allow-any-doc >"$base/server.log" 2>&1 </dev/null &
         echo $! >"$base/server.pid"
         for _ in $(seq 60); do
             running || fail "The gateway stopped. See $base/server.log"

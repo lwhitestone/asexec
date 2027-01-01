@@ -57,16 +57,21 @@ autocomplete=current-password maxlength=100></label>
 
 
 class Gateway:
-    def __init__(self, root, origin, issuer=None, public_key=None, docs=()):
+    def __init__(self, root, origin, issuer=None, public_key=None, docs=(), any_doc=False):
         self.board = Board(root)
-        self.board.allowed_docs = frozenset(docs)
+        # None means every Doc the host account can open. Only for a gateway on this computer.
+        self.docs = None if any_doc else frozenset(docs)
+        self.board.allowed_docs = self.docs
         require(self.board.storage is not None, "Run team init first.")
         self.access = Access(root, origin, issuer, public_key)
-        self.docs = set(docs)
         self.origin = origin
         self.url = https(origin, local=True)
         require(
             not self.url.path and self.url.netloc == self.url.netloc.lower(), "Use a bare origin."
+        )
+        require(
+            not any_doc or self.url.hostname in ("127.0.0.1", "localhost"),
+            "Use --allow-doc for each document on a shared gateway.",
         )
         self.secure = self.url.scheme == "https"
         self.cookie = "__Host-asexec" if self.secure else "asexec_session"
@@ -88,7 +93,7 @@ class Gateway:
     def view(self, person, *, committed=False):
         view = self.board.view(person.account, committed=committed)
         view["authenticatedName"] = person.name
-        view["linkedDocsEnabled"] = bool(self.docs)
+        view["linkedDocsEnabled"] = self.docs is None or bool(self.docs)
         return view
 
     def change(self, person, action, channel):
@@ -110,9 +115,13 @@ class Gateway:
             "Use one operation ID per action.",
         )
         require(action.get("operator", person.name) == person.name, "Use your own identity.")
-        if action["kind"] in ("document", "addPlan", "updateSource"):
+        linked = action["kind"] in ("document", "updateSource") or (
+            action["kind"] == "addPlan" and action.get("url")
+        )
+        if linked:
+            doc = doc_id(action["url"])
             require(
-                doc_id(action["url"]) in self.docs,
+                self.docs is None or doc in self.docs,
                 "Use a saved plan or authorize this Doc on the host.",
             )
         # The session determines both identity and authority. Never accept either from JSON.
@@ -567,8 +576,8 @@ TOOLS = {
         (
             "Use kind=snapshot with title, source (verbatim original text) and promises "
             "[{text,phase,names,need,clauses}]. Phase is approval, before or post. "
-            "names and clauses are arrays. Cite C1 or line L1. For an allowed Doc use addPlan "
-            "with title and url."
+            "names and clauses are arrays. Cite C1 or line L1. To have the host extract the "
+            "promises, use addPlan with title and either source or an allowed Doc url."
         ),
     ),
     "add_promise": (
@@ -676,6 +685,11 @@ def main():
     serve.add_argument("--issuer")
     serve.add_argument("--public-key", type=Path)
     serve.add_argument("--allow-doc", action="append", default=[])
+    serve.add_argument(
+        "--allow-any-doc",
+        action="store_true",
+        help="allow every Google Doc the host account can open (this computer only)",
+    )
     args = parser.parse_args()
     os.umask(0o077)
     root = args.workspace
@@ -760,7 +774,9 @@ def main():
         print(json.dumps(access.list(args.command == "events"), indent=2))
     if args.command == "serve":
         origin = args.origin or f"http://127.0.0.1:{args.port}"
-        gateway = Gateway(root, origin, args.issuer, args.public_key, args.allow_doc)
+        gateway = Gateway(
+            root, origin, args.issuer, args.public_key, args.allow_doc, args.allow_any_doc
+        )
         gateway.board.view()
         uvicorn.run(
             gateway.app(),

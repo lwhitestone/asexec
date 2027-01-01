@@ -381,7 +381,9 @@ def ask(prompt, job, schema_type):
                 [
                     "claude",
                     "-p",
-                    "--bare",
+                    # Bare mode only reads an API key. Otherwise use the signed-in subscription
+                    # and still skip the host's hooks, skills, plugins and CLAUDE.md files.
+                    "--bare" if os.getenv("ANTHROPIC_API_KEY") else "--safe-mode",
                     "--no-session-persistence",
                     "--tools",
                     "",

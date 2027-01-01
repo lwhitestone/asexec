@@ -5,6 +5,7 @@ import fcntl
 import json
 import re
 import secrets
+import subprocess
 import tempfile
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -158,6 +159,17 @@ when no material change is needed. Never sign or assert approval.""",
         result = reviews._loop(Path(tmp), "proposal", proposal, review)
         receipt = json.loads((Path(tmp) / "reviews.jsonl").read_text())
     return result, receipt
+
+
+@contextmanager
+def explained(message):
+    """Turn a failed document or model call into a reason the operator can act on."""
+    try:
+        yield
+    except policy.RuleError:
+        raise
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        raise policy.RuleError(message + " Nothing was saved.") from exc
 
 
 def doc_id(url):
@@ -896,10 +908,14 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
         updating = kind == "updateSource"
         if not updating:
             require(
-                not run.get("plan") and not run["rows"],
+                not run["rows"] and (not run.get("plan") or run.get("sourceType") == "snapshot"),
                 "Already extracted. Use Update from source.",
             )
-        plan = source()
+        with explained(
+            "Could not read the Google Doc. Check the link, run codex login on the gateway"
+            " computer and check that its Google Drive connection can open the Doc."
+        ):
+            plan = source()
         require(plan.strip(), "Empty document.")
         if updating:
             if digest(plan) == run["plan"]:
@@ -920,7 +936,11 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None):
             plan, {n: p["displayName"] for n, p in people.items() if p.get("displayName")}
         )
         display_plan = drafts.display(plan, aliases)
-        proposal, run["agentReview"] = reviewed_proposal(display_plan, people)
+        with explained(
+            "The agent could not draft the promises. Check that Claude Code or Codex is signed"
+            " in on the gateway computer, then try again."
+        ):
+            proposal, run["agentReview"] = reviewed_proposal(display_plan, people)
         # Titles are display aids. Keep the established evidence and signing contracts intact.
         titles = {p["id"]: field(p.pop("title"), 100) for p in proposal["promises"]}
         rows = proposal["promises"]
@@ -1747,7 +1767,12 @@ class Board:
                     upgrade(run, state.setdefault("published", {}), actor, at)
             return None
         if kind == "addPlan":
-            rid = self._apply(state, dict(a, kind="document"), actor, account)
+            require(
+                bool(a.get("url")) != bool(a.get("source")),
+                "Use a Google Doc link or paste the source text.",
+            )
+            source_kind = "document" if a.get("url") else "snapshot"
+            rid = self._apply(state, dict(a, kind=source_kind), actor, account)
             self._apply(
                 state, dict(kind="extract", run=rid, revision=1), actor, account, automatic=True
             )
@@ -1901,6 +1926,10 @@ class Board:
             if kind == "snapshot":
                 source = a["source"]
                 field(source, 100000)
+                require(
+                    not re.fullmatch(r"https?://\S+", source.strip()),
+                    "This is a link, not the plan text. Use it as the Google Doc link.",
+                )
                 run.update(
                     sourceType="snapshot",
                     sourceText=source,

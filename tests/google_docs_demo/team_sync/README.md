@@ -7,17 +7,27 @@ separate MCP client checks every save. Both stop at the first mismatch.
 ## Copy to an agent
 
 Give one coordinator the [master prompt](AGENT_PROMPTS.md#master-prompt) to
-run all three tests and compare the results. To assign tests individually, copy
+run all four tests and compare the results. To assign tests individually, copy
 [Agent 1 for MCP writes](AGENT_PROMPTS.md#agent-1),
 [Agent 2 for UI writes](AGENT_PROMPTS.md#agent-2) or
 [Agent 3 for independent signing](AGENT_PROMPTS.md#agent-3).
+[Agent 4](AGENT_PROMPTS.md#agent-4) checks importing a plan with the real model.
 
 ## Run directly
 
 ```bash
 bash tests/google_docs_demo/team_sync/run.sh MCP
 bash tests/google_docs_demo/team_sync/run.sh UI
+bash tests/google_docs_demo/team_sync/run.sh IMPORT
+bash tests/google_docs_demo/team_sync/run.sh IMPORT --doc "GOOGLE_DOC_LINK"
 ```
+
+**MCP and UI do not test importing.** They supply finished promises, so they pass even if
+the link field is missing or no promises are drafted. IMPORT starts from a plan alone. It
+uses **Add plan** in the browser, waits for the real model to draft promises and checks
+them against MCP. It needs a signed-in Claude Code, or Codex with `ASEXEC_REVIEWER=codex`.
+`--doc` also needs Codex with Google Drive connected. The plan is sent to that model.
+It checks that every numbered clause is cited. A person must still review the wording.
 
 ## Setup and variants
 
@@ -31,7 +41,7 @@ default. Add `--headed` on a desktop to watch. Keep the observer visible.
 Each run starts its own loopback server on a free port, with fresh practice
 keys, one grant per role, a separate observer and a private SQLite register.
 The CLI provisions the test and starts the server. The test stops it on exit.
-The tests use a fixed copy of the sample plan. They do not need Google access,
+The MCP and UI tests use a fixed copy of the sample plan. They do not need Google access,
 a paid agent, a hosted database or an existing team server. All evidence and
 the run finish are fictional. No model, external experiment or partner is contacted.
 
