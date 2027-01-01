@@ -33,7 +33,7 @@ fictional practice people.
 
    In practice, this lets Claude add plans, submit evidence and sign as the fictional people
    without asking each time. With a real team it asks.
-4. Tell Claude: **Save an AsExec checkpoint.**
+4. Save your first backup. Tell Claude: **Save an AsExec checkpoint.** See [Back up](#back-up).
 
 **Import a plan.** Choose **Add plan**, name it, then paste a Google Doc link or the plan
 text. Click **Add plan**. Claude drafts the promises. Most plans take under two minutes, very long
@@ -47,8 +47,23 @@ the edit within that minute to keep them. Nothing changes after the run is recor
 Google Doc links also need the Codex CLI, signed in with `codex login` to an account with
 Google Drive connected. Without it, paste the text.
 
-Done. The dashboard, MCP and live database run on your computer. Your subscription holds
-encrypted backups in a private Artifact.
+### Back up
+
+The live database is on your computer, not on Claude. **Backups are not automatic.** Save one
+after any work you would not want to lose.
+
+1. Once only: copy the file `~/.asexec/claude/register/storage.key` into a password manager.
+   **Without this key nobody can open your backups.** Never paste it into a chat.
+2. Each time: open Claude Code with `bash scripts/claude.sh open` and say
+   **Save an AsExec checkpoint.**
+3. Wait for Claude to say **the checkpoint matches**. If it does not, the backup is not done.
+
+Claude encrypts the whole database and saves it to a private Artifact in your account. Each
+backup replaces the last one. Sign-in codes are not included.
+
+To get a backup back, follow [Recover](examples/dashboard/TEAM.md#claude-subscription).
+
+### Everyday commands
 
 | To | Do this |
 | --- | --- |
@@ -56,8 +71,7 @@ encrypted backups in a private Artifact.
 | Check or stop it | `bash scripts/claude.sh status` or `stop` |
 | Load new code after `git pull` | `bash scripts/claude.sh restart` |
 | Get new codes after 30 days | `bash scripts/claude.sh renew` |
-| Back up | Tell Claude: Save an AsExec checkpoint. It is not automatic. |
-| Protect backups | Keep a copy of `~/.asexec/claude/register/storage.key` in a password manager. Backups cannot be read without it. |
+| Back up | Tell Claude: **Save an AsExec checkpoint.** See [Back up](#back-up). |
 | Start over | Run the commands below, then repeat steps 1 to 4. |
 
 ```sh
