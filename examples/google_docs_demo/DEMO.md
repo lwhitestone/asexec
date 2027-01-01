@@ -6,6 +6,9 @@ About 15 minutes. A team plans an AI test, signs what each person promises to do
 and closes the record. You switch between the **dashboard** and **Claude** (over MCP). Both
 change the same register, so each step shows up in the other within seconds.
 
+This plan is tiny on purpose, with four promises. A real plan may have ten or more. The steps are
+the same.
+
 Everyone is fictional and no experiment runs. All evidence here is made up and marked
 **SIMULATED**. Never use these messages in a real team register.
 
@@ -17,6 +20,9 @@ Everyone is fictional and no experiment runs. All evidence here is made up and m
    You are **Fake Experiment Lead**.
 3. In a terminal, run `bash scripts/claude.sh open`. Type `/mcp` and check **asexec** is connected.
 4. Put the two windows side by side.
+
+Using Codex? Follow [its setup](../../SETUP.md#codex) instead and send Codex the same messages.
+Skip step 12, because Codex has no cloud backup.
 
 To repeat the demo, use a new name instead of **Stop test demo** in every step.
 
