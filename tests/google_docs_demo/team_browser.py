@@ -268,12 +268,16 @@ async def check(root, command, url, account):
         await page.click("#save")
         await page.locator("#nextTask", has_text="Record evidence").wait_for()
         await page.click("#home")
-        await page.click("#newDoc")
-        await page.fill("#docName", "Browser plan")
-        await page.fill("#sourcePlan", "C1 Test a disconnected replica.")
-        await page.click("#save")
-        await page.wait_for_selector("#names")
-        await page.click("#back")
+        made = await call(
+            "create_experiment",
+            action=dict(
+                kind="snapshot",
+                operationId=uuid.uuid4().hex,
+                title="Browser plan",
+                source="C1 Test a disconnected replica.",
+            ),
+        )
+        await page.click(f'tr[data-id="{made["run"]}"]')
         await page.click("#planInfo")
         await page.click("#editPlan")
         await page.fill("#docName", "Browser revision")
@@ -283,21 +287,28 @@ async def check(root, command, url, account):
         assert (await call("get_screen", screen="experiments", query="Browser revision"))[
             "total"
         ] == 1
-        # Pasted text drafts promises at once, or later from a plan saved without them.
+        # Pasted text drafts promises at once, or later if an agent saved the plan without them.
+        text = "C1 Fake CEO signs.\nC2 Check the alarm.\nC3 Report anomalies."
         for later in (False, True):
             await page.click("#home")
-            await page.click("#newDoc")
-            assert await page.is_visible("#docURL")
-            await page.fill("#docName", f"Pasted plan {later}")
-            await page.fill(
-                "#sourcePlan", "C1 Fake CEO signs.\nC2 Check the alarm.\nC3 Report anomalies."
-            )
-            await page.click("#save" if later else "#extractPlan")
             if later:
-                await page.wait_for_selector("#names")
-                await page.click("#back")
+                made = await call(
+                    "create_experiment",
+                    action=dict(
+                        kind="snapshot",
+                        operationId=uuid.uuid4().hex,
+                        title="Saved plan",
+                        source=text,
+                    ),
+                )
+                await page.click(f'tr[data-id="{made["run"]}"]')
                 await page.click("#planInfo")
                 await page.click("#extract")
+            else:
+                await page.click("#newDoc")
+                await page.fill("#docName", "Pasted plan")
+                await page.fill("#docURL", text)
+                await page.click("#extractPlan")
             # The import itself requests the signatures. Nothing is left to approve first.
             await page.wait_for_selector("#openSigning")
             assert not await page.is_visible("#requestBatch")
@@ -310,8 +321,11 @@ async def check(root, command, url, account):
         source.write_text(text)
         await page.click("#home")
         await page.click("#newDoc")
-        # People paste the link in either box. Both must import the document.
-        await page.fill("#sourcePlan", LINK)
+        # The name comes first, then one box for a link or the plan text, and one way to add it.
+        fields = "[...drawer.querySelectorAll('input, textarea')].map((e) => e.id)"
+        assert await page.evaluate(fields) == ["docName", "docURL"]
+        assert await page.locator("#save").count() == 0
+        await page.fill("#docURL", LINK)
         await page.fill("#docName", "Linked plan")
         await page.click("#extractPlan")
         await page.wait_for_selector("#openSigning")

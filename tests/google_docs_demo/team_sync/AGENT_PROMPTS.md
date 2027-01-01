@@ -105,7 +105,7 @@ missing prerequisites and run from the repository root:
 bash tests/google_docs_demo/team_sync/run.sh UI
 
 Use the fixed Gemini sample plan (C1–C10) and eight practice identities.
-Verify the UI saves the import and each promise. Check assignments, approvals
+Verify the UI saves each promise. Check assignments, approvals
 under each role, before-run evidence and signatures, readiness, simulated
 finish, after-run evidence and signatures. After each save, verify MCP's
 experiment, pending, checks and history queries agree with the browser.

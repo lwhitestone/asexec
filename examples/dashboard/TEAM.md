@@ -285,8 +285,7 @@ space-separated. Use C1-style clauses or one-based line numbers such as L2.
 ```
 
 A saved plan is an exact text snapshot. **Add plan** lets a person paste it and drafts
-the promises. **Save without promises** keeps the text only. Use **Plan → Extract promises**
-later, or let the connected agent add them.
+the promises. If an agent saved a plan without promises, use **Plan → Extract promises**.
 To access a live Google Doc, configure the [Google connector](../google_docs_demo/README.md#connect-once)
 on the host and explicitly pass `--allow-doc DOCUMENT_ID` to serve, once per
 authorized document. On a gateway used only from its own computer, `--allow-any-doc`

@@ -153,12 +153,10 @@ function agentProgress(action) {
     {
       revise: "Checking the original document and preparing a new revision",
       identity: "Recording your name",
-      snapshot: "Saving the source plan",
       updateSource: "Reading the revised plan and rebuilding promises",
       addPlan: "Drafting the promises · usually under 2 minutes",
       report: "Reviewing evidence and requesting signatures",
       remind: "Posting reminders in the dashboard",
-      document: "Adding the Google Doc",
       extract: "Reading the plan and reviewing promises",
       request:
         active?.sourceType === "snapshot"
@@ -261,7 +259,7 @@ async function dispatch(action, afterSave) {
   let saved = false;
   try {
     const { run, view } = await sendBoard(
-      ["document", "addPlan", "snapshot", "updateSource"].includes(action.kind)
+      ["addPlan", "updateSource"].includes(action.kind)
         ? action
         : { ...action, run: active.id, revision: active.revision },
     );
@@ -273,7 +271,6 @@ async function dispatch(action, afterSave) {
     if (action.kind === "publish") return workflowStep(0);
     if (action.kind === "updateSource" && active.events.at(-1)?.kind === "restoreSource") return checks();
     if (afterSave) return afterSave();
-    if (action.kind === "snapshot") return doNext();
     if (["extract", "addPlan", "updateSource", "revise"].includes(action.kind))
       return reviewBatch("promise");
     if (action.kind === "beginPost" && !active.rows.some((p) => p.phase === "post"))
@@ -328,7 +325,7 @@ function canExtract(r) {
 function matchDocument() {
   const field = $("docURL");
   if (!field) return;
-  const save = $("save");
+  const add = $("extractPlan") || $("save");
   const notice = document.createElement("p");
   (field.closest(".picker") || field).after(notice);
   field.addEventListener("input", () => {
@@ -344,15 +341,11 @@ function matchDocument() {
     notice.hidden = !matches.length;
     $("addHelp").hidden = !!matches.length;
     $("error").textContent = "";
-    for (const id of ["docName", "sourcePlan"]) {
-      const el = $(id);
-      if (el) {
-        (el.closest(".picker") || el).hidden = !!matches.length;
-        drawer.querySelector('label[for="' + id + '"]').hidden = !!matches.length;
-      }
-    }
-    save.hidden = !!matches.length;
-    if ($("extractPlan")) $("extractPlan").hidden = !!matches.length;
+    const name = $("docName");
+    (name.closest(".picker") || name).hidden = !!matches.length;
+    drawer.querySelector('label[for="docName"]').hidden = !!matches.length;
+    add.hidden = !!matches.length;
+    if (!$("updateSource")) return setPanelKeys();
     $("updateSource").hidden = !match;
     $("updateSource").onclick = match
       ? () => dispatch({ kind: "updateSource", url, sourceToken: match.sourceToken })
@@ -361,61 +354,44 @@ function matchDocument() {
   });
   notice.hidden = true;
 }
+const isLink = (text) => /^https?:\/\/\S+$/.test(text.trim());
 function addDocument() {
   if (teamGateway) {
     panel(
       "Add plan",
-      (linkedDocsEnabled
-        ? input("docURL", "Google Doc link · or paste the plan below")
-        : "") +
-        input("docName", "Experiment name") +
-        area("sourcePlan", "Plan text", "", 10) +
-        "<p id=addHelp>The agent reads the plan and drafts the promises for your review. This can take a few minutes. " +
-        (linkedDocsEnabled
-          ? "When you accept promises from a Google Doc, they are added to that Doc, or to a private copy if you only have view access. "
-          : "") +
-        "To write the promises yourself, choose <b>Save without promises</b>.</p>" +
+      input("docName", "Experiment name") +
+        area("docURL", linkedDocsEnabled ? "Google Doc link" : "Plan text", "", linkedDocsEnabled ? 2 : 10) +
+        "<p id=addHelp>AsExec drafts the promises and requests the signatures. This usually takes under 2 minutes." +
+        (linkedDocsEnabled ? " No Google Doc? Paste the plan text instead." : "") +
+        "</p>" +
         errors(),
       button("cancel", "Cancel") +
-        button("save", "Save without promises") +
         button("extractPlan", "Add plan", "primary") +
         (linkedDocsEnabled
           ? '<button id="updateSource" class="primary" hidden>Update from source</button>'
           : ""),
     );
     $("cancel").onclick = () => drawer.close();
-    const submit = (extract) => {
+    $("extractPlan").onclick = () => {
       const title = $("docName").value.trim();
-      let url = $("docURL")?.value.trim(),
-        source = $("sourcePlan").value;
-      // A Doc link pasted into the plan box is still a link.
-      if (linkedDocsEnabled && !url && /^https:\/\/docs\.google\.com\/\S+$/.test(source.trim())) {
-        url = source.trim();
-        source = "";
-      }
+      const source = $("docURL").value;
+      const url = isLink(source) ? source.trim() : "";
       if (!title) return fail(Error("Name the experiment."));
-      if (!!url === !!source.trim())
-        return fail(
-          Error(
-            linkedDocsEnabled
-              ? "Use a Google Doc link or paste the plan text."
-              : "Paste the plan text.",
-          ),
-        );
-      if (url) return dispatch({ kind: extract ? "addPlan" : "document", title, url });
-      return dispatch({ kind: extract ? "addPlan" : "snapshot", title, source });
+      if (!source.trim())
+        return fail(Error(linkedDocsEnabled ? "Paste a Google Doc link." : "Paste the plan text."));
+      if (url && !linkedDocsEnabled)
+        return fail(Error("Google Doc links are off on this gateway. Paste the plan text."));
+      return dispatch({ kind: "addPlan", title, ...(url ? { url } : { source }) });
     };
-    $("save").onclick = () => submit(false);
-    $("extractPlan").onclick = () => submit(true);
     matchDocument();
-    ($("docURL") || $("docName")).focus();
+    $("docName").focus();
     return;
   }
   panel(
     "Add plan",
-    input("docURL", "Google Docs link · single-tab plan") +
-      input("docName", "Experiment name") +
-      "<p id=addHelp>Adding a plan sends it to the agent to extract promises. When you accept the promises, the agent adds them to this Doc. If you only have view access, it creates a private copy instead.</p>" +
+    input("docName", "Experiment name") +
+      input("docURL", "Google Doc link") +
+      "<p id=addHelp>AsExec drafts the promises from this Doc.</p>" +
       errors(),
     button("cancel", "Cancel") +
       button("save", "Add plan", "primary") +
@@ -439,7 +415,7 @@ function addDocument() {
       .map((r) => "https://docs.google.com/document/d/" + r.doc + "/edit"),
   );
   matchDocument();
-  $("docURL").focus();
+  $("docName").focus();
 }
 function managedPromise(p) {
   form(

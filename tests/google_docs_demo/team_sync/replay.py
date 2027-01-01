@@ -174,7 +174,11 @@ async def screen(name, **kwargs):
 
 
 async def click(page, selector):
-    # Observe the application's own save. Never send a browser API call from the test.
+    """Observe the save the application sends when this control is clicked."""
+    return await saved(page, lambda: page.click(selector))
+
+
+async def saved(page, act):
     async with page.expect_response(
         lambda r: (
             r.url == url + "/board"
@@ -182,7 +186,7 @@ async def click(page, selector):
             and (r.request.post_data_json or {}).get("kind") != "activity"
         )
     ) as response:
-        await page.click(selector)
+        await act()
     resp = await response.value
     check(resp.ok, "Dashboard rejected edit: " + str((await resp.json()).get("error")))
     data = await resp.json()
@@ -421,7 +425,7 @@ async def open_as(name):
 
 
 async def import_plan():
-    global created, requested, step
+    global created, requested, rid, step
     step = "Save source plan"
     # Each save requests the promise signatures itself. There is no separate step.
     requested = True
@@ -438,14 +442,24 @@ async def import_plan():
         )
     else:
         p = await login(LEAD)
-        await p.click("#newDoc")
-        await p.fill("#docName", title)
-        await p.fill("#sourcePlan", source)
-        await ui_change(p, "#save", step)
+        # Add plan always drafts the promises, so this fixed plan is saved through the page's
+        # own save function. IMPORT tests the form. Every later change is a real click.
+        view = await saved(
+            p,
+            lambda: p.evaluate(
+                """async ([title, source]) => {
+                  const { run, view } = await sendBoard({ kind: "snapshot", title, source });
+                  await loadBoard(view);
+                  openRun(run);
+                }""",
+                [title, source],
+            ),
+        )
+        rid = view["id"]
+        await checkpoint(step, p, view)
         for pid, spec in rows.items():
             step = "Add " + pid
-            if created:
-                await p.click("#add")
+            await p.click("#add")
             await p.fill("#text", spec["text"])
             await p.select_option("#phase", spec["phase"])
             await p.fill("#names", ", ".join(spec["names"]))

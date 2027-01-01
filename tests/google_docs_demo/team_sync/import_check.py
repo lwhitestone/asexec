@@ -193,7 +193,7 @@ class Flow:
         page = await self.login(self.lead)
         await page.click("#newDoc")
         check(await page.is_visible("#docURL"), "Add plan has no Google Doc link field")
-        await page.fill("#docURL" if doc else "#sourcePlan", doc or plan)
+        await page.fill("#docURL", doc or plan)
         await page.fill("#docName", "Import check")
         started = time.monotonic()
         saving = asyncio.create_task(self.save(page, "#extractPlan"))

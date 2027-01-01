@@ -137,7 +137,8 @@ The rehearsal does not establish real human consent.
 ## What the checks prove
 
 1. Use the supplied fixture promises. MCP saves them with the source in a snapshot.
-   The UI saves the plan and adds the promises individually.
+   The UI test saves the plan without drafting, through the page's own save function,
+   then adds each promise with the real form. `IMPORT` tests the **Add plan** form.
 2. Confirm every save requested the commitments, and check each role's exact packet before it signs.
    Shared duties stay pending until every listed signer approves.
 3. Save the before-run evidence and request signatures in one transaction.

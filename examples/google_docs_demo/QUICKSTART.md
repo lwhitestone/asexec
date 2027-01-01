@@ -44,9 +44,9 @@ open with its panels closed to see each saved change in about three seconds.
 ### Test with the browser
 
 1. Choose **Add plan**, name it **AI Evaluator UI**, paste both source lines above
-   and click **Save without promises**. The first promise form opens.
-2. Fill in each row below. Use **Fake Experiment Lead** for both. Click **Add promise**
-   each time. Click **+ Promise** to add the second.
+   and click **Add plan**. The promises are drafted for you.
+2. Check them against the rows below. Use **Fake Experiment Lead** for both. If one
+   differs, open it and edit it. If AsExec asks who signs, choose that person.
 
    | Promise | Due | Evidence required | Source |
    | --- | --- | --- | --- |
