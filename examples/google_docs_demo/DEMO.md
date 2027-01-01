@@ -1,4 +1,4 @@
-# Demo: one experiment, dashboard and Claude together
+# AsExec for risk planning: demo
 
 **[Watch it in 30 seconds](demo.mp4)**, made from real screens and replies. Or give it live:
 
