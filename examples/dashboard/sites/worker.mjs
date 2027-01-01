@@ -210,7 +210,6 @@ export default {
           "addPlan",
           "updateSource",
           "report",
-          "remind",
           "activity",
           "document",
           "extract",

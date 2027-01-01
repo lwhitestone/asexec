@@ -2019,3 +2019,17 @@ u.hot {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+.slack-message {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #f4f6fb;
+}
+.slack-message p {
+  flex: 1;
+  margin: 0;
+  white-space: pre-line;
+}

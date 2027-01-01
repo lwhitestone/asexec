@@ -74,9 +74,9 @@ form if needed or shows the updated status and next action. In a window, the pri
 right. The blue **Sign** button opens your first assignment. If prompted, use **Choose
 private key** on your device. Signing always takes a separate decision.
 When others need to sign, **See what’s unsigned** lists the people,
-promises and request times. **Send reminders** records an in-app reminder
-for the outstanding requests. It appears in the signer's dashboard until
-the request is resolved or replaced. No email is sent.
+promises and request times. **Copy Slack message** gives you a short note saying
+what that person must do. Paste it into Slack, or ask an agent that has Slack to send it.
+AsExec itself sends nothing.
 Once the work is complete, **View final report** shows both sets of checks
 and links to **Experiment history**. Imported records open for review. Start a
 new revision only when you need new signatures.
@@ -87,7 +87,7 @@ also show the recorded outcome and observation. **More details** contains
 request information, other assignments and the exact signing record.
 Use **Approve & sign** or press **A** to sign one item.
 
-The blue button lists your assignments first. Press **Q** to see requests. Your assignments appear first with a blue stripe and **Yours**. After sorting, choose **All promises** to return to that order. The
+The blue button lists your assignments first. Press **Q** to see requests. Your promises stay on top, marked **Yours**, also after you sign. A blue stripe means one still needs you. After sorting by another column, click **Promise signatures** to bring yours back to the top. The
 source opens automatically when it fits. A progress message means the decision is still pending.
 Choose **Approve & sign** or
 **Decline** on one item at a time. Each decision is saved and verified

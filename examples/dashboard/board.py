@@ -728,6 +728,41 @@ def evaluate(run, people):
                 signer["packets"] = {}
 
 
+def messages(run, people, link=None):
+    """Write one short Slack message per person with something to sign. Nothing is sent."""
+    if not run.get("managed") or any(run.get(k) for k in ("imported", "archived", "sourceChanged")):
+        return {}
+    todo = {}
+    for p in run["rows"]:
+        for s in p["signers"]:
+            counts = todo.setdefault(display_name(people, s["name"]), dict.fromkeys(KINDS, 0))
+            for kind in s.get("packets", {}):
+                if kind != "evidence" or run["promisesSigned"]:
+                    counts[kind] += 1
+
+    def ask_for(counts):
+        parts = [
+            f"{words} {n} {noun}{'s' if n > 1 else ''}"
+            for kind, (words, noun) in KINDS.items()
+            if (n := counts[kind])
+        ]
+        return " and ".join(parts)
+
+    return {
+        name: f"Hi {name}! 👋 Could you {ask_for(counts)} for “{run['title']}” in AsExec? "
+        f"Just click the blue button. Thanks!" + (f"\n{link}" if link else "")
+        for name, counts in todo.items()
+        if any(counts.values())
+    }
+
+
+KINDS = dict(
+    promise=("sign", "promise"),
+    evidence=("check and sign", "evidence item"),
+    delete=("decide on", "deletion request"),
+)
+
+
 def reset(run, changed=None):
     """Start a new version. Clear only the changed promises, or all if the plan changed."""
     run["version"] += 1
@@ -1470,6 +1505,7 @@ class Board:
         self.pending_docs = {}
         self.storage = None
         self.allowed_docs = None
+        self.link = None  # Shown in Slack messages when other people can open it.
         self._response = threading.local()
         config = root / "storage.json"
         if config.exists():
@@ -1554,6 +1590,7 @@ class Board:
                     )
         for r in state["runs"]:
             evaluate(r, roster(state))
+            r["messages"] = messages(r, roster(state), self.link)
             if r.get("sourceText") and r.get("sources"):
                 r["sources"] = plans.passages(r["sourceText"])
             if self.storage or any(e["kind"] == "updateSource" for e in r["events"]):
@@ -1888,45 +1925,6 @@ class Board:
             if kind in ("archive", "restore", "updatePlan", "editComment", "deleteComment"):
                 manage_register(current, a, actor, at, roster(state))
                 return rid
-        if kind == "remind":
-            run = lookup(state["runs"], rid)
-            require(
-                run.get("managed") and not run.get("imported") and a["revision"] == run["revision"],
-                "Refresh the pending requests first.",
-            )
-            people = roster(state)
-            evaluate(run, people)
-            kind_requested = a.get("requestKind")
-            rows = a.get("ids")
-            require(
-                kind_requested in ("promise", "delete", "evidence")
-                and isinstance(rows, list)
-                and rows
-                and all(isinstance(i, str) for i in rows),
-                "Select pending requests.",
-            )
-            targets = []
-            for pid in dict.fromkeys(rows):
-                row = lookup(run["rows"], pid)
-                for signer in row["signers"]:
-                    name = display_name(people, signer["name"])
-                    if kind_requested in signer["packets"] and name != actor:
-                        targets.append(
-                            dict(name=name, id=pid, request=row[kind_requested + "Request"]["id"])
-                        )
-            require(targets, "No other signers are waiting.")
-            event(
-                run,
-                actor,
-                at,
-                "remind",
-                "Sent in-app signature reminders",
-                targets=targets,
-                requestKind=kind_requested,
-                ids=list(dict.fromkeys(t["id"] for t in targets)),
-                version=run["version"],
-            )
-            return rid
         if kind == "wording":
             require(admin, "Use the administrator terminal.")
             run = lookup(state["runs"], rid)

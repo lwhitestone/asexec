@@ -49,8 +49,8 @@ decisions. Highlight personal requests and list pending counts by person. Open t
 source when it fits. Keep the current item open until verification and saving finish.
 Never report an approval before verification succeeds. The entire next-step area opens the same action as its button.
 Advance after each approval. After the last approval, open any required
-evidence form or show the updated register. Record who sent an in-app reminder,
-when, and which people and request IDs it targets. Hide resolved reminders.
+evidence form or show the updated register. Offer a short
+Slack message per person that says what they must do. Never send it automatically.
 Saving one evidence item and requesting its signatures must be atomic and
 leave unrelated requests intact.
 Keep primary actions on the right of the page or in the window footer. Use

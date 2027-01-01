@@ -179,6 +179,11 @@ def screen(
                 and (screen != "drafts" or e.get("kind") == "wording")
             ]
         elif screen == "pending":
+            result["slackMessages"] = [
+                dict(to=name, text=text)
+                for name, text in r.get("messages", {}).items()
+                if name != actor
+            ]
             rows = [
                 dict(
                     id=p["id"],

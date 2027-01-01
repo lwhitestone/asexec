@@ -969,22 +969,26 @@ def test_failed_evidence_review_saves_nothing(case, monkeypatch):
     assert t.r == before
 
 
-def test_remind_only_pending_and_keep_request(case):
+def test_slack_messages_say_what_each_person_must_do(case):
     t = case
     t.upload()
     t.grant()
     t.ask()
-    t.do("decide", decisions=[t.decision("P1")])
-    before = t.r
-    t.do("remind", requestKind="promise", ids=["P1", "P2", "P2"])
-    assert t.r["rows"] == before["rows"]
-    note = t.r["events"][-1]
-    assert note["actor"] == t.actor and note["at"] and note["kind"] == "remind"
-    assert note["targets"] == [
-        dict(id="P2", name=t.person, request=before["rows"][1]["promiseRequest"]["id"])
-    ]
-    with pytest.raises(ValueError, match="No other signers"):
-        t.do("remind", requestKind="promise", ids=["P1"])
+    name = t.person
+    assert t.r["messages"] == {
+        name: f"Hi {name}! 👋 Could you sign 3 promises for “{t.r['title']}” in AsExec? "
+        "Just click the blue button. Thanks!"
+    }
+    t.do("decide", decisions=[t.decision("P1"), t.decision("P2")])
+    t.app.link = "https://asexec.example"
+    assert "sign 1 promise for" in t.r["messages"][name]
+    assert t.r["messages"][name].endswith("Thanks!\nhttps://asexec.example")
+    t.do("decide", decisions=[t.decision("P3")])
+    assert t.r["messages"] == {}, "nobody is asked when nothing is waiting"
+    t.do("result", id="P2", note="Alarm reached 92 dB", outcome="fulfilled")
+    assert "check and sign 1 evidence item" in t.r["messages"][name]
+    with pytest.raises(ValueError):
+        t.do("remind", requestKind="evidence", ids=["P2"])
 
 
 def test_single_report_scopes_request_and_preserves_others(case):

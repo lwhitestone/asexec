@@ -110,7 +110,6 @@ async function api(edit, route = "/runs") {
       route === "/status" ||
       route.startsWith("/job") ||
       edit?.kind === "activity" ||
-      edit?.kind === "remind" ||
       document.querySelector(".agent-progress")
     )
       return;
@@ -360,7 +359,7 @@ function portfolio() {
             .map((x) => x[0])
             .join("");
           return `<tr tabindex="0" data-id="${escape(r.id)}"><td><div class="flex"><div class="portrait">${escape(initials)}</div>
-        <div class="clip"><div class="name">${escape(r.title)}</div>${pendingReminder(r) ? sub("Signature reminder from " + displayActor(pendingReminder(r).actor, r)) : sub("Register v" + r.version + " · " + r.rows.length + (r.rows.length === 1 ? " promise" : " promises") + (r.imported ? " · Imported" : managed && !r.managed ? " · Archive" : r.simulationComplete ? " · Simulation verified" : r.managed ? " · " + r.notice : r.demo ? " · Simulation" : " · " + (r.practice ? "Practice · " : "") + r.id.slice(0, 8)))}</div></div></td>
+        <div class="clip"><div class="name">${escape(r.title)}</div>${sub("Register v" + r.version + " · " + r.rows.length + (r.rows.length === 1 ? " promise" : " promises") + (r.imported ? " · Imported" : managed && !r.managed ? " · Archive" : r.simulationComplete ? " · Simulation verified" : r.managed ? " · " + r.notice : r.demo ? " · Simulation" : " · " + (r.practice ? "Practice · " : "") + r.id.slice(0, 8)))}</div></div></td>
         <td>${pill(["pre", "closed"].includes(stage(r)) ? "good" : "wait", status(r))}</td>
         <td>${flag(r.pre)}${r.readyCheck && r.pre ? sub(date(r.readyCheck)) : ""}</td><td>${flag(r.post, !r.finished)}</td>
         <td>${n} / ${r.rows.length}<div class="bar"><div style="width:${(100 * n) / (r.rows.length || 1)}%"></div></div></td>
@@ -499,7 +498,7 @@ function registerRow(row, day) {
         <td class="id">${escape(row.id)}</td>
         <td class="promise-text" title="${escape(describe(row.text))}">${row.edited ? '<span class="tag wait">Edited</span> ' : ""}${escape(row.summary || row.text)}</td>
         <td title="${phaseHelp[row.phase]}"><span class="tag ${due(row)}">${phases[due(row)]}</span></td>
-        <td>${mine && !row.signers.some((s) => s.name === operator && s.packets?.evidence) ? '<span class="your-turn">Yours</span>' : ""}${rowSignatures(row, false, day)}</td>
+        <td>${isMine(row) ? '<span class="your-turn">Yours</span>' : ""}${rowSignatures(row, false, day)}</td>
         <td>${outcome(row)}</td>
         <td>${
           row.phase === "approval"
@@ -521,6 +520,9 @@ function registerRow(row, day) {
         <td>${mine && row.signers.some((s) => s.name === operator && s.packets?.evidence) ? '<span class="your-turn">Yours</span>' : ""}${rowSignatures(row, true, day)}</td>
         <td class="arrow">›</td></tr>`;
 }
+// Yours first: waiting for you, then the others you sign, then everyone else's.
+const isMine = (row) => active.managed && row.signers.some((s) => s.name === operator);
+const mineRank = (row) => (needsMySignature(row) ? 0 : isMine(row) ? 1 : 2);
 const promiseSorts = new Map();
 function sortPromiseValue(p, key) {
   const signatures = (evidence) =>
@@ -631,7 +633,7 @@ function detail() {
       : r.notice;
   const day = signatureDay(r.rows);
   const dateLabel = day ? shortDay(day) + " UTC" : "UTC";
-  const hasMine = r.rows.some(needsMySignature);
+  const hasMine = r.rows.some(isMine);
   if (!promiseSorts.has(r.id)) promiseSorts.set(r.id, { key: null, descending: false });
   const sort = promiseSorts.get(r.id);
   const columns = {
@@ -646,8 +648,10 @@ function detail() {
   function comparePromises(a, b) {
     if (!sort.key)
       return (
-        Number(needsMySignature(b)) - Number(needsMySignature(a)) || titleOrder.compare(a.id, b.id)
+        mineRank(a) - mineRank(b) || titleOrder.compare(a.id, b.id)
       );
+    // Either signature column keeps yours on top, in both directions.
+    if (/Signatures$/.test(sort.key) && mineRank(a) !== mineRank(b)) return mineRank(a) - mineRank(b);
     const order = titleOrder.compare(sortPromiseValue(a, sort.key), sortPromiseValue(b, sort.key));
     return (sort.descending ? -order : order) || titleOrder.compare(a.id, b.id);
   }

@@ -96,7 +96,7 @@ audit record names both people. For key approval, the private workspace owner ca
 For an existing experiment, open its row and click anywhere in
 the blue panel or press **W**. The status on the left says whether you can run, what is
 missing and who has to act. **See what’s unsigned** shows who still needs to sign.
-Use **Send reminders** to notify them inside the dashboard. The main
+Use **Copy Slack message** to tell them what to do. The main
 action stays at the bottom right of each window.
 
 Opening your highlighted row or clicking the blue button shows the same

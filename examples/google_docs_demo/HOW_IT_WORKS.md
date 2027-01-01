@@ -85,7 +85,7 @@ assignments or see who still needs to sign. After each decision, the next
 assignment opens automatically. After the last approval, the dashboard opens
 the evidence form if needed or shows the next action. Click anywhere in
 the blue panel to continue. While waiting, use **See what’s unsigned** to
-see who owes which signature and send an in-app reminder.
+see who owes which signature and copy a Slack message for them.
 When a linked plan changes before the run, the promises update by themselves about a
 minute after the last edit and new signatures are requested. Earlier signatures and evidence stay in history.
 Recorded runs keep their original plans.

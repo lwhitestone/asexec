@@ -107,12 +107,6 @@ class Publish(Change):
     kind: Literal["publish"]
 
 
-class Remind(Change):
-    kind: Literal["remind"]
-    requestKind: Literal["promise", "delete", "evidence"]
-    ids: list[str]
-
-
 class Entry(Fields):
     id: str
     note: str
@@ -234,7 +228,7 @@ SCHEMAS = {
     "edit_promise": Edit | Revise,
     "delete_promise": Delete | Withdraw,
     "comment": Comment | ChangeComment,
-    "request_signatures": Request | Remind,
+    "request_signatures": Request,
     "submit_evidence": Result | Report,
     "submit_signature": Decide,
     "verify_experiment": Verify,

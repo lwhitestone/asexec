@@ -35,7 +35,7 @@ from .screens import Screen, screen, signing_packet
 MAX_BODY = 180000
 ACTIONS = frozenset(
     """snapshot addPlan updateSource document extract revise add edit comment delete withdrawDelete
-request publish remind report result decide verifyPre beginPost verifyPost upload approveKey
+request publish report result decide verifyPre beginPost verifyPost upload approveKey
 revokeKey editPerson replaceKey removeKey deletePerson deleteEvidence updatePlan archive
 restore editComment deleteComment""".split()
 )
@@ -75,6 +75,7 @@ class Gateway:
             "Use --allow-doc for each document on a shared gateway.",
         )
         self.secure = self.url.scheme == "https"
+        self.board.link = origin if self.secure else None
         self.cookie = "__Host-asexec" if self.secure else "asexec_session"
         self.attempts = {}
         self.jobs = Jobs()
@@ -667,12 +668,13 @@ TOOLS = {
         "Add note to promise id. Edit or delete a comment by commentSeq with a reason.",
     ),
     "request_signatures": (
-        ("request", "remind"),
+        ("request",),
         (
             "Requests are sent automatically once every promise has a signer with an approved "
             "key, and when evidence is saved. Use request only to ask again after a decline, "
-            "with phase promise, before or post and accept=true. For remind use requestKind "
-            "and ids."
+            "with phase promise, before or post and accept=true. To nudge people, get_screen "
+            "with screen=pending returns a ready Slack message for each person. Show them, "
+            "or send them with your Slack tools if the user asks."
         ),
     ),
     "submit_evidence": (

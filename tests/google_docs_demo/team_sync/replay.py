@@ -422,6 +422,18 @@ async def open_as(name):
     p = await login(name)
     await p.click('tr[data-id="' + rid + '"]')
     await rendered(p, current)
+    # This person's promises stay on top with a label, signed or not, also after sorting.
+    mine = {i for i, x in rows.items() if name in x["names"]} & {x["id"] for x in current["rows"]}
+    for sort in ("", "promise", "promiseSignatures", "promiseSignatures"):
+        if sort:
+            await p.click(f'[data-sort="{sort}"]')
+        shown = await p.evaluate(
+            "[...document.querySelectorAll('#body tr[data-id]')]"
+            ".map((r) => [r.dataset.id, r.cells[3].innerText.includes('Yours')])"
+        )
+        same({i for i, label in shown if label}, mine, "promises labeled as yours")
+        if sort != "promise":
+            same({i for i, _ in shown[: len(mine)]}, mine, "yours on top")
     return p
 
 

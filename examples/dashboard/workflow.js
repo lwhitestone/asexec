@@ -156,7 +156,6 @@ function agentProgress(action) {
       updateSource: "Reading the revised plan and rebuilding promises",
       addPlan: "Drafting the promises · usually under 2 minutes",
       report: "Reviewing evidence and requesting signatures",
-      remind: "Posting reminders in the dashboard",
       extract: "Reading the plan and reviewing promises",
       request:
         active?.sourceType === "snapshot"
@@ -219,7 +218,6 @@ function completeAction(action) {
         addPlan: extracted(r),
         revise: "New revision started",
         report: "Evidence recorded · signatures requested",
-        remind: "Reminders sent in the dashboard",
         document: "Plan added · ready to extract",
         extract: extracted(r),
         request: "Signature requests created",
@@ -656,11 +654,9 @@ function nextTask(r) {
   const mine = count(pending, (s) => s.name === operator);
   if (mine) {
     const others = pending.length - mine;
-    const reminder = pendingReminder(r);
     return task(
       "Review your " + quantity(mine, promise ? "promise" : "evidence item"),
-      (reminder ? "Reminder from " + displayActor(reminder.actor, r) + " · " : "") +
-        (promise
+      (promise
           ? "Sign each promise you agree to."
           : "Check each outcome and its evidence before signing.") +
         (others ? " " + quantity(others, "other signature") + " pending." : ""),
@@ -706,22 +702,6 @@ function nextTask(r) {
     "Check the evidence, then request signatures.",
     "Review evidence",
     phase === "before" ? 4 : 7,
-  );
-}
-function pendingReminder(r) {
-  if (!r.managed || !operator) return null;
-  return r.events.findLast(
-    (e) =>
-      e.kind === "remind" &&
-      e.version === r.version &&
-      e.targets.some((t) => {
-        if (displayActor(t.name, r) !== operator) return false;
-        const p = r.rows.find((row) => row.id === t.id);
-        return (
-          p?.[e.requestKind + "Request"]?.id === t.request &&
-          p.signers.some((s) => s.name === operator && s.packets?.[e.requestKind])
-        );
-      }),
   );
 }
 function guidance(next) {
@@ -1182,7 +1162,7 @@ function pendingPeople(pending) {
   return (
     '<section id="pendingPeople"><h2>Waiting for ' +
     (groups.size === 1 ? escape(pending[0].name) : quantity(groups.size, "person")) +
-    " to sign</h2><p>You have nothing to sign here. Reminders appear in each person’s dashboard. No emails are sent.</p>" +
+    " to sign</h2><p>You have nothing to sign here. Copy a message into Slack, or ask your agent to send it.</p>" +
     [...groups]
       .sort(([a], [b]) => titleOrder.compare(a, b))
       .map(
@@ -1195,7 +1175,12 @@ function pendingPeople(pending) {
           escape(date(ids.map((x) => x.at).sort()[0])) +
           " UTC</small></span><span>" +
           quantity(ids.length, "signature") +
-          "</span></div>",
+          "</span></div>" +
+          (active.messages?.[name]
+            ? '<div class="slack-message"><p>' +
+              escape(active.messages[name]) +
+              '</p><button data-copy class="primary">Copy Slack message</button></div>'
+            : ""),
       )
       .join("") +
     "</section>"
@@ -1446,7 +1431,7 @@ function decisions(kind, rows, session, cover, fromRow = false) {
             "primary",
           )
       : !finished
-        ? button("remind", "Send reminders", "primary")
+        ? ""
         : finished && items.length
           ? button("reviewRemaining", "Review remaining", "primary")
           : next
@@ -1471,16 +1456,17 @@ function decisions(kind, rows, session, cover, fromRow = false) {
     .querySelectorAll("[data-review]")
     .forEach((b) => (b.onclick = () => show(+b.dataset.review)));
   if ($("continueTask")) $("continueTask").onclick = doNext;
-  if ($("remind")) {
-    $("remind").onclick = () => {
-      const action = {
-        kind: "remind",
-        requestKind: kind,
-        ids: [...new Set(pending.map((x) => x.id))],
-      };
-      return dispatch(action);
+  for (const copy of drawer.querySelectorAll("[data-copy]"))
+    copy.onclick = async () => {
+      const text = copy.previousElementSibling;
+      try {
+        await navigator.clipboard.writeText(text.textContent);
+        copy.textContent = "Copied ✓";
+      } catch {
+        getSelection().selectAllChildren(text);
+        copy.textContent = "Selected. Press ⌘C or Ctrl+C";
+      }
     };
-  }
   if ($("reviewRemaining")) $("reviewRemaining").onclick = () => decisions(kind, scoped());
   if (current) {
     function advance(choice) {
