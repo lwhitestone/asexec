@@ -4,6 +4,7 @@ import base64
 import gzip
 import hashlib
 import json
+import lzma
 import re
 import sqlite3
 from contextlib import closing
@@ -202,7 +203,8 @@ def checkpoint(root, config):
     raw = SQLite(root).read()[1]
     require(raw is not None, "Missing team register.")
     box = SecretBox(bytes.fromhex(secret(root / "storage.key")))
-    value = base64.b64encode(box.encrypt(gzip.compress(raw))).decode()
+    # History repeats whole promises. LZMA finds that, gzip's 32 KB window does not.
+    value = base64.b64encode(box.encrypt(lzma.compress(raw))).decode()
     require(
         len(value) <= CHECKPOINT_LIMIT,
         "The register is too large for one Artifact document. Nothing was exported.",
@@ -226,7 +228,9 @@ def open_checkpoint(document, key):
         "This file is not an AsExec checkpoint.",
     )
     data = base64.b64decode(document["value"], validate=True)
-    raw = gzip.decompress(SecretBox(bytes.fromhex(secret(key))).decrypt(data))
+    data = SecretBox(bytes.fromhex(secret(key))).decrypt(data)
+    # Older checkpoints used gzip.
+    raw = (gzip if data[:2] == b"\x1f\x8b" else lzma).decompress(data)
     require(
         json.loads(raw)["revision"] == document.get("revision"), "Checkpoint revision mismatch."
     )

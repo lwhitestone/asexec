@@ -140,6 +140,29 @@ def run_team(monkeypatch, root, *args):
     team.main()
 
 
+def test_checkpoints_stay_small_and_old_ones_still_open(tmp_path):
+    """Long histories repeat whole promises far apart. Backups must not outgrow the limit."""
+    import base64
+    import gzip
+
+    from nacl.secret import SecretBox
+    from nacl.utils import random
+
+    key = tmp_path / "storage.key"
+    key.write_text(random(32).hex())
+    key.chmod(0o600)
+    event = random(40_000).hex()
+    raw = json.dumps(dict(revision=7, events=[event] * 30)).encode()
+    storage.SQLite(tmp_path).write(None, raw)
+    saved = storage.checkpoint(tmp_path, dict(provider="claude", database="d" * 32))
+    assert storage.open_checkpoint(saved, key) == raw
+    old = base64.b64encode(
+        SecretBox(bytes.fromhex(key.read_text())).encrypt(gzip.compress(raw))
+    ).decode()
+    assert len(old) > storage.CHECKPOINT_LIMIT
+    assert storage.open_checkpoint(dict(saved, value=old), key) == raw
+
+
 def test_subscription_checkpoint_and_restore(tmp_path, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     root, out = tmp_path / "live", tmp_path / "checkpoint.json"
