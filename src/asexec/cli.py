@@ -631,7 +631,7 @@ def _show_report(report: dict) -> None:
             _show_order(c["order"])
         _show_items(c["complete"])
         for r in c["rejected_postregs"]:
-            _show(f"    {NO} postreg {r['ref']} does NOT count toward fulfillment: {r['reason']}")
+            _show(f"    {NO} postreg {r['ref']} does NOT count toward completion: {r['reason']}")
     if report["rejected_preregs"]:  # pass format, fail selfsig: no commitment, no state
         _show("")
         _show("=== rejected pre-registrations ===")
@@ -640,7 +640,7 @@ def _show_report(report: dict) -> None:
             _show(f"    keyid        : {rp.get('keyid')}")
             for r in rp["rejected_postregs"]:
                 _show(
-                    f"    {NO} postreg {r['ref']} does NOT count toward fulfillment: {r['reason']}"
+                    f"    {NO} postreg {r['ref']} does NOT count toward completion: {r['reason']}"
                 )
     if report["notarization_only"]:
         _show("")

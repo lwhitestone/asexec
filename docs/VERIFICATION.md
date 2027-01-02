@@ -1187,7 +1187,7 @@ and one that claims another key's `dsse.signatures[0].keyid` does not make that 
 signer.
 
 A postreg that names a provided prereg (condition 1) but counts toward no commitment with
-that `ref` is **rejected**. It is left out of fulfillment and of `chain`, and is listed with
+that `ref` is **rejected**. It is left out of completion and of `chain`, and is listed with
 the reason it fails there:
 - under each commitment with that `ref`: `invalid signature` (condition 2) or `signed by a
   different key than the pre-registration` (condition 3);
@@ -1259,8 +1259,8 @@ Output (from `=== commitments ===` on), exit status `2`:
 === rejected pre-registrations ===
   ✗ prereg sha-256:b17107d0… is NOT a commitment: invalid signature
     keyid        : sha-256:bc562700…
-    ✗ postreg sha-256:da0adf83… does NOT count toward fulfillment: the pre-registration's signature is invalid
-    ✗ postreg sha-256:ae569ef2… does NOT count toward fulfillment: the pre-registration's signature is invalid
+    ✗ postreg sha-256:da0adf83… does NOT count toward completion: the pre-registration's signature is invalid
+    ✗ postreg sha-256:ae569ef2… does NOT count toward completion: the pre-registration's signature is invalid
 
 === tests ===
   ✗ chain=FAIL  (requested but no commitment has counted postregs to chain-check)

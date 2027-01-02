@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AsExec checkpoints</title>
+<meta name="claude:search" content="Private storage page for encrypted AsExec register checkpoints. Lists each saved register with its revision and encrypted size. Also called a backup vault or register backup.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111a33);--ink:light-dark(#172346,#eef1fb);--band:#363fc4;--line:light-dark(#bdc9e1,#3a4770)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}
+header{background:var(--band);color:#fff;padding:48px 0}
+.in{max-width:760px;margin:auto;padding:0 20px}
+h1{font-size:36px;line-height:1.05;margin:0 0 10px}p{max-width:65ch;margin:0}
+main{padding:28px 0}dl{margin:0 0 24px;padding:18px 0;border-bottom:1px solid var(--line)}
+dt{font-size:14px}dd{margin:0 0 12px;font-size:20px;font-weight:600;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<header><div class="in"><h1>AsExec checkpoints</h1>
+<p>Encrypted copies of your register. The key stays on the gateway computer, so this page cannot show the contents.</p></div></header>
+<main><div class="in"><p id="status" role="status">Loading checkpoints…</p><div id="list"></div></div></main>
+<script>
+{
+  const status = document.getElementById("status"), list = document.getElementById("list");
+  const show = text => { status.textContent = text; };
+  const timer = setTimeout(() => show("The checkpoints have not loaded. Check that you are signed in as the owner."), 10000);
+  const row = (dl, name, value) => {
+    const dt = document.createElement("dt"), dd = document.createElement("dd");
+    dt.textContent = name; dd.textContent = value; dl.append(dt, dd);
+  };
+  (async () => {
+    const db = window.claude ? await claude.use("db") : null;
+    if (!db) { clearTimeout(timer); show("Open this page on claude.ai, signed in as its owner."); return; }
+    db.collection("registers").onSnapshot(snap => {
+      clearTimeout(timer);
+      list.replaceChildren();
+      show(snap.docs.length ? "Saved registers" : "No checkpoint saved yet.");
+      for (const doc of snap.docs) {
+        const d = doc.data(), dl = document.createElement("dl");
+        row(dl, "Register", String(d.database));
+        row(dl, "Revision", String(d.revision));
+        row(dl, "Encrypted size", Math.ceil(String(d.value).length / 1024) + " KB");
+        list.append(dl);
+      }
+    }, () => { clearTimeout(timer); show("The checkpoints could not be read. Only the owner has access."); });
+  })().catch(() => { clearTimeout(timer); show("The checkpoints could not be read."); });
+}
+</script>
+</body>
+</html>

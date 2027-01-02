@@ -5,7 +5,7 @@ Local-first, pseudonymous, offline-verifiable. An evaluator signs a
 publishing them to a public git repo whose witnessed history is the (social)
 ceiling that gives "pre" its meaning; an optional drand floor and Roughtime
 ceiling add cryptographic time bounds. A third party can verify the
-commitment -> fulfillment / gap offline against the published files, with a
+commitment -> completion / gap offline against the published files, with a
 verify code that names exactly which tests ran. Verification proves internal
 consistency, not who signed or that the pre-registration was complete.
 

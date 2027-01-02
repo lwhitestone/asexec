@@ -10,8 +10,14 @@ How `asexec` is set up, checked, built and released. The project uses
 scripts/dev-setup.sh
 ```
 
-Installs `uv` if missing and runs `uv sync --all-extras --dev`. Run it once per clone, and
-again after pulling dependency changes. It does not run lint or tests.
+Run setup once per clone and after pulling dependency changes. It installs uv 0.13.7
+if missing and stops if another version is on PATH. Setup selects Python 3.12.16
+and may recreate the project virtual environment to use that version.
+
+Setup runs `uv audit --locked` against OSV before `uv sync --locked --all-extras --dev`.
+It stops if the lockfile is missing or stale, the audit service is unreachable,
+or the audit reports a vulnerability. Review any findings before retrying.
+Run lint and tests separately.
 
 ## Everyday commands
 
