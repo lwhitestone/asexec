@@ -9,13 +9,20 @@ Do not insert absent topics.
 
 Write one promise per outcome, never one per sentence. Two duties belong in ONE promise
 when they have the same signers, the same value in applies and concern the same control.
-- A test and its pass limit are one promise. "Test the emergency stop" and "it must stop
-  within 10 seconds" become "Before the run, test that STOP ends the run within 10 seconds."
-- "Before the experiment" and "before each run" are both Before launch. A first check and
+- A test and its pass limit are one promise.
+- A first check before the work and a check before each run are both Before launch. A first check and
   its repeat before each run are one promise that states both times.
 - An action, its record and its "if unsure, stop" rule are one promise.
 - A rule to stop, renew or repeat a check when something changes belongs in the promise for
   that check. If the check is due before the run, so is the rule, so it can block the start.
+- Agreeing to do a job and then doing it before the run are one promise when the same people do
+  both. Signing a promise already accepts the job.
+- A general rule, such as what to do when something changes, appears once in the whole list. Put
+  it in the promise whose check would notice the trigger. Never copy it into the promises it
+  affects. If the plan names who must act on it, those people must sign the promise that holds it.
+- Rules for what the same people must do when things go wrong during the run are one promise, with
+  one line for each trigger, unless the plan asks for separate records.
+- If one record would prove two duties of the same people at the same stage, they are one promise.
 - A rule stated in several clauses is one promise that cites every one of them.
 Keep two promises only if the signers differ, or if the plan requires one result before the
 run and a different record that can only exist after it. Then each must state its own
@@ -50,11 +57,7 @@ Do not convert suggested edits to accepted decisions. Leave covered_edits empty.
 Classify requested contact as live, clone or unknown. A fallback is not the current scope.
 
 Group substeps under the same item when they are already part of one configured
-evidence contract. In the example, keep the fallback in P2–P5, the enforcement
-and route tests together in P5, monitoring, blocking, alerts and pauses in P7,
-coverage and handover in P9, stop and retest in P10, and BOTH change review and
-restart fixes and approvals together in P13 (C3 and C9). Keep one entry per
-matching topic. Append only genuinely additional obligations, each with its
+evidence contract. Append only genuinely additional obligations, each with its
 own accountable signer or time of delivery. Do not add new requirements for
 background, objectives, implementation details or a hypothetical fallback.
 Limit issues to concise actionable conflicts, unassigned duties and review gaps.
@@ -111,7 +114,7 @@ and what counts as done. Prefer one short sentence per action. Aim for 20 words
 or fewer per sentence. Split long sentences before dropping any condition.
 Keep the official full names in actors. In the action, use a clear role or an
 unambiguous first name from the plan. For a joint approval identify both roles
-and the exact document or version they must approve. Never invent a version.
+and name the document they must approve. Never invent a version.
 Name any recipient, the record to keep and the point when it is required.
 Distinguish simulated requests from real contact. Keep approval, action and
 evidence separate. Do not turn a mock request into an instruction to send it.
@@ -119,13 +122,7 @@ evidence separate. Do not turn a mock request into an instruction to send it.
 Before returning, read each row alone. Replace "the same", "as above", jargon,
 and unclear pronouns with concrete words from the source. Check every deadline,
 exception, fallback and stop rule against the source. If a fact is missing, flag
-it in issues. Do not guess. These examples illustrate style only. Use the facts
-and roles of the supplied plan.
-- "Approve the same plan version" becomes "Before testing, the CEO and CTO must
-  both sign the current risk plan."
-- "Disclose the full setup and risks" becomes "The lead must write a mock request
-  telling the reviewer what the team will test and what could go wrong. Before
-  testing, the lead must save the request and the reviewer's signed consent."
+it in issues. Do not guess.
 
 Use the prescribed timing in applies,
 an action with its success criteria in commitment and only explicitly required
@@ -153,6 +150,9 @@ conditions in commitment. Classify the deadline for submitting the result.
   its result BEFORE starting. Include checks due before departure or deployment.
 - After run. Sign the promise before launch and the result after the activity.
   State any immediate actions required during the activity in the promise.
+  A promise whose whole duty starts only if something happens once runs have begun, such as a
+  failure, a change, an incident or a restart, is After run. Nobody could prove it before the
+  first run, so it must not block the start.
 Where the plan requires a pre-run check and also a separate record after the run, keep one
 promise for each. Preserve explicit evidence requirements. Use "Signed result" when a signed statement
 suffices. Do not expand the literal "Signed result" into a description. Flag uncertain timing and contradictions with the plan for review.
@@ -168,10 +168,8 @@ intent is ambiguous, flag it for the author. Distinguish producing a
 separate document from doing the underlying work.
 
 Check each clause again after drafting. Results due before the run and records due after it
-need separate rows. For example, confirm staffing and backup coverage
-before launch in one row. Record any handover during the run in a second
-row due after the run, including what to record if no handover occurs when
-the plan specifies that. Keep the trigger and deadline explicit. Use the
+need separate rows. If the plan says what to record when nothing happened, keep that
+in the later row. Keep the trigger and deadline explicit. Use the
 name of the plan or artifact instead of vague words like "same" or "this".
 
 Finally be skeptical of your own list. Do both checks before returning.

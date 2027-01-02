@@ -438,7 +438,8 @@ class Flow:
             names = [n for n, title in TEAM.items() if title in titles]
             check(names, f"Nobody holds {titles}")
             await page.locator("#panelTitle", has_text="Edit " + p["id"]).wait_for()
-            check(await page.input_value("#text") == p["text"], "Next step opened another promise")
+            do = p["text"].split("\nWhen: ")[0]
+            check(await page.input_value("#text") == do, "Next step opened another promise")
             await page.fill("#names", ", ".join(names))
             await page.fill("#reason", "The plan gives a title. Named the person.")
             await self.save(page, "#save")

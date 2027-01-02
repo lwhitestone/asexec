@@ -2066,3 +2066,26 @@ u.hot {
   margin: 0;
   white-space: pre-line;
 }
+
+.promise-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 12px 18px;
+  margin: 14px 0 18px;
+  font-size: 15px;
+  line-height: 1.5;
+}
+.promise-fields dt {
+  color: var(--muted);
+  font-weight: 600;
+}
+.promise-fields dd {
+  margin: 0;
+}
+.promise-fields ul {
+  margin: 0;
+  padding-left: 18px;
+}
+.promise-fields li + li {
+  margin-top: 5px;
+}

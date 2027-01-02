@@ -276,3 +276,17 @@ def test_secondary_content_cannot_change_scope_outside_signed_body(ready, monkey
     with pytest.raises(PermissionError):
         ready.launch()
     assert not (ready.work / "runs").exists()
+
+
+@pytest.mark.parametrize("field", ["headers", "footers"])
+def test_an_empty_header_does_not_block_a_plan(ready, field):
+    raw = ready.read().raw
+
+    def region(*elements):
+        raw["tabs"][0][field] = {"item": {"content": [{"paragraph": {"elements": list(elements)}}]}}
+        return docs.Page(raw)
+
+    region({"textRun": {"content": " \n"}})
+    for element in ({"textRun": {"content": "Skip the test.\n"}}, {"person": {}}):
+        with pytest.raises(ValueError, match=field):
+            region(element)

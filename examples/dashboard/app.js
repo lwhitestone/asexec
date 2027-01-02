@@ -513,7 +513,7 @@ function registerRow(row, day) {
   const mine = needsMySignature(row);
   return `<tr tabindex="0" data-id="${escape(row.id)}" class="${mine ? "assigned" : ""}">
         <td class="id">${escape(row.id)}</td>
-        <td class="promise-text" title="${escape(describe(row.text))}">${row.edited ? '<span class="tag wait">Edited</span> ' : ""}${escape(row.summary || row.text)}</td>
+        <td class="promise-text" title="${escape(describe(row.text))}">${row.edited ? '<span class="tag wait">Edited</span> ' : ""}${escape(promiseName(row))}</td>
         <td title="${phaseHelp[row.phase]}"><span class="tag ${due(row)}">${phases[due(row)]}</span></td>
         <td>${isMine(row) ? '<span class="your-turn">Yours</span>' : ""}${rowSignatures(row, false, day)}</td>
         <td>${outcome(row)}</td>
@@ -553,7 +553,7 @@ function sortPromiseValue(p, key) {
     case "id":
       return p.id;
     case "promise":
-      return p.summary || p.text;
+      return promiseName(p);
     case "due":
       return phases[due(p)];
     case "promiseSignatures":
@@ -656,7 +656,7 @@ function detail() {
   const columns = {
     id: "ID",
     promise: r.rows.some((x) => x.summary) ? "Promise title" : "Promise",
-    due: "Due",
+    due: "Proof due",
     promiseSignatures: "Promise signatures · " + dateLabel,
     outcome: "Outcome",
     evidence: "Evidence",
@@ -1289,7 +1289,7 @@ function recordDetails(p) {
     ${draft ? '<details class="original"><summary>Original promise for signatures</summary><p>' + escape(p.text) + "</p></details>" : ""}
     ${p.promiseRequest ? when("Promise signatures requested", p.promiseRequest.actor, p.promiseRequest.at) : ""}</section>
     ${draft ? '<details class="draft-comparison"><summary>Unsigned draft and simulated example</summary>' + draftText(draft) + "</details>" : ""}
-    ${p.phase !== "approval" ? "<section><h3>Evidence required</h3><p>" + escape(describe(draft?.need || p.need || "Signed evidence")) + "</p></section>" + record(p) : ""}
+    ${p.phase !== "approval" ? record(p) : ""}
     <section><h3>Signatures</h3>${signatures(p)}
     ${req ? `<div class="alert">${escape(requestLabel(req.type))} signatures requested from ${escape(req.names.map((n) => personLabel(n, p)).join(", "))}${when("Requested", req.actor, req.at)}</div>` : ""}
     ${
@@ -1329,9 +1329,7 @@ function bindRecord(p, resume) {
       form(
         p,
         "Comment on " + p.id,
-        "<p>" +
-          escape(p.text) +
-          "</p>" +
+        promiseFields(p) +
           area("note", "Comment") +
           '<p class="sub">Saved to this promise and History. No signatures change.</p>',
         "Save comment",
@@ -1414,7 +1412,7 @@ function inspect(p) {
   panel(
     "Promise " + p.id,
     promiseCard(
-      { ...p, text: draft?.promise || p.text },
+      { ...p, text: draft?.promise || p.text, need: draft?.need || p.need },
       p.summary,
       (declined
         ? '<p class="alert">' +
@@ -1520,7 +1518,7 @@ function promiseForm(p) {
       (p
         ? area("reason", "Why is it changing?") +
           '<p class="sub">Changing the wording requires fresh signatures.</p>'
-        : options("phase", "Due", Object.entries(phases), "before") +
+        : options("phase", "Proof due", Object.entries(phases), "before") +
           '<p class="sub" id="phaseHelp">' +
           phaseHelp.before +
           "</p>" +
@@ -1552,7 +1550,7 @@ function resultForm(p) {
     p,
     "Record evidence · " + p.id,
     evidenceNotice() +
-      `<p>${escape(p.text)}</p><p class="sub">Required · ${escape(p.need)}</p>` +
+      promiseFields(p) +
       options(
         "outcome",
         "Outcome",
@@ -1592,7 +1590,7 @@ function requestForm(p) {
   form(
     p,
     "Request " + requestLabel(type) + " signatures",
-    `<h2>${escape(p.id)} · ${escape(p.text)}</h2>
+    `<h2>${escape(p.id)} · ${escape(promiseName(p))}</h2>${promiseFields(p)}
     <p>${escape(
       p.signers
         .filter((s) => (type === "promise" ? s.status !== "approved" : !s.result))
@@ -1608,7 +1606,7 @@ function deleteForm(p) {
   form(
     p,
     "Request deletion · " + p.id,
-    `<p>${escape(p.text)}</p>` +
+    promiseFields(p) +
       options(
         "reviewer",
         "Approval required from",

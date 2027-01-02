@@ -21,8 +21,15 @@ class Change(Action):
     revision: int
 
 
+# The dashboard shows these lines as separate fields.
+Wording = Field(
+    description="One plain step per line, then a line 'When: ...' and a line 'Why: ...'."
+)
+
+
 class Promise(Fields):
-    text: str
+    title: str | None = None
+    text: str = Wording
     phase: Phase
     names: list[str]
     need: str | None = None
@@ -57,7 +64,8 @@ class Extract(Change):
 
 class Add(Change):
     kind: Literal["add"]
-    text: str
+    title: str | None = None
+    text: str = Wording
     phase: Phase
     names: str
     clauses: str = ""
@@ -192,6 +200,7 @@ class UpdateSource(Action):
     kind: Literal["updateSource"]
     url: str
     sourceToken: str | None = None
+    redraft: bool = False
 
 
 class UpdateSavedPlan(Action):

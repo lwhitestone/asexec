@@ -543,20 +543,24 @@ function addDocument() {
   $("docName").focus();
 }
 function managedPromise(p) {
+  const parts = promiseParts(p?.text);
   form(
     p,
     p ? "Edit " + p.id : "Add promise",
-    area("text", "Promise", p?.text) +
-      options("phase", "Due", Object.entries(phases), p?.phase || "before") +
+    input("promiseTitle", "Title", p?.summary) +
+      area("text", "Do · one step per line", parts.steps.join("\n"), Math.max(3, parts.steps.length + 1)) +
+      '<div id="requirement">' +
+      input("need", "Proof", p?.need) +
+      "</div>" +
+      input("promiseWhen", "When", parts.when) +
+      input("promiseWhy", "Why", parts.why) +
+      options("phase", "Proof due", Object.entries(phases), p?.phase || "before") +
       input(
         "names",
         "Required signers, separated by commas",
         p?.signers.map((s) => s.name).join(", "),
       ) +
       "<small>Type a name or title. Use Enter to select and a comma to add another signer.</small>" +
-      '<div id="requirement">' +
-      input("need", "Evidence required", p?.need) +
-      "</div>" +
       input("clauses", "Where the plan says this · C2 is section C2, L68 is line 68", p?.clauses?.join(" ")) +
       (p ? area("reason", "Why is it changing?") : "") +
       (p
@@ -565,7 +569,8 @@ function managedPromise(p) {
     p ? "Save revision" : "Add promise",
     () => ({
       kind: p ? "edit" : "add",
-      text: $("text").value,
+      title: $("promiseTitle").value.trim(),
+      text: promiseText($("text").value, $("promiseWhen").value, $("promiseWhy").value),
       phase: $("phase").value,
       names: $("names").value.replace(/,\s*$/, ""),
       need: $("need").value,
@@ -1184,10 +1189,9 @@ function reviewBatch(phase) {
             : "</section>") +
       rows
         .map(
-          (p) => `<section><h3>${p.id} · ${phases[p.phase]}</h3><p>${escape(describe(p.text))}</p>
+          (p) => `<section><h3>${p.id} · ${escape(promiseName(p))}</h3>${promiseFields(p)}
  ${sourceText(p)}
  <p class="sub">${escape(p.signers.map((s) => personLabel(s.name, p)).join(", "))}</p>
- ${p.phase === "approval" ? "" : "<p>Required · " + escape(describe(p.need)) + "</p>"}
  ${promise ? "" : "<p>" + escape(p.note ? p.outcome + " · " + p.note : "Missing") + "</p>"}
  ${
    !promise && editable && !p.note
@@ -1332,13 +1336,59 @@ function administratorPacket(item, person) {
     titleOfSigner: person.title,
   });
 }
+// A promise is stored as one signed text. Its last lines say when it is due and why it matters.
+function promiseParts(text) {
+  const parts = { steps: [], when: "", why: "" };
+  for (const line of (text || "").split("\n").map((x) => x.trim())) {
+    const label = line.match(/^(When|Why): (.+)$/);
+    if (label) parts[label[1].toLowerCase()] = label[2];
+    else if (line) parts.steps.push(line);
+  }
+  return parts;
+}
+const promiseText = (steps, when, why) =>
+  [steps.trim(), when?.trim() && "When: " + when.trim(), why?.trim() && "Why: " + why.trim()]
+    .filter(Boolean)
+    .join("\n");
+const promiseName = (p) => p.summary || promiseParts(p.text).steps[0] || p.text;
+const proofNeeded = (p) =>
+  p.phase === "approval"
+    ? "Signing this promise is the proof."
+    : !p.need || ["Signed result", "Signed evidence"].includes(p.need)
+      ? "Say what happened, then sign it."
+      : describe(p.need);
+const dueTimes = {
+  approval: "Before the run.",
+  before: "Before the run.",
+  post: "During the run. Proof is due after it ends.",
+};
+function promiseFields(p, title = true) {
+  const { steps, when, why } = promiseParts(describe(p.text));
+  const field = (name, html) => "<dt>" + name + "</dt><dd>" + html + "</dd>";
+  return (
+    '<dl class="promise-fields">' +
+    (title
+      ? field(
+          "Do",
+          steps.length > 1
+            ? "<ul>" + steps.map((x) => "<li>" + escape(x) + "</li>").join("") + "</ul>"
+            : escape(steps[0]),
+        )
+      : "") +
+    field("Proof", escape(proofNeeded(p))) +
+    field("When", escape(when || dueTimes[p.phase])) +
+    (why ? field("Why", escape(why)) : "") +
+    "</dl>"
+  );
+}
 function promiseCard(p, heading, context = "", before = "") {
   return (
     '<section class="review-card">' +
     before +
-    (heading
-      ? "<h2>" + escape(heading) + "</h2><p>" + escape(describe(p.text)) + "</p>"
-      : "<h2>" + escape(describe(p.text)) + "</h2>") +
+    "<h2>" +
+    escape(heading || describe(promiseParts(p.text).steps.join(" "))) +
+    "</h2>" +
+    promiseFields(p, Boolean(heading)) +
     context +
     (sourceText(p) || sub("No source passage linked.")) +
     "</section>"
@@ -1426,7 +1476,8 @@ function decisions(kind, rows, session, cover, fromRow = false) {
   const list = review.list
     .map((payload, i) => {
       const promise = JSON.parse(payload).promise;
-      const text = promise.id + " · " + displayText(promise.text);
+      const title = active.rows.find((p) => p.id === promise.id)?.summary;
+      const text = promise.id + " · " + displayText(promiseName({ ...promise, summary: title }));
       const choice = review.choices.get(payload);
 
       return choice && choice !== "skip"
@@ -1474,9 +1525,6 @@ function decisions(kind, rows, session, cover, fromRow = false) {
         (d.signer !== (cover?.name || operator)
           ? sub("Fictional names shown. Exact request contains the original wording.")
           : "") +
-        (d.promise.phase === "approval"
-          ? sub("Evidence not required")
-          : sub("Evidence required · " + describe(d.promise.need))) +
         when("Requested", d.request.actor, d.request.at) +
         jsonBlock("Exact request", d) +
         (review.fromRow ? recordDetails(row) : "") +
@@ -1526,9 +1574,8 @@ function decisions(kind, rows, session, cover, fromRow = false) {
               return (
                 "<section><h3>" +
                 escape(x.id + " · " + personLabel(x.name)) +
-                "</h3><p>" +
-                escape(describe(packet.promise.text)) +
-                "</p>" +
+                "</h3>" +
+                promiseFields(packet.promise) +
                 when("Requested", packet.request.actor, packet.request.at) +
                 (kind === "evidence"
                   ? "<p>" + escape(packet.outcome + " · " + describe(packet.note)) + "</p>"

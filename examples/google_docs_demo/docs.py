@@ -116,6 +116,19 @@ def suggestions(obj):
     return isinstance(obj, list) and any(map(suggestions, obj))
 
 
+def blank(regions):
+    """Google keeps an empty header after its text is deleted. Anything else needs review."""
+    return all(
+        "paragraph" in block
+        and all(
+            not e.get("textRun", {"content": "?"})["content"].strip()
+            for e in block["paragraph"]["elements"]
+        )
+        for region in regions.values()
+        for block in region.get("content", [{}])
+    )
+
+
 @dataclass
 class Page:
     raw: dict
@@ -127,7 +140,7 @@ class Page:
         require(not suggestions(tab), "Resolve suggested edits before review")
         for field in ("headers", "footers", "footnotes", "positionedObjects", "inlineObjects"):
             require(
-                not tab.get(field),
+                not tab.get(field) or (field in ("headers", "footers") and blank(tab[field])),
                 f"Move all obligations into the document body and remove {field} before review.",
             )
         self.tab = tab["tabId"]

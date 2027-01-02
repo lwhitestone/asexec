@@ -24,6 +24,8 @@ def proposal(name):
                 id=f"P{i}",
                 commitment=f"{name} must {duty}.",
                 title=duty.capitalize(),
+                when="Before the run.",
+                why="Someone could get hurt.",
                 actors=[name],
                 clauses=[f"C{i}"],
                 evidence=need,
@@ -43,11 +45,16 @@ def proposal(name):
 
 def model_response(prompt, job, schema):
     if schema is board.DashboardProposal:
-        assert "standalone dashboard title" in prompt
+        assert "busy person who has never seen the plan" in prompt
         name = "Fake CEO" if "Fake CEO" in str(job["plan"]) else "Morgan Tester"
         return schema.model_validate(proposal(name))
+    if schema is board.Questions:
+        # The reader must judge the wording alone.
+        assert set(job) == {"promises"} and not any("clauses" in p for p in job["promises"])
+        return schema(questions=["Which alarm?"])
     if schema is reviews.EvidenceReview:
         return reviews.EvidenceReview(missing=[])
+    assert job["newcomer_questions"] == ["Which alarm?"]
     return board.DashboardRevision(
         unchanged=True,
         problem="",
@@ -381,7 +388,7 @@ def test_agent_review_streak_restarts(monkeypatch):
 
     def inspect(prompt, job, schema):
         verdict = model_response(prompt, job, schema)
-        if schema is board.DashboardProposal:
+        if schema is not board.DashboardRevision:
             return verdict
         attempts.append(job)
         if len(attempts) == 3:
@@ -1185,6 +1192,16 @@ def test_refresh_linked_doc_in_place(case):
     with pytest.raises(ValueError, match="already up to date"):
         t.app.execute(action, t.actor)
     assert t.r == old
+    # Writing the promises again is explicit. It keeps the old signed list in history.
+    assert t.app.execute(dict(action, redraft=True), t.actor) == t.rid
+    again = t.r
+    assert again["version"] == old["version"] + 1 and not again["promisesSigned"]
+    event = again["events"][-2]
+    assert event["kind"] == "updateSource" and event["actor"] == t.actor
+    assert event["before"]["P2"]["signers"][0]["evidenceReceipt"]
+    assert [p["text"] for p in again["rows"]] == [p["text"] for p in old["rows"]]
+    assert again["rows"][0]["text"].endswith("When: Before the run.\nWhy: Someone could get hurt.")
+    old = again
     t.doc += "\nC4 New condition."
     t.do("verifyPre")
     assert t.r["sourceChanged"]
@@ -1203,7 +1220,6 @@ def test_refresh_linked_doc_in_place(case):
     assert asked["kind"] == "request" and asked["automatic"]
     assert event["kind"] == "updateSource" and event["actor"] == t.actor
     assert event["previousSource"] == old["sourceText"] and event["source"] == t.doc
-    assert event["before"]["P2"]["signers"][0]["evidenceReceipt"]
     assert current["sources"]["C4"] == "C4 New condition."
     t.ask()
     assert t.decision("P1")

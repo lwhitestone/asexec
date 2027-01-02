@@ -549,6 +549,8 @@ def check(base, url):
             assert "2 of 3" in p.inner_text("#panelTitle")
             assert not p.is_visible(".review-list summary")
             assert p.is_visible(".review-card .source summary")
+            labels = p.locator(".review-card .promise-fields dt").all_inner_texts()
+            assert labels[-2:] == ["Proof", "When"] or labels == ["Do", "Proof", "When", "Why"]
             c("#reviewDetails > summary")
             c(".review-list summary")
             for letter in jump:

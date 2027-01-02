@@ -109,8 +109,23 @@ def read_plan(doc):
     return _live_plans.read(doc)
 
 
+PROMISE_RULES = Path(__file__).with_name("promises.md").read_text()
+
+
+READER = Path(__file__).with_name("reader.md").read_text()
+
+
+class Questions(policy.BaseModel):
+    """What someone who has not seen the plan could not follow."""
+
+    model_config = policy.ConfigDict(extra="forbid", strict=True)
+    questions: list[str]
+
+
 class TitledPromise(policy.Promise):
     title: str
+    when: str
+    why: str
 
 
 class DashboardProposal(policy.Proposal):
@@ -124,7 +139,7 @@ class DashboardRevision(reviews.Revision):
 def reviewed_proposal(plan, people=None):
     """Every pass is a new isolated model session. Preserve the review receipt."""
     instructions, inputs = policy.task(plan, commitments=True)
-    instructions += "\n" + drafts.TITLE_RULES
+    instructions += "\n" + PROMISE_RULES
     if people is not None:
         inputs["directory"] = [
             dict(name=n, titles=p["title"]) for n, p in people.items() if not p.get("displayName")
@@ -139,6 +154,9 @@ A job title alone does not name a person, even when the directory lists that tit
 Leave actors empty for that duty unless the plan itself says who holds the title.
 """
     proposal = policy.ask(instructions, inputs, DashboardProposal).model_dump()
+    # The drafter knows the plan, so it cannot tell what is unclear without it. This reader can.
+    shown = [{k: v for k, v in row.items() if k != "clauses"} for row in proposal["promises"]]
+    unclear = policy.ask(READER, dict(promises=shown), Questions).questions
 
     def review(current):
         verdict = policy.ask(
@@ -151,11 +169,19 @@ An overlap is a material error. Merge promises that share signers, timing and co
 the lower ID, cite all their sources and remove the other. A missing duty, limit, exception
 or record is also a material error. So is a promise drawn from a tutorial or sample lines
 when the document holds a full plan. Check both directions on every review.
+Wording a newcomer would misread, have to read twice or need the plan to understand is a
+material error. So is a line over 20 words, a filler reason or a fact in the wrong field.
+Fix those, but never swap one clear wording for another.
 Never invent a required signer. Where a duty is ambiguous, a review note
 is sufficient. Preserve stable IDs. New IDs must be unused P1 to P999
 with decimal digits only. Use unchanged=true, problem="" and empty edits
-when no material change is needed. Never sign or assert approval.""",
-            dict(inputs=inputs, candidate=current),
+when no material change is needed. Never sign or assert approval.
+newcomer_questions come from someone who read an earlier draft without the plan. Each marks wording
+that failed. Where the plan holds the answer, the candidate must now give it in plain words.
+Rewrite any phrase that still does not. Where only the author could answer, use the plainest
+wording that stays true to the plan, never invent the answer, and leave it. Once the wording is
+plain, an unanswered question needs no further change.""",
+            dict(inputs=inputs, candidate=current, newcomer_questions=unclear),
             DashboardRevision,
         )
         revised = reviews.revise(current, verdict, proposal_type=DashboardProposal)
@@ -164,7 +190,16 @@ when no material change is needed. Never sign or assert approval.""",
     with tempfile.TemporaryDirectory() as tmp:
         result = reviews._loop(Path(tmp), "proposal", proposal, review)
         receipt = json.loads((Path(tmp) / "reviews.jsonl").read_text())
-    return result, receipt
+    for row in result["promises"]:
+        row["commitment"] = worded(row)
+    return result, dict(receipt, output=digest(result))
+
+
+def worded(row):
+    """Every promise says what to do, when and why. The required proof stays in its own field."""
+    lines = [line.strip() for line in field(row["commitment"]).splitlines() if line.strip()]
+    when, why = (" ".join(field(row.pop(key)).split()) for key in ("when", "why"))
+    return "\n".join([*lines, "When: " + when, "Why: " + why])
 
 
 _ready = threading.local()
@@ -1110,7 +1145,10 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None, aut
             plan = source()
         require(plan.strip(), "Empty document.")
         if updating:
-            if digest(plan) == run["plan"]:
+            if a.get("redraft"):
+                # The plan is the same. Only the wording starts over. History keeps the old list.
+                require(follows_doc(run), "Promises are fixed once the run is recorded.")
+            elif digest(plan) == run["plan"]:
                 require(run.get("sourceChanged"), "Source already up to date. No changes made.")
                 run.pop("sourceChanged")
                 evaluate(run, people)
@@ -1140,6 +1178,8 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None, aut
             and len({r["id"] for r in rows}) == len(rows),
             "The agent must produce distinct IDs P1–P999.",
         )
+        # These checks read each promise as one line of a table.
+        flat = [dict(r, commitment=" ".join(r["commitment"].split())) for r in rows]
         run.update(
             plan=digest(plan),
             sourceText=plan,
@@ -1151,7 +1191,7 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None, aut
             + [
                 issue
                 for issue in policy.practice_issues(
-                    display_plan, rows, proposal, None, None, commitments=True
+                    display_plan, flat, dict(proposal, promises=flat), None, None, commitments=True
                 )
                 if not issue.endswith(" needs an authorized signer.")
             ]
@@ -1281,6 +1321,7 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None, aut
         return a["reason"]
     require(kind in ("add", "edit"), "Unknown action.")
     pid = p["id"] if kind == "edit" and p else "P" + str(run["nextId"])
+    title = field(a["title"], 100) if (a.get("title") or "").strip() else None
     row = make_row(
         pid,
         a["text"],
@@ -1291,8 +1332,20 @@ def mutate(run, a, actor, at, people, published, *, admin=False, check=None, aut
     )
     if run.get("sourceType") == "snapshot":
         require(all(c in run["sources"] for c in row["clauses"]), "Unknown source passage.")
+    if title:
+        row["summary"] = title
+    elif kind == "edit" and p and row["text"] == p["text"] and p.get("summary"):
+        row["summary"] = p["summary"]
     if kind == "edit":
-        require(p and specification(row) != specification(p), "Change the promise first.")
+        require(
+            p
+            and (specification(row) != specification(p) or row.get("summary") != p.get("summary")),
+            "Change the promise first.",
+        )
+        if specification(row) == specification(p):
+            # The title is a reading aid outside the signed text, so signatures still hold.
+            p["summary"] = row["summary"]
+            return field(a["reason"])
         remember(run, p, field(a["reason"]), at, row["text"])
         # Saving an edit always names a signer, so the import note no longer applies.
         run["review"] = [n for n in run["review"] if not n.startswith(pid + " has no signer.")]
@@ -1678,7 +1731,8 @@ class Board:
             if doc:
                 require(self.allowed_docs is None or doc in self.allowed_docs, "Not allowed.")
                 text = plans.original(read_plan(doc), state.get("published", {}).get(doc, []))
-                if a["kind"] == "updateSource" and digest(text) == run["plan"]:
+                same = a["kind"] == "updateSource" and digest(text) == run["plan"]
+                if same and not a.get("redraft"):
                     return None
             field(text, 100000)
             plan = display_source(text, people)[1]
@@ -2194,16 +2248,17 @@ class Board:
                         isinstance(clauses, list) and all(c in run["sources"] for c in clauses),
                         "Unknown source passage.",
                     )
-                    run["rows"].append(
-                        make_row(
-                            "P" + str(i),
-                            item["text"],
-                            item["phase"],
-                            item["names"],
-                            item.get("need"),
-                            clauses,
-                        )
+                    row = make_row(
+                        "P" + str(i),
+                        item["text"],
+                        item["phase"],
+                        item["names"],
+                        item.get("need"),
+                        clauses,
                     )
+                    if (item.get("title") or "").strip():
+                        row["summary"] = field(item["title"], 100)
+                    run["rows"].append(row)
                 run["nextId"] = len(entries) + 1
                 evaluate(run, roster(state))
             state["runs"].append(run)
@@ -2298,7 +2353,8 @@ class Board:
             evaluate(run, people)
             current = snapshots(run)
             ids = sorted(i for i in prior.keys() | current.keys() if prior.get(i) != current.get(i))
-            if kind == "updateSource" and source_history["previousPlan"] == run["plan"]:
+            restored = kind == "updateSource" and source_history["previousPlan"] == run["plan"]
+            if restored and not a.get("redraft"):
                 kind = "restoreSource"
                 source_history = {}
             if kind == "updateSource":

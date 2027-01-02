@@ -321,6 +321,16 @@ def example_cast(plan):
     return "Experiment risk plan: AI Evaluator" in plan and all(NAMES[a] in plan for a in ROLES)
 
 
+# Only the supplied example has these topics. Any other plan must not see them.
+EXAMPLE_GROUPS = """
+In the example, keep the fallback in P2–P5, the enforcement
+and route tests together in P5, monitoring, blocking, alerts and pauses in P7,
+coverage and handover in P9, stop and retest in P10, and BOTH change review and
+restart fixes and approvals together in P13 (C3 and C9). Keep one entry per
+matching topic.
+"""
+
+
 def task(plan, previous=None, proposed=None, *, people=None, commitments=False):
     job = dict(
         mode="change review" if previous else "extraction",
@@ -333,6 +343,7 @@ def task(plan, previous=None, proposed=None, *, people=None, commitments=False):
         topics={k: [v[0], v[2].split()] for k, v in TOPICS.items()},
     )
     flexible = commitments or bool(people) or profile(plan) == "unknown"
+    instructions = (HERE / ("extract.md" if flexible else "agent.md")).read_text()
     if flexible:
         job.pop("evidence_choices")
         job.pop("applicability")
@@ -340,6 +351,7 @@ def task(plan, previous=None, proposed=None, *, people=None, commitments=False):
         if not people and not commitments and example_cast(plan):
             # A rewritten example may retain the entire original cast and IDs.
             job["names"] = NAMES
+            instructions += EXAMPLE_GROUPS
         else:
             del job["topics"], job["roles"]
             if people:
@@ -358,7 +370,7 @@ def task(plan, previous=None, proposed=None, *, people=None, commitments=False):
             )
             for pid, (_, clauses, actors) in TOPICS.items()
         }
-    return (HERE / ("extract.md" if flexible else "agent.md")).read_text(), job
+    return instructions, job
 
 
 def agent(plan, previous=None, proposed=None, *, people=None, commitments=False):
@@ -486,7 +498,9 @@ def review_candidates(plan, response, people=None, *, authored=False, commitment
         covered.update(row.clauses)
         for field in [row.commitment, row.evidence, row.applies, *row.actors]:
             require(
-                field.strip() and not re.search(r"[|\x00-\x1f]", field) and len(field) < 500,
+                field.strip()
+                and not re.search(r"[|\x00-\x1f]", field)
+                and len(field) < (3000 if commitments else 500),
                 "Review malformed promise",
             )
         if not people:
