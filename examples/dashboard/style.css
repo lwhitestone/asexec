@@ -648,6 +648,17 @@ dialog[open] {
   font-size: 21px;
   height: 30px;
 }
+.walk {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.panelhead .walk button {
+  font-size: 15px;
+  padding: 0 8px;
+}
 .panelbody h3,
 .label {
   display: block;
@@ -1280,12 +1291,34 @@ nav button.current {
   background: #e1f7ef;
   color: #076b55;
 }
+.import-row .portrait i {
+  width: 16px;
+  height: 16px;
+  border: 2px solid #b3b8f4;
+  border-top-color: #363dd6;
+  border-radius: 50%;
+  animation: turn 1s linear infinite;
+}
+.import-row small {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.status.importing {
+  --tone: #363dd6;
+}
+table.importing td i {
+  display: block;
+  height: 12px;
+  border-radius: 6px;
+  background: #e8ebf4;
+}
 @keyframes turn {
   to {
     transform: rotate(360deg);
   }
 }
 @media (prefers-reduced-motion: reduce) {
+  .import-row .portrait i,
   .agent-progress i {
     animation: none;
   }

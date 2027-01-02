@@ -58,12 +58,139 @@ function evidenceNotice() {
     : "";
 }
 let linkedDocsEnabled = false;
+// Plans still being drafted. They show as placeholders until their promises are saved.
+let imports = [];
+const awaited = new Set();
+const drafts = new Map();
+const removedImports = new Set(JSON.parse(sessionStorage.getItem("asexec-removed-imports") || "[]"));
+const pendingImports = () => imports.filter((x) => !x.run);
+const wantedRun = () => new URLSearchParams(location.search).get("run");
+function noteImports(found = []) {
+  const key = (list) => JSON.stringify(list.map((x) => [x.id, x.run, x.error]));
+  const before = key(imports);
+  imports = found
+    .filter((x) => !removedImports.has(x.id))
+    .map((x) => ({ ...x, since: Date.now() - x.seconds * 1000 }));
+  for (const x of pendingImports()) if (!x.error) awaited.add(x.id);
+  return key(imports) !== before;
+}
+// Show finished imports without interrupting someone who has moved on to other work.
+async function syncImports(found) {
+  const changed = noteImports(found);
+  const ready = imports.filter((x) => x.run && awaited.delete(x.id));
+  if (ready.length) await loadBoard();
+  const shown = ready.find((x) => x.id === wantedRun() || x.run === active?.id);
+  if (shown) return showImported(shown.run);
+  if (ready.length) toast(ready.map((x) => x.title).join(", ") + " is ready");
+  if (changed && !active && !showingPeople()) openRun(wantedRun());
+}
+function showImported(run) {
+  openRun(run);
+  reviewBatch("promise");
+  completeAction({ kind: "addPlan" });
+}
+async function startImport(action) {
+  if (busy) return;
+  busy = true;
+  $("error").textContent = "";
+  const stop = agentProgress(action);
+  try {
+    const { job } = await api(
+      { operator, administrator, operationId: crypto.randomUUID(), ...action },
+      "/board",
+    );
+    drafts.set(job, action);
+    // A wrong link usually fails at once. Keep the form open just long enough to say so.
+    for (const wait of [60, 150, 300, 600]) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      const result = await api(null, "/job?id=" + job);
+      if (result.error) throw Error(result.error);
+      if (!result.done) continue;
+      await loadBoard(result.view);
+      drawer.close();
+      return showImported(result.run);
+    }
+    await loadBoard();
+    drawer.close();
+    openRun(job);
+  } catch (e) {
+    fail(e);
+  } finally {
+    stop();
+    busy = false;
+  }
+}
+const importTime = (x) => {
+  const seconds = Math.max(0, Math.floor((Date.now() - x.since) / 1000));
+  return Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+};
+function importPage(x) {
+  const heading = (headline, lines, tone, next) =>
+    '<div class="heading"><div class="title"><h1 class="clip">' +
+    escape(x.title) +
+    '</h1></div><section class="status ' +
+    tone +
+    '" role="status"><strong>' +
+    headline +
+    "</strong>" +
+    lines +
+    '</section><section class="workflow" aria-label="Next step">' +
+    next +
+    "</section></div>";
+  if (x.error) {
+    main.innerHTML =
+      heading(
+        "Import failed",
+        "<span>" + escape(x.error) + "</span><span>Nothing was saved.</span>",
+        "failed",
+        '<div class="actions">' +
+          button("retryImport", "Try again", "primary") +
+          button("removeImport", "Remove") +
+          "</div>",
+      );
+    $("retryImport").onclick = () => {
+      addDocument();
+      const draft = drafts.get(x.id);
+      $("docName").value = x.title;
+      $("docURL").value = draft?.url || draft?.source || "";
+      $("docURL").dispatchEvent(new Event("input"));
+    };
+    $("removeImport").onclick = () => {
+      removedImports.add(x.id);
+      sessionStorage.setItem("asexec-removed-imports", JSON.stringify([...removedImports]));
+      imports = imports.filter((other) => other.id !== x.id);
+      openRun();
+    };
+    return;
+  }
+  main.innerHTML =
+    heading(
+      "Importing promises…",
+      "<span>You can leave this page. It keeps working.</span>",
+      "importing",
+      '<span class="next-label">Nothing for you to do</span><span>Your promises appear below when they are ready.</span>',
+    ) +
+    '<div class="box"><div class="agent-progress"><i></i><span>Working on the promises. Usually under 2 minutes, up to 10 for longer plans.</span><small data-import="' +
+    escape(x.id) +
+    '" aria-hidden="true">' +
+    importTime(x) +
+    '</small></div><table class="importing" aria-hidden="true"><tbody>' +
+    "<tr><td><i></i></td><td><i></i></td><td><i></i></td></tr>".repeat(4) +
+    "</tbody></table></div>";
+}
+setInterval(() => {
+  for (const clock of document.querySelectorAll("[data-import]")) {
+    const x = imports.find((other) => other.id === clock.dataset.import);
+    if (x) clock.textContent = importTime(x);
+  }
+}, 1000);
 async function loadBoard(view) {
   const data = view || (await api(null, "/board"));
   if (teamGateway) {
     operator = data.authenticatedName;
     linkedDocsEnabled = !!data.linkedDocsEnabled;
     administrator = true;
+    noteImports(data.imports);
   }
   runs = data.runs;
   directoryUsers = data.people;
@@ -379,7 +506,7 @@ function addDocument() {
         return fail(Error(linkedDocsEnabled ? "Paste a Google Doc link." : "Paste the plan text."));
       if (url && !linkedDocsEnabled)
         return fail(Error("Google Doc links are off on this gateway. Paste the plan text."));
-      return dispatch({ kind: "addPlan", title, ...(url ? { url } : { source }) });
+      return startImport({ kind: "addPlan", title, ...(url ? { url } : { source }) });
     };
     matchDocument();
     $("docName").focus();
@@ -1291,10 +1418,8 @@ function decisions(kind, rows, session, cover, fromRow = false) {
     ? "Sign for " + cover.name
     : current
       ? (kind === "evidence" ? "Evidence" : noun[0].toUpperCase() + noun.slice(1)) +
-        " " +
-        (review.cursor + 1) +
-        " of " +
-        total
+        // Opened from the list, the arrows already show the place in the list.
+        (review.fromRow ? "" : " " + (review.cursor + 1) + " of " + total)
       : finished
         ? "Review summary"
         : "Pending signatures";
@@ -1456,6 +1581,7 @@ function decisions(kind, rows, session, cover, fromRow = false) {
       (b) => (b.onclick = () => decisions(kind, rows, null, pending[Number(b.dataset.cover)])),
     );
   if ($("backPending")) $("backPending").onclick = () => decisions(kind, rows);
+  if (current && review.fromRow && !cover) walk(current.id);
   fitSource();
   const scoped = () => active.rows.filter((p) => review.ids.includes(p.id));
   if (current) bindRecord(row, () => decisions(kind, scoped(), review, cover));
@@ -1655,8 +1781,13 @@ if (managed)
           "The workspace changed. Copy any draft you want to keep, then close this window to see updates.";
         drawer.querySelector(".panelhead").after(notice);
       }
+      const typing = document.activeElement?.matches("input,select");
+      if (teamGateway && !data.offline && !busy && !drawer.open && !typing) {
+        await syncImports(data.imports);
+        if (drawer.open) return;
+      }
       if (
-        (data.revision !== boardRevision || !main.querySelector("table")) &&
+        (data.revision !== boardRevision || !main.querySelector("table, #retryImport")) &&
         !busy &&
         !drawer.open
       ) {

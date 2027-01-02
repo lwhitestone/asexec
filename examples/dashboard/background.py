@@ -31,7 +31,7 @@ class Jobs:
         self.lock = threading.Lock()
         self.jobs = {}
 
-    def start(self, account, action, work):
+    def start(self, account, action, work, owner=None):
         key = digest([account, action["operationId"]])
         with self.lock:
             # Forget old results. The register still recognises their operation IDs.
@@ -42,7 +42,9 @@ class Jobs:
                 require(job["action"] == action, "Operation ID already used for different data.")
                 return key, job["future"]
             future = Future()
-            self.jobs[key] = dict(action=action, future=future, account=account)
+            self.jobs[key] = dict(
+                action=action, future=future, account=account, owner=owner, began=time.time()
+            )
 
         def run():
             try:
@@ -62,6 +64,36 @@ class Jobs:
             "The gateway restarted before the promises were saved. Try again.",
         )
         return job["future"]
+
+    def imports(self, owner):
+        """New plans being drafted, so every dashboard can show them before they are saved.
+
+        The whole team sees a running or finished import. Only its owner sees a failure.
+        """
+        with self.lock:
+            jobs = [(k, j) for k, j in self.jobs.items() if j["action"].get("kind") == "addPlan"]
+        found = []
+        for key, job in jobs:
+            item = dict(
+                id=key,
+                title=str(job["action"].get("title", "")).strip()[:160] or "New plan",
+                seconds=int(time.time() - job["began"]),
+            )
+            if job["future"].done():
+                failure = job["future"].exception()
+                if failure and job["owner"] != owner:
+                    continue
+                item.update(
+                    dict(run=job["future"].result())
+                    if not failure
+                    else dict(
+                        error=str(failure)
+                        if isinstance(failure, RuleError)
+                        else "Could not confirm. Reload and check history."
+                    )
+                )
+            found.append(item)
+        return found
 
 
 class DocWatcher:

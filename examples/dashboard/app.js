@@ -188,7 +188,7 @@ async function refresh() {
         ? JSON.parse(localStorage.getItem("asexec-v2") || "null") || structuredClone(preview)
         : await api();
     if (!preview && !managed) directoryUsers = await api(null, "/people").catch(() => []);
-    if (!showingPeople()) openRun(active?.id || new URLSearchParams(location.search).get("run"));
+    if (!showingPeople()) openRun(active?.id || wantedRun());
   } catch (e) {
     syncState(false);
     runs = [];
@@ -202,19 +202,23 @@ async function refresh() {
   }
 }
 function openRun(id) {
-  active = runs.find((r) => r.id === id);
+  const draft = imports.find((x) => x.id === id);
+  active = runs.find((r) => r.id === (draft?.run || id));
+  const waiting = !active && draft && !draft.run;
   if (managed)
     history.replaceState(
       null,
       "",
-      location.pathname + (active ? "?run=" + encodeURIComponent(active.id) : ""),
+      location.pathname +
+        (active || waiting ? "?run=" + encodeURIComponent(active?.id || id) : ""),
     );
   filter = "all";
   selection = 0;
-  $("crumb").textContent = active?.title || "";
+  $("crumb").textContent = active?.title || (waiting ? draft.title : "");
   $("crumb").className = "clip";
-  main.className = active ? "" : "list";
+  main.className = active || waiting ? "" : "list";
   if (active) detail();
+  else if (waiting) importPage(draft);
   else portfolio();
   window.scrollTo(0, 0);
 }
@@ -323,11 +327,11 @@ function portfolio() {
   });
   const items = Object.entries(stages).map(([key, label], i) => [
     label,
-    count(kept, (r) => stage(r) === key),
+    count(kept, (r) => stage(r) === key) + (key === "review" ? pendingImports().length : 0),
     ["var(--todo)", "#087450", "var(--todo)", "#087450"][i],
   ]);
   main.innerHTML = `
-        <h1>Experiments (${kept.length})</h1><p class="sub">${managed ? "Open an experiment and click the blue button. For a new experiment, choose Add plan." : "Each experiment counts once, under its current stage."} All times UTC.</p>
+        <h1>Experiments (${kept.length + pendingImports().length})</h1><p class="sub">${managed ? "Open an experiment and click the blue button. For a new experiment, choose Add plan." : "Each experiment counts once, under its current stage."} All times UTC.</p>
         <div class="stats">${items.map(([name, n, color]) => `<div class="stat"><div class="flex"><span class="dot" style="background:${color}"></span>${name}</div><strong>${n}</strong></div>`).join("")}</div>
         <div class="box"><div class="tools"><h2>All runs</h2><div class="actions">${search}
         <select id="scope" aria-label="Filter runs"><option value="all">All stages</option>${Object.entries(
@@ -340,9 +344,21 @@ function portfolio() {
         </colgroup><thead><tr>${sortHeaders(runColumns, runSort)}<th></th></tr></thead><tbody id="body"></tbody></table></div></div>
         <div class="caption">Before the run, sign every promise and verify the required evidence. After the run, record the finish time and verify the remaining evidence.</div>`;
   if ($("newDoc")) $("newDoc").onclick = addDocument;
+  const drafting = (q) =>
+    !["all", "review"].includes($("scope").value)
+      ? []
+      : pendingImports()
+          .filter((x) => x.title.toLowerCase().includes(q))
+          .map(
+            (x) =>
+              `<tr tabindex="0" data-id="${escape(x.id)}" class="import-row"><td><div class="flex"><div class="portrait">${x.error ? "!" : "<i></i>"}</div>
+        <div class="clip"><div class="name">${escape(x.title)}</div>${sub(x.error ? "Click to see why or try again" : "The promises appear here when they are ready")}</div></div></td>
+        <td>${pill(x.error ? "bad" : "wait", x.error ? "Import failed" : stages.review)}</td><td colspan="4">${x.error ? "" : `Importing promises… <small data-import="${escape(x.id)}" aria-hidden="true">${importTime(x)}</small>`}</td><td class="arrow">›</td></tr>`,
+          );
   const update = bindTable(
-    (q) =>
-      entries
+    (q) => [
+      ...drafting(q),
+      ...entries
         .filter(({ run: r }) => {
           const scope = $("scope").value;
           return (
@@ -365,6 +381,7 @@ function portfolio() {
         <td>${n} / ${r.rows.length}<div class="bar"><div style="width:${(100 * n) / (r.rows.length || 1)}%"></div></div></td>
         <td>${date(r.read)}${r.finished ? sub("End " + date(r.finished)) : ""}</td><td class="arrow">›</td></tr>`;
         }),
+    ],
     openRun,
   );
   $("scope").onchange = () => {
@@ -879,7 +896,7 @@ function mapKeys(panelScope) {
   const available = [...scope.querySelectorAll(controls)].filter(
     (el) =>
       !el.hidden &&
-      !el.closest("[hidden]") &&
+      !el.closest("[hidden], .walk") &&
       (panelScope || !drawer.contains(el)) &&
       el.getAttribute("aria-disabled") !== "true",
   );
@@ -1343,6 +1360,29 @@ function editControls(p, showDelete = true) {
     ? (showDelete ? button("remove", "Delete…", "danger") : "") + button("edit", "Edit")
     : "";
 }
+// Step through the promises in the order, filter and search the list shows right now.
+function walk(id) {
+  const ids = [...main.querySelectorAll("tr[data-id]")].map((tr) => tr.dataset.id);
+  const at = ids.indexOf(id);
+  if (at < 0 || ids.length < 2) return;
+  markSelection(at, true);
+  const nav = document.createElement("span");
+  nav.className = "walk";
+  nav.innerHTML =
+    '<button id="previousPromise" aria-label="Previous promise" aria-keyshortcuts="ArrowLeft" title="Previous promise (←)">←</button><small>' +
+    (at + 1) +
+    " of " +
+    ids.length +
+    '</small><button id="nextPromise" aria-label="Next promise" aria-keyshortcuts="ArrowRight" title="Next promise (→)">→</button>';
+  drawer.querySelector(".panelhead .space").after(nav);
+  for (const [name, to] of [
+    ["previousPromise", ids[at - 1]],
+    ["nextPromise", ids[at + 1]],
+  ]) {
+    $(name).disabled = !to;
+    $(name).onclick = () => inspect(active.rows.find((p) => p.id === to));
+  }
+}
 function inspect(p) {
   const draft = latestDraft(active)?.items.find((item) => item.id === p.id);
   const editable = (active.editable || active.imported) && !p.deletion;
@@ -1415,6 +1455,7 @@ function inspect(p) {
           : ""),
     false,
   );
+  walk(p.id);
   fitSource();
   if ($("reviewDecision"))
     $("reviewDecision").onclick = () => {
@@ -1653,6 +1694,7 @@ function markSelection(n, scroll = false) {
 }
 const commands = {
   "↑ / ↓": "Select previous or next row",
+  "← / →": "Previous or next promise, when one is open",
   "0–4": "Experiment stage filter",
   "Home / End": "First or last row",
   Enter: "Open row or activate focused control",
@@ -1740,6 +1782,12 @@ document.addEventListener("keydown", (e) => {
       document.activeElement.id === "close"
     ) {
       e.preventDefault();
+      return;
+    }
+    const step = { arrowleft: "previousPromise", arrowright: "nextPromise" }[key];
+    if (step && $(step)) {
+      e.preventDefault();
+      $(step).click();
       return;
     }
     if (e.repeat) return;

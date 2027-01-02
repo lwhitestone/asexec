@@ -101,6 +101,8 @@ def check(base, url):
                 for (const el of scope.querySelectorAll(sel)){
                     if(el.getAttribute("aria-disabled")==="true" ||
                        el.disabled || !el.getClientRects().length) continue;
+                    // These two use the arrow keys, so they have no letter.
+                    if(el.closest(".walk")) continue;
                     const label=el.labels?.[0]||el;
                     const key=el.dataset.mnemonic;
                     if(!key || bindings.get(key)!==el || seen.has(key) ||
@@ -170,9 +172,16 @@ def check(base, url):
         def review_each(n, forward=None):
             for i in range(n):
                 w("#approveOne")
-                assert str(i + 1) + " of " + str(n) in p.inner_text("#panelTitle")
+                title = p.inner_text("#panelTitle")
+                # A promise opened from the list shows its place there beside the arrows.
+                listed = p.locator(".walk").count()
+                assert listed or f"{i + 1} of {n}" in title
                 c("#approveOne")
-                if i + 1 < n:
+                if i + 1 < n and listed:
+                    p.wait_for_function(
+                        "(t) => $('panelTitle')?.innerText !== t && $('approveOne')", arg=title
+                    )
+                elif i + 1 < n:
                     w(f'#panelTitle:has-text("{i + 2} of {n}")')
             if forward:
                 w("#noteP2")

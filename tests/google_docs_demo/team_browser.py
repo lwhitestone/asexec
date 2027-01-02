@@ -29,8 +29,108 @@ def serve_fixture():
 
     source = Path(sys.argv.pop(1))
     board.read_plan = lambda doc: source.read_text()
-    policy.ask = model_response
+
+    def ask(*args, **kw):
+        # The test holds or fails one draft by creating a file.
+        while source.with_name("hold").exists():
+            time.sleep(0.05)
+        policy.require(not source.with_name("fail").exists(), "The agent is not signed in.")
+        return model_response(*args, **kw)
+
+    policy.ask = ask
     team.main()
+
+
+async def arrows(page):
+    """Left and right follow the list as it is sorted and filtered, and stop at its ends."""
+    listed = "[...main.querySelectorAll('tr[data-id]')].map((tr) => tr.dataset.id)"
+    seen = set()
+    for setup in (None, '[data-sort="promise"]', '[data-sort="promise"]', '[data-filter="before"]'):
+        if setup:
+            await page.click(setup)
+        order = await page.evaluate(listed)
+        seen.add(tuple(order))
+        await page.click(f'tr[data-id="{order[0]}"]')
+        if len(order) == 1:
+            assert not await page.locator(".walk").count()
+            await page.click("#close")
+            continue
+        path = [*range(len(order)), len(order) - 1, *reversed(range(len(order) - 1)), 0]
+        for n, at in enumerate(path):
+            if n:
+                forward = n <= len(order)
+                await page.keyboard.press("ArrowRight" if forward else "ArrowLeft")
+            title = await page.inner_text("#panelTitle")
+            assert title.endswith(order[at]), (setup, order, n, title)
+            assert await page.inner_text(".walk small") == f"{at + 1} of {len(order)}"
+            assert await page.locator("tr.picked").get_attribute("data-id") == order[at]
+        assert await page.is_disabled("#previousPromise")
+        await page.click("#nextPromise")
+        assert (await page.inner_text("#panelTitle")).endswith(order[1])
+        await page.click("#close")
+    assert len(seen) > 2, seen
+
+
+async def placeholder(root, page, call):
+    """A slow import shows at once, survives leaving and reloading, and never blocks the page."""
+    hold, fail = root / "hold", root / "fail"
+
+    async def add(title):
+        await page.click("#home")
+        await page.click("#newDoc")
+        await page.fill("#docName", title)
+        await page.fill("#docURL", "C1 Fake CEO signs.\nC2 Check the alarm.\nC3 Report.")
+        await page.click("#extractPlan")
+        await page.locator(".status.importing").wait_for()
+        assert not await page.locator("dialog[open]").count()
+
+    hold.touch()
+    await add("Slow plan")
+    assert "up to 10 for longer plans" in await page.inner_text("main")
+    await page.reload()
+    await page.locator(".status.importing").wait_for()
+    # Other work continues, and the list counts the plan under its stage.
+    await page.click("#home")
+    row = page.locator(".import-row", has_text="Slow plan")
+    assert "Work needed before run" in await row.inner_text()
+    await page.select_option("#scope", "pre")
+    assert not await row.count()
+    await page.select_option("#scope", "review")
+    await row.click()
+    await page.locator(".status.importing").wait_for()
+    assert (await call("list_experiments"))["importing"] == ["Slow plan"]
+    hold.unlink()
+    # The same page turns into the experiment.
+    await page.wait_for_selector("#openSigning")
+    assert await page.evaluate("active.title + active.rows.length") == "Slow plan3"
+    await page.click("#close")
+    await arrows(page)
+    assert (await call("list_experiments"))["importing"] == []
+    # Someone who moved on gets a message and keeps their page.
+    hold.touch()
+    await add("Second plan")
+    await page.click("#home")
+    hold.unlink()
+    await page.locator("#toast", has_text="Second plan is ready").wait_for()
+    await page.locator("tr[data-id]:not(.import-row)", has_text="Second plan").wait_for()
+    assert not await page.locator("dialog[open], .import-row").count()
+    # A failure says why and keeps the plan for another try.
+    hold.touch()
+    await add("Third plan")
+    fail.touch()
+    hold.unlink()
+    await page.locator(".status.failed", has_text="Import failed").wait_for()
+    fail.unlink()
+    await page.click("#retryImport")
+    assert "Check the alarm" in await page.input_value("#docURL")
+    await page.click("#extractPlan")
+    await page.wait_for_selector("#openSigning")
+    await page.click("#close")
+    await page.click("#home")
+    await page.locator(".import-row", has_text="Third plan").click()
+    await page.click("#removeImport")
+    await page.locator("h1", has_text="Experiments (").wait_for()
+    assert not await page.locator(".import-row").count()
 
 
 async def check(root, command, url, account):
@@ -329,6 +429,7 @@ async def check(root, command, url, account):
             assert await page.evaluate("active.rows.length") == 3
             assert await page.evaluate("active.rows.every((p) => p.promiseRequest)")
             await page.click("#close")
+        await placeholder(root, page, call)
         # Exercise the URL-only action through real MCP and watch the open browser.
         source = root / "source.txt"
         text = "C1 Fake CEO signs.\nC2 Check the alarm.\nC3 Report anomalies."

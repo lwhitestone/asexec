@@ -98,6 +98,7 @@ class Gateway:
         view = self.board.view(person.account, committed=committed)
         view["authenticatedName"] = person.name
         view["linkedDocsEnabled"] = self.docs is None or bool(self.docs)
+        view["imports"] = self.jobs.imports(person.account)
         for run in view["runs"]:
             run["sourceStatus"] = self.watcher.describe(run)
         return view
@@ -109,7 +110,7 @@ class Gateway:
             "Use one operation ID per action.",
         )
         work = lambda: self.change(person, action, channel)  # noqa: E731
-        return self.jobs.start(person.account + channel, action, work)
+        return self.jobs.start(person.account + channel, action, work, person.account)
 
     def job(self, person, key):
         future = self.jobs.find(person.account + "team browser", key)
@@ -195,6 +196,9 @@ class Gateway:
                 if name == "list_experiments":
                     return {
                         "revision": view["revision"],
+                        "importing": [
+                            i["title"] for i in view["imports"] if not i.keys() & {"run", "error"}
+                        ],
                         "experiments": [
                             {
                                 k: r.get(k)
@@ -494,7 +498,12 @@ class Gateway:
             except Exception:
                 return JSONResponse({"offline": True, "revision": None}, headers=self.headers)
             return JSONResponse(
-                {"revision": json.loads(raw)["revision"], "offline": False}, headers=self.headers
+                {
+                    "revision": json.loads(raw)["revision"],
+                    "offline": False,
+                    "imports": self.jobs.imports(request.state.person.account),
+                },
+                headers=self.headers,
             )
 
         @mcp.custom_route("/board", methods=["GET", "POST"])
