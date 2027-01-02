@@ -184,6 +184,21 @@ beta and has contract tests. Check live create, update, readback and recovery
 with disposable records before relying on it. Anthropic limits one memory to 100 kB, which
 is lower than the gateway's own limit. Larger saves fail.
 
+### Keys and people
+
+**On your own computer** (`scripts/claude.sh` or `scripts/practice.sh`), add a person with
+**People & keys → Add person**, or ask your agent. Give a name and title. AsExec makes their
+signing key in a private folder (`~/.asexec/people` for Claude Code) and they can sign at once.
+The key never reaches the browser, the register or an agent. Only that person's own click in
+the dashboard uses it. An agent cannot sign with it. Back this folder up like a password.
+
+**To act as someone else in practice**, click your name at the top right and pick a fake person.
+Each switch is recorded. Real people cannot be picked.
+
+**In a real team** nobody switches. Each person signs in with their own access code on their
+own computer. A shared gateway holds no signing keys, so there each person still picks their
+key file when they sign. The file is read in their browser and is not uploaded.
+
 ### Invite the team
 
 For each person, use their registered signing name. Issue a distinct code

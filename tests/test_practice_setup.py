@@ -57,6 +57,7 @@ def test_first_start_and_restart(tmp_path):
             ".practice",
             "agent.code",
             "browser.code",
+            "people",
             "register",
         }
         assert [p.name for p in base.parent.iterdir()] == ["stop-practice"]

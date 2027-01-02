@@ -8,7 +8,8 @@ import os
 import re
 import secrets
 import time
-from collections import deque
+import uuid
+from collections import OrderedDict, deque
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
@@ -21,6 +22,7 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
+from asexec import keys
 from examples.google_docs_demo import records
 from examples.google_docs_demo.policy import RuleError, require
 
@@ -31,6 +33,7 @@ from .actions import SCHEMAS
 from .background import ANSWER_SECONDS, SLOW, DocWatcher, Jobs
 from .board import Board, doc_id, lookup
 from .screens import Screen, screen, signing_packet
+from .sign import sign
 
 MAX_BODY = 180000
 ACTIONS = frozenset(
@@ -58,7 +61,9 @@ autocomplete=current-password maxlength=100></label>
 
 
 class Gateway:
-    def __init__(self, root, origin, issuer=None, public_key=None, docs=(), any_doc=False):
+    def __init__(
+        self, root, origin, issuer=None, public_key=None, docs=(), any_doc=False, keys=None
+    ):
         self.board = Board(root)
         # None means every Doc the host account can open. Only for a gateway on this computer.
         self.docs = None if any_doc else frozenset(docs)
@@ -74,6 +79,16 @@ class Gateway:
             not any_doc or self.url.hostname in ("127.0.0.1", "localhost"),
             "Use --allow-doc for each document on a shared gateway.",
         )
+        own = self.url.hostname in ("127.0.0.1", "localhost")
+        require(not keys or own, "Keep signing keys off a shared gateway.")
+        self.keys = Path(keys) if keys else None
+        require(
+            not self.keys or (self.keys.is_dir() and not self.keys.stat().st_mode & 0o077),
+            "Use a private key folder that only you can open.",
+        )
+        # Anyone at this computer already holds the fake keys. A shared gateway has real people.
+        self.switching = own and (Path(root) / "fake-signers").is_dir()
+        self.signed = OrderedDict()
         self.secure = self.url.scheme == "https"
         self.board.link = origin
         self.cookie = "__Host-asexec" if self.secure else "asexec_session"
@@ -99,9 +114,84 @@ class Gateway:
         view["authenticatedName"] = person.name
         view["linkedDocsEnabled"] = self.docs is None or bool(self.docs)
         view["imports"] = self.jobs.imports(person.account)
+        view["keysHere"] = bool(self.keys)
+        view["localKey"] = bool(self.local_key(person, view["people"]))
+        view["switching"] = self.switching
         for run in view["runs"]:
             run["sourceStatus"] = self.watcher.describe(run)
         return view
+
+    def local_key(self, person, people):
+        """Find this person's own key file on this computer, by its public half."""
+        mine = next(
+            (p for p in people if p["name"] == person.name and p["status"] == "Approved"), None
+        )
+        return self.key_file(mine["keyid"]) if mine else None
+
+    def key_file(self, keyid):
+        for public in sorted(self.keys.glob("*.key.pub")) if self.keys else ():
+            secret = public.with_suffix("")
+            try:
+                found = json.loads(public.read_text())["keyid"] == keyid
+                if found and not secret.is_symlink() and not secret.stat().st_mode & 0o077:
+                    return secret
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+        return None
+
+    def set_up_person(self, person, data, channel):
+        """Add or change a person. Their key is made and kept on this computer.
+
+        A key made here needs no separate check of its ID, so the person can sign at once."""
+        kind = data["kind"]
+        if kind != "editPerson" and not data.get("file"):
+            fakes = self.board.view(person.account)["demoPeople"]
+            require(
+                data.get("keyid") not in [p["keyid"] for p in fakes],
+                "Fake people already have keys.",
+            )
+            slug = re.sub(r"[^a-z0-9]+", "-", str(data.get("name") or "person").lower())[:40]
+            # Named after the operation, so a retry finds the same key.
+            mark = hashlib.sha256(data["operationId"].encode()).hexdigest()[:12]
+            path = self.keys / f"{slug.strip('-') or 'person'}-{mark}.key"
+            if not path.exists():
+                keys.save(keys.generate()[0], str(path))
+            data = dict(data, file=json.loads(Path(f"{path}.pub").read_text()))
+            if kind == "upload":
+                data.update(enroll=True, revision=0)
+        result = self.board.execute(data, person.account, admin=True, channel=channel)
+        keyid = data["file"]["keyid"] if data.get("file") else data.get("keyid")
+        people = self.board.view(person.account)["people"]
+        added = next((p for p in people if p["keyid"] == keyid and p["status"] == "Pending"), None)
+        if added and self.key_file(keyid):
+            ready = {k: added[k] for k in ("name", "title", "status", "revision", "keyid")}
+            ready.update(
+                kind="approveKey",
+                operationId=data["operationId"] + "-ready",
+                operator=person.name,
+                confirmedId=keyid,
+            )
+            self.board.execute(ready, person.account, admin=True, channel=channel)
+        return result
+
+    def sign_here(self, person, action, channel):
+        """Sign one reviewed request with the key on this computer, after a click in the browser.
+
+        The key never reaches the browser, the register or an agent. The board then checks the
+        signature and the exact request, as for a decision signed anywhere else."""
+        require(channel == "team browser", "Only you can sign with your key, in the dashboard.")
+        choice = action.pop("localChoice")
+        require(isinstance(choice, dict) and "decisions" not in action, "Choose one decision.")
+        key = action.get("operationId")
+        if key not in self.signed:
+            people = self.board.view(person.account)["people"]
+            path = self.local_key(person, people)
+            require(path, "Your key is not on this computer.")
+            require(choice.get("decision") in ("approve", "decline"), "Choose approve or decline.")
+            self.signed[key] = sign(choice["payload"], path, choice["decision"])
+            if len(self.signed) > 200:
+                self.signed.popitem(last=False)
+        return dict(action, decisions=[self.signed[key]])
 
     def start(self, person, action, channel):
         """Run a slow action in the background. Repeating its operation ID joins it."""
@@ -149,6 +239,10 @@ class Gateway:
         # The session determines both identity and authority. Never accept either from JSON.
         data = dict(action, operator=person.name)
         data.pop("administrator", None)
+        if data["kind"] == "decide" and "localChoice" in data:
+            data = self.sign_here(person, data, channel)
+        if self.keys and data["kind"] in ("upload", "replaceKey", "editPerson"):
+            return self.set_up_person(person, data, channel)
         return self.board.execute(data, person.account, admin=True, channel=channel)
 
     def dashboard(self, person, action):
@@ -482,6 +576,40 @@ class Gateway:
             )
             return response
 
+        @mcp.custom_route("/switch", methods=["GET", "POST"])
+        async def switch(request):
+            """Practice only. The browser session changes person. Access codes stay as they are."""
+            session = request.cookies.get(self.cookie, "")
+            person = request.state.person
+            if not self.switching:
+                return JSONResponse({"people": []}, headers=self.headers)
+            home = await to_thread.run_sync(self.access.home, session)
+            view = await to_thread.run_sync(self.board.view, person.account)
+            fakes = [p["name"] for p in view["demoPeople"]]
+            if request.method == "GET":
+                names = list(dict.fromkeys([home.name, *fakes])) if home else fakes
+                return JSONResponse({"people": names}, headers=self.headers)
+            if request.headers.get("x-asexec") != "dashboard":
+                return Response(status_code=403)
+            try:
+                name = (await request.json())["name"]
+                await to_thread.run_sync(self.access.switch, session, name, fakes)
+            except (ValueError, KeyError, TypeError):
+                return JSONResponse(
+                    {"error": "Choose yourself or a fake person."}, 409, headers=self.headers
+                )
+            note = dict(
+                kind="activity",
+                operationId=uuid.uuid4().hex,
+                operator=person.name,
+                description=f"Switched from {person.name} to {name}"
+                + (f" · signed in as {home.name}" if home.name != person.name else ""),
+            )
+            await to_thread.run_sync(
+                lambda: self.board.execute(note, person.account, admin=True, channel="team browser")
+            )
+            return JSONResponse({}, headers=self.headers)
+
         @mcp.custom_route("/logout", methods=["POST"])
         async def logout(request):
             await to_thread.run_sync(self.access.logout, request.cookies.get(self.cookie, ""))
@@ -726,8 +854,11 @@ TOOLS = {
             "deletePerson",
         ),
         (
-            "Use current name, title, revision and keyid. For upload include file "
-            "with the public JSON. Confirm key ID using confirmedId for approval."
+            "To add a person on a gateway on this computer, use upload with revision 0, name and "
+            "title only. AsExec makes their signing key there and they can sign at once. For "
+            "other actions use the current name, title, revision, status and keyid. On a shared "
+            "gateway, upload also needs file with the public JSON and enroll=true, then "
+            "approveKey with confirmedId."
         ),
     ),
 }
@@ -770,6 +901,11 @@ def main():
         "--allow-any-doc",
         action="store_true",
         help="allow every Google Doc the host account can open (this computer only)",
+    )
+    serve.add_argument(
+        "--keys",
+        type=Path,
+        help="private folder with your own signing keys (this computer only)",
     )
     args = parser.parse_args()
     os.umask(0o077)
@@ -856,7 +992,13 @@ def main():
     if args.command == "serve":
         origin = args.origin or f"http://127.0.0.1:{args.port}"
         gateway = Gateway(
-            root, origin, args.issuer, args.public_key, args.allow_doc, args.allow_any_doc
+            root,
+            origin,
+            args.issuer,
+            args.public_key,
+            args.allow_doc,
+            args.allow_any_doc,
+            args.keys,
         )
         gateway.board.view()
         gateway.watcher.start()

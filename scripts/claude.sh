@@ -9,6 +9,8 @@ base="${ASEXEC_HOME:-$HOME/.asexec/claude}"
 port="${ASEXEC_PORT:-8788}"
 key="$HOME/.asexec/host/anthropic.token"
 workspace="$base/register"
+# Your own signing keys. The dashboard signs with them here, so you never choose a file.
+people="${ASEXEC_KEYS:-$(dirname "$base")/people}"
 url="http://127.0.0.1:$port"
 team() {
     uv run --locked --extra team python -m examples.dashboard.team --workspace "$workspace" "$@"
@@ -90,10 +92,11 @@ print(json.dumps(dict(type="http", url=sys.argv[1], headersHelper=shlex.join(sys
         ! curl -s -o /dev/null "$url/" || fail "Port $port is used by another program."
         # Install exactly what this version of the checkout needs before starting it.
         uv sync --locked --inexact --extra team --quiet
+        mkdir -p -m 700 "$people"
         # Claude drafts promises. Google Doc links are read with the signed-in Codex Drive app.
         ASEXEC_REVIEWER=claude nohup env -u CLAUDECODE -u CLAUDE_EFFORT \
             .venv/bin/python -m examples.dashboard.team --workspace "$workspace" \
-            serve --port "$port" --allow-any-doc >"$base/server.log" 2>&1 </dev/null &
+            serve --port "$port" --allow-any-doc --keys "$people" >"$base/server.log" 2>&1 </dev/null &
         echo $! >"$base/server.pid"
         version >"$base/server.version"
         for _ in $(seq 60); do

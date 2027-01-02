@@ -69,6 +69,8 @@ class Access:
                 WHERE revoked IS NULL;
               CREATE TABLE IF NOT EXISTS session(
                 credential TEXT PRIMARY KEY, account TEXT NOT NULL, expires INTEGER NOT NULL);
+              CREATE TABLE IF NOT EXISTS switched(
+                credential TEXT PRIMARY KEY, home TEXT NOT NULL);
               CREATE TABLE IF NOT EXISTS journal(
                 seq INTEGER PRIMARY KEY, at INTEGER NOT NULL, account TEXT, action TEXT NOT NULL);
             """)
@@ -119,7 +121,11 @@ class Access:
                 "UPDATE member SET revoked=? WHERE account=? AND revoked IS NULL", (now, account)
             ).rowcount:
                 raise ValueError("No such active credential.")
-            db.execute("DELETE FROM session WHERE account=?", (account,))
+            db.execute(
+                "DELETE FROM session WHERE account=? OR credential IN "
+                "(SELECT credential FROM switched WHERE home=?)",
+                (account, account),
+            )
             db.execute(
                 "INSERT INTO journal(at,account,action) VALUES(?,?,'revoke')", (now, account)
             )
@@ -185,6 +191,42 @@ class Access:
             )
         return session
 
+    def home(self, session):
+        """The person who entered a code for this browser, whoever it acts as now."""
+        sql = (
+            "SELECT account,name FROM member WHERE revoked IS NULL AND expires>? AND account="
+            "(SELECT COALESCE(home,session.account) FROM session LEFT JOIN switched "
+            "USING(credential) WHERE credential=? AND session.expires>?)"
+        )
+        now = int(time.time())
+        with self.db() as db:
+            row = db.execute(sql, (now, fingerprint(session), now)).fetchone()
+        return Principal(*row) if row else None
+
+    def switch(self, session, name, fictional):
+        """Act as a fictional person, or return to your own account. Never as anyone else real."""
+        home = self.home(session)
+        if not home or (name != home.name and name not in fictional):
+            raise ValueError("Choose yourself or a fake person.")
+        now = int(time.time())
+        account = home.account
+        if name != home.name:
+            with self.db() as db:
+                row = db.execute(
+                    "SELECT account FROM member WHERE name=? AND revoked IS NULL AND expires>?",
+                    (name, now + 28800),
+                ).fetchone()
+            # The new code is discarded, so this account is reachable only by switching.
+            account = row[0] if row else self.grant(name)[0]
+        with self.db() as db:
+            key = fingerprint(session)
+            db.execute("INSERT OR IGNORE INTO switched VALUES(?,?)", (key, home.account))
+            db.execute("UPDATE session SET account=? WHERE credential=?", (account, key))
+            db.execute(
+                "INSERT INTO journal(at,account,action) VALUES(?,?,?)",
+                (now, home.account, "switched to " + name),
+            )
+
     def record(self, action, account=None):
         with self.db() as db:
             db.execute(
@@ -199,7 +241,8 @@ class Access:
                 "FROM session WHERE credential=?",
                 (int(time.time()), fingerprint(session)),
             )
-            db.execute("DELETE FROM session WHERE credential=?", (fingerprint(session),))
+            for table in ("session", "switched"):
+                db.execute(f"DELETE FROM {table} WHERE credential=?", (fingerprint(session),))
 
     def list(self, events=False):
         with self.db() as db:

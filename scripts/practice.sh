@@ -31,7 +31,8 @@ case "${1:-}" in
         fi
         [[ -f "$base/.practice" && ! -L "$base" ]] || { echo 'Use a fresh practice directory.' >&2; exit 1; }
         printf 'Practice only. Open %s and use the code from bash scripts/practice.sh code.\n' "$url"
-        team serve --port "$port" --allow-any-doc
+        mkdir -p -m 700 "$base/people"
+        team serve --port "$port" --allow-any-doc --keys "$base/people"
         ;;
     code|codex|claude)
         [[ -f "$base/.practice" && ! -L "$base" ]] || { echo 'Run bash scripts/practice.sh start first.' >&2; exit 1; }

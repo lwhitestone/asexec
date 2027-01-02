@@ -112,7 +112,8 @@ async function startImport(action) {
     }
     await loadBoard();
     drawer.close();
-    openRun(job);
+    // Show it importing in the list, beside the other experiments.
+    openRun();
   } catch (e) {
     fail(e);
   } finally {
@@ -190,6 +191,9 @@ async function loadBoard(view) {
     operator = data.authenticatedName;
     linkedDocsEnabled = !!data.linkedDocsEnabled;
     administrator = true;
+    keysHere = !!data.keysHere;
+    localKey = !!data.localKey;
+    switching = !!data.switching;
     noteImports(data.imports);
   }
   runs = data.runs;
@@ -334,7 +338,7 @@ function extracted(r) {
 }
 function completeAction(action) {
   const r = active;
-  const n = action.fakeChoice ? 1 : action.decisions?.length;
+  const n = action.fakeChoice || action.localChoice ? 1 : action.decisions?.length;
   const label = r.sourceChanged
     ? "Source changed · review required"
     : {
@@ -1452,7 +1456,9 @@ function decisions(kind, rows, session, cover, fromRow = false) {
   };
   const total = review.list.length;
   const current = items.find((x) => x.payload === review.list[review.cursor]);
-  const automatic = fakePerson(operator)?.automatic;
+  // The gateway on this computer makes and holds the keys, so nobody chooses a file.
+  const automatic = fakePerson(operator)?.automatic || keysHere;
+  const keyMissing = automatic && !fakePerson(operator)?.automatic && !localKey;
   const selectedKey = () =>
     teamKey &&
     teamKey.name === operator &&
@@ -1518,7 +1524,9 @@ function decisions(kind, rows, session, cover, fromRow = false) {
               ? "Key ready for this tab"
               : "Choose your private key to sign on this device.") +
             "</p>"
-          : "") +
+          : keyMissing
+            ? "<p>Your signing key is not on this computer. Make a new one to sign here. Signatures from your old key stop counting.</p>"
+            : "") +
         '<details id="reviewDetails"><summary>More details</summary>' +
         sub("Signing as " + personLabel(operator)) +
         sub(active.title + " · v" + active.version + " · " + phases[d.promise.phase]) +
@@ -1607,12 +1615,14 @@ function decisions(kind, rows, session, cover, fromRow = false) {
           (kind === "evidence" ? button("result", "Edit evidence") : "") +
           (cover ? button("backPending", "Back") : button("skipOne", "Skip")) +
           (automatic ? "" : button("chooseKey", "Choose private key")) +
-          (cover ? "" : button("declineOne", "Decline", "danger")) +
-          button(
-            "approveOne",
-            cover ? "Approve & sign for " + cover.name : "Approve & sign",
-            "primary",
-          )
+          (cover || keyMissing ? "" : button("declineOne", "Decline", "danger")) +
+          (keyMissing
+            ? button("makeKey", "Make my key", "primary")
+            : button(
+                "approveOne",
+                cover ? "Approve & sign for " + cover.name : "Approve & sign",
+                "primary",
+              ))
       : !finished
         ? ""
         : finished && items.length
@@ -1680,7 +1690,7 @@ function decisions(kind, rows, session, cover, fromRow = false) {
         if (!automatic && !selectedKey()) throw Error("Choose your matching private key first.");
         const action = automatic
           ? {
-              fakeChoice: {
+              [localKey ? "localChoice" : "fakeChoice"]: {
                 ...current,
                 payload: current.signedPayload || current.payload,
                 decision,
@@ -1694,7 +1704,21 @@ function decisions(kind, rows, session, cover, fromRow = false) {
         fail(e);
       }
     };
-    $("approveOne").onclick = () => submit("approve");
+    if ($("approveOne")) $("approveOne").onclick = () => submit("approve");
+    if ($("makeKey"))
+      $("makeKey").onclick = async () => {
+        const me = directoryUsers.find((p) => p.name === operator);
+        try {
+          if (!me) throw Error("Add yourself in People & keys first.");
+          await replaceKeyHere(me);
+          drawer.close();
+          // The requests now name the new key.
+          openRun(active.id);
+          toast("Your key is ready. Click the blue button to sign.");
+        } catch (e) {
+          fail(e);
+        }
+      };
     if ($("declineOne")) $("declineOne").onclick = () => submit("decline");
   }
   if (current && !automatic) {
@@ -2110,6 +2134,9 @@ function formSuggestions() {
 }
 
 let operator = managed ? sessionStorage.getItem("asexec-operator") || "" : "";
+let keysHere = false,
+  localKey = false,
+  switching = false;
 let teamKey,
   administrator = false;
 const actingAs = () => {
@@ -2126,14 +2153,11 @@ function showOperator() {
   who.hidden = $("activity").hidden = !managed;
   if (!managed) return;
   if (teamGateway) {
-    who.textContent = operator + " · Sign out";
-    who.title = "Authenticated team member. Sign out of this browser.";
-    who.onclick = async () => {
-      if (!busy) {
-        await api({}, "/logout");
-        location.replace("/");
-      }
-    };
+    who.textContent = operator + (switching ? " · Switch" : " · Sign out");
+    who.title = switching
+      ? "Switch person or sign out."
+      : "Authenticated team member. Sign out of this browser.";
+    who.onclick = () => busy || (switching ? switchPerson() : signOut());
     $("activity").onclick = activityLog;
     return;
   }
@@ -2144,6 +2168,47 @@ function showOperator() {
     "Self-reported name for the audit record. Click to switch people.";
   who.onclick = chooseOperator;
   $("activity").onclick = activityLog;
+}
+async function signOut() {
+  await api({}, "/logout");
+  location.replace("/");
+}
+async function switchPerson() {
+  const { people } = await api(null, "/switch");
+  panel(
+    "Switch person",
+    "<p>Practice only. What you do next is recorded under the name you pick.</p>" +
+      '<div class="switch-people">' +
+      people
+        .map((name) => {
+          const title = [...directoryUsers, ...demoPeople].find((p) => p.name === name)?.title;
+          return (
+            '<button data-person="' +
+            escape(name) +
+            '"' +
+            (name === operator ? ' disabled aria-current="true"' : "") +
+            "><strong>" +
+            escape(name) +
+            "</strong><span>" +
+            escape(name === operator ? "You are here" : title || "") +
+            "</span></button>"
+          );
+        })
+        .join("") +
+      "</div>" +
+      errors(),
+    button("signOut", "Sign out"),
+  );
+  $("signOut").onclick = signOut;
+  for (const b of drawer.querySelectorAll("[data-person]"))
+    b.onclick = async () => {
+      try {
+        await api({ name: b.dataset.person }, "/switch");
+        location.reload();
+      } catch (e) {
+        fail(e);
+      }
+    };
 }
 function chooseOperator() {
   if (busy || teamGateway) return;

@@ -35,12 +35,12 @@ function showPeople(users) {
   main.className = "list directory";
   main.innerHTML = `
     <h1>People &amp; keys (${people.length})</h1>
-    <p class="sub">Public keys for the experiment team. Uploading a key does not grant signing authority.</p>
+    <p class="sub">${keysHere ? "Signing keys are made and kept on this computer. You never choose a file." : "Public keys for the experiment team. Uploading a key does not grant signing authority."}</p>
     <div class="box">
       <div class="tools"><h2>Directory</h2><div class="actions">${search}
-        ${managed ? button("keyHistory", "People history") + button("newPair", "Generate key pair") : ""}
-        ${managed && administrator ? button("enroll", "Add person") : ""}
-        ${preview ? "" : button("uploadKey", mine ? "Replace my key" : "Upload my public key", "primary")}
+        ${managed ? button("keyHistory", "People history") + (keysHere ? "" : button("newPair", "Generate key pair")) : ""}
+        ${managed && administrator ? button("enroll", "Add person", keysHere ? "primary" : "") : ""}
+        ${preview || keysHere ? "" : button("uploadKey", mine ? "Replace my key" : "Upload my public key", "primary")}
       </div></div>
       <div class="key-table"><table class="sortable">
         <colgroup><col style="width:21%"><col style="width:22%"><col><col style="width:110px"><col style="width:32px"></colgroup>
@@ -72,11 +72,11 @@ function showPeople(users) {
   );
   bindSort(peopleSort, update);
   if (managed) {
-    $("newPair").onclick = generatePair;
+    if ($("newPair")) $("newPair").onclick = generatePair;
     $("keyHistory").onclick = directoryHistory;
   }
-  if ($("enroll")) $("enroll").onclick = () => uploadPublicKey(null, true);
-  if (!preview) $("uploadKey").onclick = () => uploadPublicKey(mine);
+  if ($("enroll")) $("enroll").onclick = () => (keysHere ? addPerson() : uploadPublicKey(null, true));
+  if ($("uploadKey")) $("uploadKey").onclick = () => uploadPublicKey(mine);
   window.scrollTo(0, 0);
 }
 
@@ -87,7 +87,7 @@ async function personProfile(p) {
     "Person details",
     `<section><h2>${escape(p.name)}</h2><p>${escape(p.title)}</p>
       ${p.demo ? pill("neutral", p.status === "Revoked" ? "Fake person · revoked" : "Fake person") : sub((p.status || "Uploaded") + " · " + stamp(p.at))}
-     ${managed ? '<div class="keyactions">' + button("editPerson", "Edit person") + button("replaceKey", "Replace key") + (p.status !== "Revoked" ? button("removeKey", "Revoke key", "danger") : "") + button("deletePerson", "Delete person", "danger") + "</div>" : ""}
+     ${managed ? '<div class="keyactions">' + button("editPerson", "Edit person") + (keysHere && p.demo ? "" : button("replaceKey", "Replace key")) + (p.status !== "Revoked" ? button("removeKey", "Revoke key", "danger") : "") + button("deletePerson", "Delete person", "danger") + "</div>" : ""}
      </section>
      <section><h3>Ed25519 public key</h3><code>${p.public_key}</code>
        <h3>Key ID</h3><code>${file.keyid}</code>${p.status ? jsonBlock("Key approval history", p.reviews) : ""}<span id="copyStatus" role="status"></span>
@@ -171,7 +171,60 @@ async function personProfile(p) {
   };
   for (const kind of ["editPerson", "removeKey", "deletePerson"])
     if ($(kind)) $(kind).onclick = () => manageProfile(p, kind);
-  if ($("replaceKey")) $("replaceKey").onclick = () => uploadPublicKey(p);
+  if ($("replaceKey")) $("replaceKey").onclick = () => (keysHere ? newKey(p) : uploadPublicKey(p));
+}
+
+const replaceKeyHere = (p) =>
+  submitKey({
+    kind: "replaceKey",
+    name: p.name,
+    title: p.title,
+    keyid: p.keyid,
+    status: p.status,
+    revision: p.revision,
+  });
+// The gateway on this computer makes the key. Its private half never reaches the browser.
+function keyForm(title, body, label, save, done) {
+  panel(title, body + errors(), button("cancelKey", "Cancel") + button("save", label, "primary"));
+  $("cancelKey").onclick = () => drawer.close();
+  $("save").onclick = async () => {
+    if (busy) return;
+    busy = true;
+    try {
+      const users = await save();
+      drawer.close();
+      showPeople(users);
+      toast(done);
+    } catch (e) {
+      fail(e);
+    } finally {
+      busy = false;
+    }
+  };
+}
+function addPerson() {
+  keyForm(
+    "Add person",
+    "<p>Their signing key is made on this computer. They can sign right away.</p>" +
+      input("personName", "Full name") +
+      input("personTitle", "Titles · separate with commas"),
+    "Add person",
+    () => submitKey({ name: $("personName").value, title: $("personTitle").value, revision: 0 }),
+    "Person added · ready to sign",
+  );
+  publicIdentityFields();
+  $("personName").focus();
+}
+function newKey(p) {
+  keyForm(
+    "Replace key",
+    "<h3>" +
+      escape(p.name) +
+      "</h3><p>A new key is made on this computer. Signatures from the old key stop counting. History keeps them.</p>",
+    "Replace key",
+    () => replaceKeyHere(p),
+    "New key ready",
+  );
 }
 
 function uploadPublicKey(mine, enroll = false) {

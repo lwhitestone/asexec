@@ -2089,3 +2089,19 @@ u.hot {
 .promise-fields li + li {
   margin-top: 5px;
 }
+
+.switch-people {
+  display: grid;
+  gap: 6px;
+}
+.switch-people button {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  height: auto;
+  padding: 11px 14px;
+  text-align: left;
+}
+.switch-people span {
+  color: var(--muted);
+}

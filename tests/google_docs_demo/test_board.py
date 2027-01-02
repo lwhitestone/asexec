@@ -1197,6 +1197,7 @@ def test_refresh_linked_doc_in_place(case):
     again = t.r
     assert again["version"] == old["version"] + 1 and not again["promisesSigned"]
     event = again["events"][-2]
+    assert "Rewrote promises from the same plan" in json.dumps(event)
     assert event["kind"] == "updateSource" and event["actor"] == t.actor
     assert event["before"]["P2"]["signers"][0]["evidenceReceipt"]
     assert [p["text"] for p in again["rows"]] == [p["text"] for p in old["rows"]]

@@ -17,6 +17,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from nacl.exceptions import CryptoError
 from starlette.testclient import TestClient
 
+from asexec import keys
 from asexec.canonical import serialize_canonical
 from examples.dashboard import board, storage, team
 from examples.dashboard.access import Access
@@ -892,3 +893,166 @@ def test_mcp_link_updates_the_browser_and_checks_authorization(tmp_path, monkeyp
     assert update(**action, operationId="saved")["run"] == other
     with pytest.raises(ValueError, match="No open"):
         update(**action, operationId="stale")
+
+
+LOCAL = "http://127.0.0.1:8787"
+
+
+@pytest.fixture
+def mine(tmp_path):
+    """A practice gateway on this computer. Morgan is real and their key is in a private folder."""
+    folder = tmp_path / "keys"
+    folder.mkdir(mode=0o700)
+    keys.save(keys.generate()[0], str(folder / "morgan.key"))
+    public = json.loads((folder / "morgan.key.pub").read_text())
+    init(tmp_path / "work")
+    gateway = team.Gateway(tmp_path / "work", LOCAL, keys=folder)
+    token = gateway.access.grant("Morgan")[1]
+    person = gateway.access.verify(token)
+
+    def act(kind, **extra):
+        return gateway.change(person, dict(kind=kind, operationId=uuid.uuid4().hex, **extra), "MCP")
+
+    act("upload", revision=0, name="Morgan", title="Lead", file=public, enroll=True)
+    action = plan()
+    action["promises"][0]["names"] = ["Morgan"]
+    rid = gateway.change(person, action, "MCP")
+    return gateway, person, token, rid, folder
+
+
+def waiting(gateway, person, rid, pid, name):
+    run = board.lookup(gateway.view(person)["runs"], rid)
+    signer = next(s for s in board.lookup(run["rows"], pid)["signers"] if s["name"] == name)
+    return run["revision"], signer
+
+
+def test_your_key_signs_on_this_computer_only_for_your_click(mine, tmp_path):
+    gateway, person, _, rid, folder = mine
+    assert gateway.view(person)["localKey"]
+    secret = json.loads((folder / "morgan.key").read_text())["private_key"]
+    revision, signer = waiting(gateway, person, rid, "P1", "Morgan")
+    payload = signer["packets"]["promise"]
+
+    def action(**choice):
+        choice = dict(kind="promise", id="P1", decision="approve", payload=payload) | choice
+        return dict(
+            kind="decide", operationId="sign", run=rid, revision=revision, localChoice=choice
+        )
+
+    # An agent signed in as the same person cannot use the key.
+    with pytest.raises(policy.RuleError, match="Only you can sign"):
+        gateway.change(person, action(), "MCP")
+    with pytest.raises(Exception, match="Only you can sign"):
+        gateway.tool(person, "submit_signature", dict(action=action()))
+    # Neither can someone else, nor can a changed request be signed.
+    other = gateway.access.verify(gateway.access.grant("Fake CEO")[1])
+    assert not gateway.view(other)["localKey"]
+    with pytest.raises(policy.RuleError, match="not on this computer"):
+        gateway.change(other, action() | dict(operationId="other"), "team browser")
+    changed = json.loads(payload)
+    changed["promise"]["text"] = "Something else"
+    changed = json.dumps(changed, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    with pytest.raises(ValueError):
+        gateway.change(
+            person, action(payload=changed) | dict(operationId="changed"), "team browser"
+        )
+    assert waiting(gateway, person, rid, "P1", "Morgan")[1]["status"] != "approved"
+    gateway.change(person, action(), "team browser")
+    gateway.change(person, action(), "team browser")  # A repeated click changes nothing.
+    assert waiting(gateway, person, rid, "P1", "Morgan")[1]["status"] == "approved"
+    assert secret.encode() not in gateway.board.raw() and secret not in json.dumps(
+        gateway.view(person)
+    )
+    # A key others can read is refused, and a shared gateway never holds keys.
+    (folder / "morgan.key").chmod(0o644)
+    assert not gateway.view(person)["localKey"]
+    with pytest.raises(policy.RuleError, match="shared gateway"):
+        team.Gateway(tmp_path / "work", ORIGIN, keys=folder)
+
+
+def test_practice_can_switch_person_without_a_code(mine):
+    gateway, person, token, rid, _ = mine
+    gateway.access.grant("Real Colleague")
+    browser = {"origin": LOCAL, "X-AsExec": "dashboard"}
+    with TestClient(gateway.app(), base_url=LOCAL) as c:
+        assert c.get("/switch").status_code == 401
+        c.post("/login", headers=browser, data={"token": token})
+
+        def now():
+            return c.get("/board").json()["authenticatedName"]
+
+        def switch(name, **extra):
+            return c.post("/switch", headers=browser | extra, json={"name": name}).status_code
+
+        names = c.get("/switch").json()["people"]
+        assert names[0] == "Morgan" and "Fake CEO" in names and "Real Colleague" not in names
+        assert switch("Real Colleague") == 409 and switch("Nobody") == 409
+        assert switch("Fake CEO", origin="https://other.example") == 403
+        assert now() == "Morgan"
+        assert switch("Fake CEO") == 200 and now() == "Fake CEO"
+        assert c.get("/switch").json()["people"][0] == "Morgan"
+        assert switch("Fake CTO") == 200 and now() == "Fake CTO"
+        assert switch("Morgan") == 200 and now() == "Morgan"
+        notes = [e["message"] for e in json.loads(gateway.board.raw())["activity"]]
+        assert "Switched from Morgan to Fake CEO" in notes
+        assert "Switched from Fake CEO to Fake CTO · signed in as Morgan" in notes
+        # Revoking the real account ends the browser session, whoever it acts as.
+        switch("Fake CEO")
+        gateway.access.revoke(person.account)
+        assert c.get("/board").status_code == 401
+    # Someone who entered a fake person's code cannot become a real one.
+    with TestClient(gateway.app(), base_url=LOCAL) as c:
+        c.post("/login", headers=browser, data={"token": gateway.access.grant("Fake CTO")[1]})
+        assert "Morgan" not in c.get("/switch").json()["people"]
+        assert c.post("/switch", headers=browser, json={"name": "Morgan"}).status_code == 409
+
+
+def test_a_shared_gateway_has_no_switching(gateway):
+    token = gateway.access.grant("Fake CEO")[1]
+    browser = {"origin": ORIGIN, "X-AsExec": "dashboard"}
+    with TestClient(gateway.app(), base_url=ORIGIN) as c:
+        c.post("/login", headers=browser, data={"token": token})
+        assert c.get("/switch").json() == {"people": []}
+        c.post("/switch", headers=browser, json={"name": "Fake CTO"})
+        assert c.get("/board").json()["authenticatedName"] == "Fake CEO"
+
+
+def test_adding_a_person_makes_their_key_on_this_computer(mine):
+    gateway, person, _, _, folder = mine
+
+    def act(kind, **extra):
+        action = dict(kind=kind, operationId=uuid.uuid4().hex, **extra)
+        return gateway.tool(person, "manage_people", dict(action=action)), action
+
+    def riley():
+        people = gateway.view(person)["people"]
+        return next(p for p in people if p["name"].startswith("Riley"))
+
+    def current():
+        return {k: riley()[k] for k in ("name", "title", "status", "revision", "keyid")}
+
+    _, added = act("upload", revision=0, name="Riley O'Neil", title="Lead")
+    first = riley()
+    secrets = list(folder.glob("riley*.key"))
+    assert first["status"] == "Approved" and len(secrets) == 1
+    assert secrets[0].stat().st_mode & 0o777 == 0o600
+    # A retry changes nothing and makes no second key.
+    gateway.tool(person, "manage_people", dict(action=added))
+    assert riley() == first and list(folder.glob("riley*.key")) == secrets
+    # The person signs with no key file, and a new title or key needs no extra step.
+    me = gateway.access.verify(gateway.access.grant("Riley O'Neil")[1])
+    assert gateway.view(me)["localKey"]
+    act("editPerson", **current() | dict(title="Run lead"))
+    assert riley()["status"] == "Approved" and riley()["title"] == "Run lead"
+    act("replaceKey", **current())
+    assert riley()["status"] == "Approved" and riley()["keyid"] != first["keyid"]
+    assert gateway.view(me)["localKey"]
+    # A key made somewhere else still needs its ID checked.
+    other = json.loads((folder / "morgan.key.pub").read_text())
+    public = keys.generate()[1]
+    other.update(public_key=public.hex(), keyid=keys.derive_keyid(public))
+    act("replaceKey", **current() | dict(file=other))
+    assert riley()["status"] == "Pending" and not gateway.view(me)["localKey"]
+    raw = gateway.board.raw()
+    for file in folder.glob("*.key"):
+        assert json.loads(file.read_text())["private_key"].encode() not in raw

@@ -101,24 +101,17 @@ class Flow:
         page = await self.login("Blake Test")
         await page.click("#people")
         for name, title in TEAM.items():
-            file = self.out / "keys" / name.replace(" ", "-")
             await page.click("#enroll")
             await page.fill("#personName", name)
             await page.fill("#personTitle", title)
-            await page.set_input_files("#publicFile", str(file) + ".pub")
+            check(not await page.locator("input[type=file]").count(), "Asked for a key file")
             await self.save(page, "#save")
-            await page.locator("dialog[open]").wait_for(state="hidden")
-            await page.locator("tr[data-id]", has_text=name).click()
-            await page.click("#approveKey")
-            public = json.loads(Path(str(file) + ".pub").read_text())
-            await page.fill("#confirmedId", public["keyid"])
-            await self.save(page, "#confirmKey")
             await page.locator("dialog[open]").wait_for(state="hidden")
         people = (await self.read("list_people"))["people"]
         approved = {p["name"] for p in people if p["status"] == "Approved"}
         check(approved == set(TEAM), f"Approved keys: {approved}")
         await page.context.close()
-        self.ok("Real public keys enrolled and approved")
+        self.ok("People added by name. Their keys were made on this computer")
 
     def agent_import(self, plan):
         """Use an independent session of the same harness as the drafter."""
@@ -196,7 +189,14 @@ class Flow:
         await page.fill("#docURL", doc or plan)
         await page.fill("#docName", "Import check")
         started = time.monotonic()
-        saving = asyncio.create_task(self.save(page, "#extractPlan"))
+
+        async def draft():
+            await self.save(page, "#extractPlan")
+            # The plan shows as importing in the main list. Opening it waits for the promises.
+            await page.locator(".import-row", has_text="Import check").click()
+            await page.wait_for_selector("#openSigning, #resolveBlock", timeout=900_000)
+
+        saving = asyncio.create_task(draft())
         slowest = 0.0
         while not saving.done():
             await asyncio.sleep(0.5)
@@ -207,7 +207,6 @@ class Flow:
         # Reads are logged, so each one also saves to the register.
         check(slowest < 5, f"Others waited {slowest:.0f} s while the plan was drafted")
         seconds = round(time.monotonic() - started)
-        await page.wait_for_selector("#openSigning, #resolveBlock")
         check(not await page.is_visible("#requestBatch"), "Still asks to request signatures")
         self.rid = await page.evaluate("active.id")
         await page.screenshot(path=self.out / "import.png", full_page=True)
@@ -275,8 +274,7 @@ class Flow:
             name = todo[0]["signer"]
             page = await self.login(name)
             await page.click("#nextTask")
-            key = self.out / "keys" / name.replace(" ", "-")
-            await page.set_input_files("#localKey", str(key))
+            check(not await page.locator("#localKey").count(), "Asked for a private key")
             for _ in [x for x in todo if x["signer"] == name]:
                 await page.locator("#approveOne").wait_for()
                 await self.save(page, "#approveOne")
@@ -536,7 +534,7 @@ def main():
     out = args.out or Path.home() / ".asexec/tests" / ("IMPORT-" + uuid.uuid4().hex[:10])
     out = out.resolve()
     check(not out.is_relative_to(Path.cwd()), "Keep output outside the checkout")
-    for folder in (out, out / "codes", out / "keys"):
+    for folder in (out, out / "codes"):
         folder.mkdir(parents=True, mode=0o700)
     print("Private test directory", out, flush=True)
     with socket.socket() as sock:
@@ -570,10 +568,6 @@ def main():
             slug = name.replace(" ", "-")
             code = ["grant", name, "--out", str(out / "codes" / slug), "--days", "1"]
             subprocess.run([*team, *code], check=True, stdout=subprocess.DEVNULL)
-            key = ["keygen", "--out", str(out / "keys" / slug)]
-            subprocess.run(
-                [sys.executable, "-m", "asexec", *key], check=True, stdout=subprocess.DEVNULL
-            )
         url = f"http://127.0.0.1:{port}"
         if args.harness == "codex":
             with gateway(out, port, args.harness):

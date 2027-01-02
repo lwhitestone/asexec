@@ -71,8 +71,8 @@ Open an experiment. Read the status on the left and click the blue button on the
 or press **W**. After each approval the next
 assignment opens. After the last one, the dashboard opens the evidence
 form if needed or shows the updated status and next action. In a window, the primary action stays at the bottom
-right. The blue **Sign** button opens your first assignment. If prompted, use **Choose
-private key** on your device. Signing always takes a separate decision.
+right. The blue **Sign** button opens your first assignment. Signing always takes a separate
+decision. On your own computer you never choose a key file: see [Keys and people](TEAM.md#keys-and-people).
 When others need to sign, **See what’s unsigned** lists the people,
 promises and request times. **Copy Slack message** gives you a short note saying
 what that person must do. Paste it into Slack, or ask an agent that has Slack to send it.

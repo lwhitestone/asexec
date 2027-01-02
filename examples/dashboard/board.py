@@ -2362,7 +2362,9 @@ class Board:
                 ids = sorted(prior.keys() | current.keys())
             label = {
                 "restoreSource": "Verified restored source",
-                "updateSource": "Updated from source",
+                "updateSource": "Rewrote promises from the same plan"
+                if restored
+                else "Updated from source",
                 "revise": "New register ready for review",
                 "add": "Added promise",
                 "edit": "Edited promise",

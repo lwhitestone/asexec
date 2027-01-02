@@ -71,6 +71,60 @@ async def arrows(page):
     assert len(seen) > 2, seen
 
 
+async def own_key(root, browser, url, command, call):
+    """Add a real person by name. They sign with one click, also after their key is replaced."""
+    subprocess.run([*command, "grant", "Sky", "--out", root / "sky"], check=True)
+    context = await browser.new_context()
+    page = await context.new_page()
+    page.set_default_timeout(9000)
+    await page.goto(url)
+    await page.fill("input", (root / "sky").read_text().strip())
+    await page.click("button")
+    await page.click("#people")
+    await page.click("#enroll")
+    await page.fill("#personName", "Sky")
+    await page.fill("#personTitle", "Lead")
+    assert not await page.locator("input[type=file], #uploadKey, #newPair").count()
+    await page.click("#save")
+    await page.locator("dialog[open]").wait_for(state="hidden")
+    promise = dict(phase="approval", names=["Sky"], clauses=["C1"])
+    action = dict(
+        kind="snapshot",
+        operationId=uuid.uuid4().hex,
+        title="Own key",
+        source="C1 Sky signs.",
+        promises=[dict(promise, text=text) for text in ("First", "Second")],
+    )
+    run = (await call("create_experiment", action=action))["run"]
+
+    async def signed():
+        rows = (await call("get_experiment", run=run))["rows"]
+        return [s["status"] for p in rows for s in p["signers"]]
+
+    async def sign():
+        await page.click("#nextTask")
+        assert not await page.locator("#chooseKey, #localKey").count()
+        async with page.expect_response(
+            lambda r: (r.request.post_data_json or {}).get("kind") == "decide"
+        ) as reply:
+            await page.click("#approveOne")
+        assert (await reply.value).ok
+
+    await page.goto(url + "/?run=" + run)
+    await sign()
+    assert await signed() == ["approved", "pending"]
+    # The key file is lost. The page offers a new key and never asks for a file.
+    for file in (root / "people").glob("sky*"):
+        file.rename(root / file.name)
+    await page.reload()
+    await page.click("#nextTask")
+    await page.click("#makeKey")
+    await page.locator("dialog[open]").wait_for(state="hidden")
+    await sign()
+    assert (await signed()).count("approved") == 1
+    await context.close()
+
+
 async def placeholder(root, page, call):
     """A slow import shows at once, survives leaving and reloading, and never blocks the page."""
     hold, fail = root / "hold", root / "fail"
@@ -81,11 +135,15 @@ async def placeholder(root, page, call):
         await page.fill("#docName", title)
         await page.fill("#docURL", "C1 Fake CEO signs.\nC2 Check the alarm.\nC3 Report.")
         await page.click("#extractPlan")
-        await page.locator(".status.importing").wait_for()
+        # It imports in the main list, beside the other experiments.
+        await page.locator(".import-row", has_text=title).wait_for()
+        assert await page.locator("tr[data-id]:not(.import-row)").count()
         assert not await page.locator("dialog[open]").count()
 
     hold.touch()
     await add("Slow plan")
+    await page.click(".import-row")
+    await page.locator(".status.importing").wait_for()
     assert "up to 10 for longer plans" in await page.inner_text("main")
     await page.reload()
     await page.locator(".status.importing").wait_for()
@@ -119,6 +177,7 @@ async def placeholder(root, page, call):
     await add("Third plan")
     fail.touch()
     hold.unlink()
+    await page.locator(".import-row", has_text="Import failed").click()
     await page.locator(".status.failed", has_text="Import failed").wait_for()
     fail.unlink()
     await page.click("#retryImport")
@@ -466,7 +525,17 @@ async def check(root, command, url, account):
         saved = await call("get_experiment", run=linked)
         assert saved["sources"]["C4"] == "C4 Updated from the browser."
         assert saved["version"] == 3
+        await own_key(root, browser, url, command, call)
+        # Switch to a fake person and back without a code, then sign out.
+        me = (await page.inner_text("#who")).split(" · ")[0]
+        for name in ("Fake CTO", me):
+            await page.click("#who")
+            async with page.expect_navigation():
+                await page.click(f'[data-person="{name}"]')
+            await page.wait_for_selector("#nextTask, #home")
+            await page.wait_for_function("(n) => operator === n", arg=name)
         await page.click("#who")
+        await page.click("#signOut")
         await page.wait_for_selector("input[name=token]")
         assert (await page.request.get(url + "/board")).status == 401
         subprocess.run([*command, "revoke", account], check=True)
@@ -513,7 +582,10 @@ def main():
             str(port),
             "--allow-doc",
             board.doc_id(LINK),
+            "--keys",
+            str(root / "people"),
         ]
+        (root / "people").mkdir(mode=0o700)
         with subprocess.Popen(fixture) as server:
             try:
                 for _ in range(160):
